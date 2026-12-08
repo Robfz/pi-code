@@ -301,15 +301,15 @@
 @media (display-mode: window-controls-overlay) {
   .titlebar {
     box-sizing: border-box;
-    height: env(titlebar-area-height, 3rem);
+    height: env(titlebar-area-height, 2.5rem);
     padding-top: 0;
     padding-left: max(
-      var(--titlebar-pad, 0.5rem),
+      var(--titlebar-pad, 0.75rem),
       env(titlebar-area-x, 0px) -
       var(--titlebar-left, 0px)
     );
     padding-right: max(
-      var(--titlebar-pad, 0.5rem),
+      var(--titlebar-pad, 0.75rem),
       100vw -
       env(titlebar-area-x, 0px) -
       env(titlebar-area-width, 100vw) -

@@ -153,7 +153,7 @@ interface LiveRegistry {
 
 | | Desktop (≥1024px) | Phone (<1024px) |
 |---|---|---|
-| Sidebar | Docked left (280px), shown on load, on every route. A single "Toggle sidebar" button sits at the top of the sidebar while it is shown and alone in a collapsed rail while it is hidden; not persisted | Left sheet (shadcn `Sheet side="left"`) opened from a button in the conversation header; closes on selection |
+| Sidebar | Docked left (260px), shown on load, on every route. A single "Toggle sidebar" button sits at the top of the sidebar while it is shown and alone in a collapsed rail while it is hidden; not persisted | Left sheet (shadcn `Sheet side="left"`) opened from a button in the conversation header; closes on selection |
 | `/` | Empty content: "Pick a conversation or start a new one" with a New conversation button | Home: agents from `live`, recent sessions from `GET /api/sessions` |
 | Back chevron to Home | Hidden on the conversation header, settings, `/sessions`, "Conversation closed" and other placeholder screens | Shown |
 | Settings | Icon beside the sidebar search | Home header, beside the sheet's search |

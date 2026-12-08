@@ -53,7 +53,7 @@ import {
 export const SEARCH_DEBOUNCE_MS = 200;
 
 const rowClass =
-  "flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pr-1 pl-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-70";
+  "flex min-w-0 flex-1 items-center gap-2 rounded-md h-7 pr-1 pl-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-70";
 
 /**
  * One conversation row. Memoised on value props: an agent frame, a catalog frame or the minute
@@ -256,7 +256,7 @@ function Group({
       <div
         className={cn(
           "flex min-w-0 items-center gap-2 pr-1 pb-0.5 pl-2 text-xs text-muted-foreground",
-          nested ? "pt-1.5" : "pt-3",
+          nested ? "pt-1.5" : "pt-5",
         )}
       >
         <Heading className="flex min-w-0 flex-1">
@@ -456,7 +456,7 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
   return (
     <nav aria-label="Conversations" className="flex h-full min-h-0 flex-col">
       <div className="flex flex-col gap-3 pb-2">
-        <div className="titlebar flex items-center gap-1 px-4 pt-4 [--titlebar-pad:1rem] in-data-[region=side]:bg-surface-chrome">
+        <div className="titlebar flex h-10 items-center gap-1 px-4 [--titlebar-pad:1rem] in-data-[region=side]:bg-surface-chrome">
           {action}
         </div>
         <div className="mx-4 flex items-center gap-1">
@@ -534,7 +534,7 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
         {active.length > 0 && (
           // biome-ignore lint/a11y/useSemanticElements: a list of rows, not a form <fieldset>
           <div role="group" aria-labelledby={activeLabelId} className="flex flex-col gap-0.5">
-            <div className="pt-3 pr-1 pb-0.5 pl-2 text-xs text-muted-foreground">
+            <div className="pt-5 pr-1 pb-0.5 pl-2 text-xs text-muted-foreground">
               <h2 className="flex min-h-6 items-center gap-2">
                 <ActivityIcon aria-hidden className="size-3.5 shrink-0" />
                 <span id={activeLabelId} className="font-medium text-foreground/80">

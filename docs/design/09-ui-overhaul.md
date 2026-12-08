@@ -135,6 +135,10 @@ Lucide icons draw with a 1.5 stroke (in the 24-unit viewBox), set by one rule in
 
 The transcript and the composer area share one column: `mx-auto w-full max-w-[46rem]` (736px), with `px-4` below 1024px and `px-6` from 1024px, on phone and desktop alike. With the review pane open the column fits the space left beside it. The header spans the full width up to the activity rail. Turns are 40px apart.
 
+Title bars (the conversation header, every `ScreenHeader`) are 40px rows under the top safe area, with 12px inline padding; the activity rail's empty top cell and the docked sidebar's titlebar row take the same 40px, so the row runs level across the window, and the collapsed sidebar's toggle sits 4px from the top, level with the header's 32px buttons. Under Window Controls Overlay they take `env(titlebar-area-height, 2.5rem)` instead.
+
+The docked sidebar is 260px wide, its scroll area inset 12px. Conversation rows are 28px tall; top-level group headers (Active, folders, repos) sit 20px below the group above, nested checkout headers 6px.
+
 On desktop the activity rail is a 44px column at the right edge (`border-l` hairline on `--surface-chrome`): an empty cell the height of the header row, then 32px ghost icon buttons (Changes, Files, Tree) in `muted-foreground`; the one whose tab the review pane shows sits on `--sidebar-accent` in `foreground`, like the active sidebar row. Tooltips open to the left. Details in [`07-code-review.md`](07-code-review.md), "Desktop pane".
 
 ### Conversation outline

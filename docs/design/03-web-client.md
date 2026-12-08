@@ -37,7 +37,7 @@ Home and the conversation are in the entry chunk; the other screens are lazy rou
 
 | | Desktop (≥1024px) | Phone (<1024px) |
 |---|---|---|
-| Sidebar | Docked left (280px), shown on load. One "Toggle sidebar" button, at the top of the sidebar while it is shown and alone in a collapsed rail while hidden; not persisted | Left sheet, opened from the "Conversations" button in the conversation header; closes when something is picked |
+| Sidebar | Docked left (260px), shown on load. One "Toggle sidebar" button, at the top of the sidebar while it is shown and alone in a collapsed rail while hidden; not persisted | Left sheet, opened from the "Conversations" button in the conversation header; closes when something is picked |
 | `/` | "Pick a conversation or start a new one" | Home: agents from `live`, recent sessions from `GET /api/sessions` |
 | Back chevron to Home | Hidden (conversation header, settings, sessions, "Conversation closed" and other placeholder screens) | Shown |
 | Settings | Sidebar footer | Home header, sidebar sheet footer |

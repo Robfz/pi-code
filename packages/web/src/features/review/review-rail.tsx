@@ -45,7 +45,7 @@ export function ReviewRail({ agentId }: { agentId: string }) {
     >
       {/* The rail's cell of the header row, the title bar under Window Controls Overlay. It is
           empty, so the window controls may cover it: no inset of its own. */}
-      <div className="titlebar box-content h-12 w-full shrink-0 pt-[env(safe-area-inset-top)] [--titlebar-left:100vw] [--titlebar-pad:0px] [--titlebar-right:100vw]" />
+      <div className="titlebar box-content h-10 w-full shrink-0 pt-[env(safe-area-inset-top)] [--titlebar-left:100vw] [--titlebar-pad:0px] [--titlebar-right:100vw]" />
       <div className="flex flex-col items-center gap-1 py-2">
         {tabs.map((value) => {
           const Icon = ICONS[value];
