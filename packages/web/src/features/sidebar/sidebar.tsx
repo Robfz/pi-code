@@ -98,6 +98,16 @@ const Row = memo(function Row({
   onRestart(agent: AgentInfo): void;
   onSelect(): void;
 }) {
+  // Live agents are navigated to; exited agents are restarted and sessions resumed, then shown.
+  const live = agent !== undefined && isLive(agent);
+  // Session rows are only for sessions no agent holds (`buildSidebarGroups`): the row's agent is
+  // the holder.
+  const target: SessionTarget | undefined = agent
+    ? { agent }
+    : sessionFile !== undefined
+      ? { file: sessionFile }
+      : undefined;
+  const dismissable = target !== undefined;
   const content = (
     <>
       <span className="flex size-4 shrink-0 items-center justify-center">
@@ -125,26 +135,25 @@ const Row = memo(function Row({
       )}
       <time
         dateTime={new Date(at).toISOString()}
-        className="shrink-0 text-xs text-muted-foreground"
+        className={cn(
+          "min-w-6 shrink-0 text-right text-xs text-muted-foreground",
+          // With a mouse the age and the `×` share this slot: the `×` covers it on hover, keyboard
+          // focus and the current row.
+          dismissable &&
+            (current
+              ? "pointer-fine:invisible"
+              : "pointer-fine:group-hover/row:invisible pointer-fine:group-has-focus-visible/row:invisible"),
+        )}
       >
         {time}
       </time>
     </>
   );
-  // Live agents are navigated to; exited agents are restarted and sessions resumed, then shown.
-  const live = agent !== undefined && isLive(agent);
-  // Session rows are only for sessions no agent holds (`buildSidebarGroups`): the row's agent is
-  // the holder.
-  const target: SessionTarget | undefined = agent
-    ? { agent }
-    : sessionFile !== undefined
-      ? { file: sessionFile }
-      : undefined;
   return (
     <li
       data-testid="sidebar-row"
       className={cn(
-        "flex min-w-0 items-center rounded-md text-subtle-foreground hover:bg-accent hover:text-foreground",
+        "group/row relative flex min-w-0 items-center rounded-md text-subtle-foreground hover:bg-accent hover:text-foreground",
         current && "bg-sidebar-accent text-foreground hover:bg-sidebar-accent",
       )}
     >
@@ -173,7 +182,18 @@ const Row = memo(function Row({
           {content}
         </button>
       )}
-      {target && <DismissButton title={title} folder={folder} target={target} className="mr-1" />}
+      {target && (
+        <DismissButton
+          title={title}
+          folder={folder}
+          target={target}
+          className={cn(
+            "mr-1 pointer-fine:absolute pointer-fine:inset-y-0 pointer-fine:right-1 pointer-fine:my-auto pointer-fine:mr-0",
+            !current &&
+              "pointer-fine:not-group-hover/row:not-group-has-focus-visible/row:opacity-0",
+          )}
+        />
+      )}
     </li>
   );
 });
