@@ -137,7 +137,7 @@ The transcript and the composer area share one column: `mx-auto w-full max-w-[46
 
 Title bars (the conversation header, every `ScreenHeader`) are 40px rows under the top safe area, with 12px inline padding; the activity rail's empty top cell and the docked sidebar's titlebar row take the same 40px, so the row runs level across the window, and the collapsed sidebar's toggle sits 4px from the top, level with the header's 32px buttons. Under Window Controls Overlay they take `env(titlebar-area-height, 2.5rem)` instead.
 
-The docked sidebar is 280px wide, its scroll area inset 12px. Conversation rows are 28px tall; top-level group headers (Active, folders, repos) sit 20px below the group above, nested checkout headers 6px.
+The docked sidebar is 280px wide, its scroll area inset 12px. Conversation rows are 28px tall; top-level group headers (Active, folders, repos) sit 20px below the group above, nested checkout headers 6px. In Active rows the title has priority over the project label after it: the label (12px `muted-foreground`) is at most 30% of the row and shrinks first, truncating down to 40px, before the title truncates.
 
 With a fine pointer (`pointer-fine:`), a row's age and its `×` share one trailing slot (at least 24px wide): the age shows by default, and the `×` covers it, the age hidden, while the row is hovered, holds keyboard focus (`:focus-visible` inside it) or is the current row. The `×` stays focusable while hidden, so Tab reaches it from the row. On coarse pointers the `×` sits after the age on every row.
 

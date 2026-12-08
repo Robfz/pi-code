@@ -113,7 +113,7 @@ const Row = memo(function Row({
       <span className="flex size-4 shrink-0 items-center justify-center">
         <StatusMark status={agentStatus(agent, pending)} />
       </span>
-      <span data-testid="sidebar-row-title" className="min-w-0 flex-1 truncate">
+      <span data-testid="sidebar-row-title" className="min-w-0 flex-auto truncate">
         {title}
       </span>
       {pr !== undefined && (
@@ -125,9 +125,11 @@ const Row = memo(function Row({
           #{pr}
         </span>
       )}
+      {/* Title and label both start at their text's width; the label shrinks first (4×), down to a
+          few characters, so the title keeps the room. */}
       {project !== undefined && (
         <span
-          className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground"
+          className="max-w-[30%] min-w-10 shrink-[4] truncate text-xs text-muted-foreground"
           title={project}
         >
           {project}
