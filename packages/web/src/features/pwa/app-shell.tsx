@@ -115,7 +115,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div
                 className={cn(
                   "min-w-0 flex-1",
-                  desktop && (sidebarOpen ? "[--titlebar-left:280px]" : "[--titlebar-left:2.5rem]"),
+                  desktop &&
+                    (sidebarOpen
+                      ? "[--titlebar-left:280px]"
+                      : // The review pane takes the room the sidebar gives up.
+                        "[--pane-share:0.6] [--titlebar-left:2.5rem]"),
                 )}
               >
                 <OfflineBanner />

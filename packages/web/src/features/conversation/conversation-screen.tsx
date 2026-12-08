@@ -63,14 +63,14 @@ export function ConversationScreen() {
 
   return (
     // Under Window Controls Overlay, a header's distance from the window's right edge: the rail's
-    // width, plus the pane's beside it, half of what the sidebar and the rail leave.
+    // width, plus the pane's beside it, its `--pane-share` of what the sidebar and the rail leave.
     <div className={cn("flex h-dvh", desktop && "[--titlebar-right:var(--rail-width)]")}>
       <div
         ref={setRoot}
         className={cn(
           "relative flex h-dvh min-w-0 flex-1 flex-col",
           pane &&
-            "[--titlebar-right:calc((100vw-var(--titlebar-left,0px)-var(--rail-width))/2+var(--rail-width))]",
+            "flex-[calc(1-var(--pane-share))_1_0%] [--titlebar-right:calc((100vw-var(--titlebar-left,0px)-var(--rail-width))*var(--pane-share)+var(--rail-width))]",
         )}
       >
         <ConversationHeader inert={inert} />
@@ -116,10 +116,9 @@ export function ConversationScreen() {
         <DocumentTitle />
       </div>
       {pane && (
-        // Roughly where the pane starts: mid-window, off by half the sidebar's width less the
-        // rail's. Close enough: it only matters for window controls on the left, which never
-        // reach that far.
-        <div className="contents [--titlebar-left:50vw]">
+        // Roughly where the pane starts, ignoring the sidebar's and the rail's widths. Close
+        // enough: it only matters for window controls on the left, which never reach that far.
+        <div className="contents [--titlebar-left:calc((1-var(--pane-share))*100vw)]">
           <ReviewPane agentId={agentId} />
         </div>
       )}
