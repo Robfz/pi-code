@@ -337,7 +337,10 @@ export async function patchSidebar(patch: SidebarPatch): Promise<SidebarView> {
 // ---------------------------------------------------------------------------
 // Worktrees
 
-/** Creates `<repo>/<name>` (after a fetch) and opens a conversation there. */
+/**
+ * Creates `<worktrees>/<name>` (`RepoLayout.worktrees`) after a fetch and opens a conversation
+ * there.
+ */
 export async function createWorktree(body: CreateWorktreeBody): Promise<AgentInfo> {
   return (await request<AgentResponse>("POST", "/api/worktrees", body)).agent;
 }

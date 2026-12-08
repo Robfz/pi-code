@@ -1,11 +1,12 @@
 /**
- * Creating and removing linked worktrees of `<repo>/main` layout repos
+ * Creating and removing linked worktrees of layout repos
  * (design/06-worktrees.md, "Server"), and the review worktrees of PR reviews
  * (design/11-pr-guide.md, "Review worktrees").
  */
 import { lstat, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { layoutOf, mainCheckoutIn } from "../catalog/layout.ts";
+import type { RepoLayout } from "@pi-code/protocol";
+import { LAYOUT_REPO_RULES, layoutOf } from "../catalog/layout.ts";
 import { ApiError } from "../errors.ts";
 import { canonicalPath } from "../paths.ts";
 import { GitError, gitFailed, gitTopLevel, type RunGitOptions, runGit } from "./git.ts";
@@ -58,7 +59,7 @@ async function validBranch(main: string, branch: string): Promise<boolean> {
 export interface CreateWorktreeRequest {
   /** `$HOME`: `repo` must be inside it. */
   home: string;
-  /** The layout container. */
+  /** The layout repo (`RepoLayout.repo`). */
   repo: string;
   name: string;
   /** Default: `name`. */
@@ -67,17 +68,14 @@ export interface CreateWorktreeRequest {
   base?: string;
 }
 
-/** The canonical layout container `repo` (inside `home`) and its main checkout. */
-async function layoutContainer(
-  home: string,
-  path: string,
-): Promise<{ repo: string; main: string }> {
+/** The layout of the layout repo `path` (`RepoLayout.repo`), with `repo` canonical and inside `home`. */
+async function layoutRepo(home: string, path: string): Promise<RepoLayout> {
   const repo = await canonicalPath(path, home);
-  const main = layoutOf(repo)?.role === "container" ? mainCheckoutIn(repo) : undefined;
-  if (main === undefined) {
-    throw new ApiError("not_in_layout", `${repo} is not a <repo>/main layout container`);
+  const layout = layoutOf(repo);
+  if (layout?.repo !== repo) {
+    throw new ApiError("not_in_layout", `${repo} is not a layout repo (${LAYOUT_REPO_RULES})`);
   }
-  return { repo, main };
+  return layout;
 }
 
 /** `worktree_exists` when `path` exists, `branch_exists` when the local branch does. */
@@ -89,11 +87,11 @@ async function assertAvailable(main: string, path: string, branch: string): Prom
 }
 
 /**
- * Fetches `origin` and adds the linked worktree `<repo>/<name>` on the new branch `branch`,
- * started at `base`. Returns its path.
+ * Fetches `origin` and adds the linked worktree `<worktrees>/<name>` (`RepoLayout.worktrees`) on
+ * the new branch `branch`, started at `base`. Returns its path.
  */
 export async function createWorktree(req: CreateWorktreeRequest): Promise<string> {
-  const { repo, main } = await layoutContainer(req.home, req.repo);
+  const { main, worktrees } = await layoutRepo(req.home, req.repo);
 
   const { name, branch = req.name, base } = req;
   if (!validName(name)) {
@@ -110,7 +108,7 @@ export async function createWorktree(req: CreateWorktreeRequest): Promise<string
   }
 
   // Checked before the fetch, so a doomed request spends no network.
-  const path = join(repo, name);
+  const path = join(worktrees, name);
   await assertAvailable(main, path, branch);
 
   await fetchOrigin(main);
@@ -215,7 +213,7 @@ async function reviewMarkOf(main: string, branch: string): Promise<string | unde
   return code === 0 ? stdout.trim() : undefined;
 }
 
-/** The folder name of PR `number`'s review worktree in its layout container. */
+/** The folder name of PR `number`'s review worktree in its repo's worktrees folder. */
 export function reviewWorktreeName(number: number): string {
   return `pr-${number}`;
 }
@@ -252,7 +250,7 @@ async function deleteLeftoverReviewBranch(
 export interface AddReviewWorktreeRequest {
   /** `$HOME`: `repo` must be inside it. */
   home: string;
-  /** The layout container. */
+  /** The layout repo (`RepoLayout.repo`). */
   repo: string;
   /** The PR's number. */
   number: number;
@@ -261,20 +259,21 @@ export interface AddReviewWorktreeRequest {
 }
 
 /**
- * Adds the review worktree `<repo>/pr-<number>` on a new local branch named after the PR's head
- * branch, fetched from `origin` and tracking `origin/<branch>`, and marks the branch as a review
- * branch. When the head branch is gone from `origin` (a merged or closed PR's, deleted), the
- * branch starts at `refs/pull/<number>/head` instead, with no upstream. Returns its path. A
- * leftover review branch of this PR is deleted first; throws `worktree_exists` or
- * `branch_exists` before fetching anything. A failure after the fetch removes what was created.
+ * Adds the review worktree `<worktrees>/pr-<number>` (`RepoLayout.worktrees`) on a new local
+ * branch named after the PR's head branch, fetched from `origin` and tracking `origin/<branch>`,
+ * and marks the branch as a review branch. When the head branch is gone from `origin` (a merged
+ * or closed PR's, deleted), the branch starts at `refs/pull/<number>/head` instead, with no
+ * upstream. Returns its path. A leftover review branch of this PR is deleted first; throws
+ * `worktree_exists` or `branch_exists` before fetching anything. A failure after the fetch
+ * removes what was created.
  */
 export async function addReviewWorktree(req: AddReviewWorktreeRequest): Promise<string> {
-  const { repo, main } = await layoutContainer(req.home, req.repo);
+  const { main, worktrees } = await layoutRepo(req.home, req.repo);
   const { branch, number } = req;
   if (!(await validBranch(main, branch))) {
     throw new ApiError("invalid_body", `the PR's head branch isn't a valid branch name: ${branch}`);
   }
-  const path = join(repo, reviewWorktreeName(number));
+  const path = join(worktrees, reviewWorktreeName(number));
   await deleteLeftoverReviewBranch(main, branch, number);
   await assertAvailable(main, path, branch);
 

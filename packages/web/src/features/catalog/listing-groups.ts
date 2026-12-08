@@ -1,7 +1,7 @@
 /**
  * The grouping shared by every listing surface (`docs/design/06-worktrees.md`, "Grouping model"):
- * folder groups by cwd, and one repo group per `<repo>/main` layout with its container items and
- * a sub-group per checkout.
+ * folder groups by cwd, and one repo group per layout repo with its container items and a
+ * sub-group per checkout.
  */
 
 import {
@@ -16,7 +16,7 @@ import { baseName } from "@/lib/content";
 
 export interface WorktreeGroup<T> {
   cwd: string;
-  /** Folder basename. */
+  /** Folder basename; `main` for a main checkout that is the repo's own folder. */
   label: string;
   role: "main" | "worktree";
   /** Some item's layout says the folder is gone. */
@@ -26,7 +26,7 @@ export interface WorktreeGroup<T> {
 
 export interface RepoGroup<T> {
   kind: "repo";
-  /** The container folder. */
+  /** `RepoLayout.repo`. */
   repo: string;
   label: string;
   /** The container's own items. */
@@ -87,18 +87,23 @@ export function agentLayout(
   return session?.layout ?? agent.layout;
 }
 
-/** A group's path: the container for repo groups. */
+/** A group's path: `RepoLayout.repo` for repo groups. */
 export function groupPath(group: ListingGroup<unknown>): string {
   return group.kind === "folder" ? group.cwd : group.repo;
 }
 
+/** A checkout sub-group's label: its folder's basename, or `main` when it is the repo's folder. */
+export function checkoutName(repo: string, cwd: string): string {
+  return cwd === repo ? "main" : baseName(cwd);
+}
+
 /**
  * Items ordered by `compareRecency`, groups by their first item, so groups with a prompt come
- * before those without. `repos` adds a repo group, after the others, for each container path
- * that has no items. With `mains` set, every repo group has its main checkout's sub-group, empty
- * when no item sits there, once the main path is known: from an item's layout, else from `mains`
- * (container path → main checkout). Top-level labels are the folder basename, with the parent's
- * basename prepended when another top-level group shares it.
+ * before those without. `repos` adds a repo group, after the others, for each repo path
+ * (`RepoLayout.repo`) that has no items. With `mains` set, every repo group has its main
+ * checkout's sub-group, empty when no item sits there, once the main path is known: from an
+ * item's layout, else from `mains` (repo path → main checkout). Top-level labels are the folder
+ * basename, with the parent's basename prepended when another top-level group shares it.
  */
 export function groupListing<T>(
   items: readonly T[],
@@ -151,7 +156,7 @@ export function groupListing<T>(
     } else {
       repo.checkouts.set(cwd, {
         cwd,
-        label: baseName(cwd),
+        label: checkoutName(layout.repo, cwd),
         role: layout.role,
         missing: layout.missing === true,
         items: [item],
@@ -169,7 +174,7 @@ export function groupListing<T>(
     if (mains !== undefined && main !== undefined && !checkouts.has(main)) {
       checkouts.set(main, {
         cwd: main,
-        label: baseName(main),
+        label: checkoutName(group.repo, main),
         role: "main",
         missing: false,
         items: [],

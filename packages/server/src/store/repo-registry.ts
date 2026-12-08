@@ -1,12 +1,12 @@
 /**
- * The layout repos pi-code has seen (design/11-pr-guide.md, "Repo registry"): every `<repo>/main`
- * repo of a session or a pin, with the GitHub repo its main checkout's `origin` names, persisted
+ * The layout repos pi-code has seen (design/11-pr-guide.md, "Repo registry"): every layout repo
+ * of a session or a pin, with the GitHub repo its main checkout's `origin` names, persisted
  * to `<dataDir>/repos.json`, a cache rebuilt from the sessions and pins. A pasted PR URL finds its
  * local repo here.
  */
 import { isAbsolute, join } from "node:path";
 import type { RepoLayout, SidebarView, StreamedSession } from "@pi-code/protocol";
-import { mainCheckoutIn } from "../catalog/layout.ts";
+import { mainOf } from "../catalog/layout.ts";
 import { originRepo } from "../git/pr.ts";
 import type { StreamHub } from "../live/stream-hub.ts";
 import { sameRepo } from "../pr/github.ts";
@@ -14,7 +14,7 @@ import { readJsonFile, writeJsonFileAtomic } from "./json-file.ts";
 
 export const REPOS_FILE = "repos.json";
 
-/** A layout repo: its container and main checkout. */
+/** A layout repo: its path (`RepoLayout.repo`) and main checkout. */
 export interface SeenRepo {
   repo: string;
   main: string;
@@ -56,7 +56,7 @@ function isEntry(value: unknown): value is RegisteredRepo {
 }
 
 /**
- * The repos, keyed by container. A repo's `origin` is read when it is first seen and again for
+ * The repos, keyed by repo path. A repo's `origin` is read when it is first seen and again for
  * every known repo on a lookup miss (an origin added or changed since); a repo whose main
  * checkout is gone is dropped on load and on every sync. Repos whose origin isn't on GitHub
  * are remembered in memory only, so listing changes don't read them again. Changes run one at a
@@ -68,7 +68,7 @@ export class RepoRegistry {
   readonly ready: Promise<void>;
   private readonly path: string;
   private repos = new Map<string, RegisteredRepo>();
-  /** Seen repos without a GitHub `origin`, by container. */
+  /** Seen repos without a GitHub `origin`, by repo path. */
   private readonly others = new Map<string, SeenRepo>();
   private queue: Promise<unknown>;
   /** Stops following the hub (`follow`). */
@@ -91,7 +91,7 @@ export class RepoRegistry {
       const next = new Map(this.repos);
       for (const repo of seen) {
         if (next.has(repo.repo) || this.others.has(repo.repo)) continue;
-        if (mainCheckoutIn(repo.repo) === repo.main) await this.classify(repo, next);
+        if (mainOf(repo.repo) === repo.main) await this.classify(repo, next);
       }
       await this.commit(next);
     });
@@ -109,7 +109,7 @@ export class RepoRegistry {
       const next = new Map<string, RegisteredRepo>();
       this.others.clear();
       for (const repo of known) {
-        if (mainCheckoutIn(repo.repo) === repo.main) await this.classify(repo, next);
+        if (mainOf(repo.repo) === repo.main) await this.classify(repo, next);
       }
       await this.commit(next);
       return this.match(github);
@@ -163,7 +163,7 @@ export class RepoRegistry {
       console.warn(`[repos] ignoring unreadable ${this.path}: ${(e as Error).message}`);
     }
     const stored = Array.isArray(data) ? data.filter(isEntry) : [];
-    const present = stored.filter((r) => mainCheckoutIn(r.repo) === r.main);
+    const present = stored.filter((r) => mainOf(r.repo) === r.main);
     this.repos = new Map(present.map((r) => [r.repo, r]));
     if (present.length !== stored.length) await this.write();
   }
@@ -173,7 +173,7 @@ export class RepoRegistry {
    * The file only spares reading origins again after a restart, so a failed write is logged.
    */
   private async commit(next: Map<string, RegisteredRepo>): Promise<void> {
-    for (const [repo, entry] of next) if (mainCheckoutIn(repo) !== entry.main) next.delete(repo);
+    for (const [repo, entry] of next) if (mainOf(repo) !== entry.main) next.delete(repo);
     const changed = JSON.stringify([...next.values()]) !== JSON.stringify(this.current());
     this.repos = next;
     if (changed) await this.write();

@@ -11,7 +11,7 @@ import {
   type SidebarState,
   type SidebarView,
 } from "@pi-code/protocol";
-import { mainCheckoutIn } from "../catalog/layout.ts";
+import { mainOf } from "../catalog/layout.ts";
 import { ApiError } from "../errors.ts";
 import { readJsonFile, writeJsonFileAtomic } from "./json-file.ts";
 
@@ -43,7 +43,7 @@ function paths(value: unknown): string[] {
 export function sidebarView(state: SidebarState): SidebarView {
   const mains: Record<string, string> = {};
   for (const repo of state.pinned) {
-    const main = mainCheckoutIn(repo);
+    const main = mainOf(repo);
     if (main !== undefined) mains[repo] = main;
   }
   return { ...state, mains };

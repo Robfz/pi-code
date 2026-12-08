@@ -3,7 +3,7 @@ import type { CreateWorktreeBody, RemoveWorktreeBody } from "@pi-code/protocol";
 import { Hono } from "hono";
 import { validator } from "hono/validator";
 import type { Agent, AgentManager } from "../agents/agent-manager.ts";
-import { layoutOf, mainCheckoutIn } from "../catalog/layout.ts";
+import { layoutOf } from "../catalog/layout.ts";
 import { deleteSessionFiles } from "../catalog/session-files.ts";
 import type { SessionCatalog } from "../catalog/sessions.ts";
 import { ApiError, isApiError } from "../errors.ts";
@@ -108,10 +108,10 @@ export function worktreesRoutes({ manager, catalog, hub, trashCommand }: Worktre
         const force = body.force ?? false;
         const path = await canonicalPath(body.path, manager.home);
         const layout = layoutOf(path);
-        const main = layout?.role === "worktree" ? mainCheckoutIn(layout.repo) : undefined;
-        if (main === undefined) {
+        if (layout?.role !== "worktree") {
           throw new ApiError("not_a_worktree", `${path} is not a linked worktree`);
         }
+        const { main } = layout;
         // Checked before closing anything, so conversations keep running if the user cancels.
         if (!force) await assertClean(path);
         // Read while git still lists the worktree.

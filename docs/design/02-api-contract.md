@@ -26,11 +26,12 @@ Both sides share these types; the client calls the API through a small typed `fe
 type AgentId = string;          // server-generated, URL-safe
 type Attention = "none" | "finished" | "failed" | "input";
 
-/** A folder's place in a `<repo>/main` layout (06-worktrees.md). */
+/** A folder's place in a layout repo: `<repo>/main`, or `<repo>` beside `<repo>.worktrees` (06-worktrees.md). */
 interface RepoLayout {
-  repo: string;                  // the container folder
+  repo: string;                  // the repo folder: the container, or the main checkout in the `.worktrees` layout
   role: "container" | "main" | "worktree";
-  main: string;                  // the main checkout, `<repo>/main` or `<repo>/master`
+  main: string;                  // the main checkout: `<repo>/main` or `<repo>/master`, or `repo`
+  worktrees: string;             // where new worktrees go: the container, or `<repo>.worktrees`
   missing?: true;                // worktree folder not on disk
 }
 
@@ -78,8 +79,8 @@ interface ProjectSummary {
 }
 
 interface SidebarState {
-  pinned: string[];              // pinned layout repos (container paths)
-  collapsed: string[];           // collapsed groups: folder cwds, repo containers, worktree cwds
+  pinned: string[];              // pinned layout repos (`RepoLayout.repo` paths)
+  collapsed: string[];           // collapsed groups: folder cwds, repo folders, worktree cwds
 }
 
 /** `SidebarState` as the server sends it. */
@@ -246,7 +247,7 @@ type StreamFrame =
   | { type: "guide"; key: string; state: "generating" | "ready" | "failed" }; // a PR guide's state changed
 ```
 
-- `baseline.agents`: every agent the server holds, exited included (`GET /api/agents`). `baseline.sessions` and `catalog.sessions`: every session, most recently prompted first, without `ownedBy` (clients match agents by `sessionFile`) or `updatedAt`. `baseline.branches`: cwd → branch for folders with a live agent inside a git work tree. `baseline.sidebar`: the sidebar state. `baseline.prs`: the PR attachments by session file. Every `SidebarView` the server sends resolves `mains` (`mainCheckoutIn`) as it sends it.
+- `baseline.agents`: every agent the server holds, exited included (`GET /api/agents`). `baseline.sessions` and `catalog.sessions`: every session, most recently prompted first, without `ownedBy` (clients match agents by `sessionFile`) or `updatedAt`. `baseline.branches`: cwd → branch for folders with a live agent inside a git work tree. `baseline.sidebar`: the sidebar state. `baseline.prs`: the PR attachments by session file. Every `SidebarView` the server sends resolves `mains` (`mainOf`) as it sends it.
 - `event.seq` duplicates the agent's pair in `id:`, so clients never parse ids.
 - `agent` is sent on every `AgentInfo` change: status, attention, `isStreaming`, `sessionName`, `sessionFile`, `sessionId`.
 - `catalog` is sent when a rescan of pi's sessions dir (TUI sessions included), or the hourly tick, changes the streamed list (a session's `layout` and `missing` included; agent output, which moves only `updatedAt`, doesn't); `sidebar` when the sidebar state changes (`PATCH /api/sidebar`, or pruning); `prs` when the PR attachments change (attach, refresh, a poll that sees a new head, a clone, pruning); `branch` when the branch of a folder with a live agent is first read or changes, and with `null` when the folder loses its last live agent; `guide` when a PR guide's state changes (a job starts, ends or is cancelled; a key left with nothing stored or running is sent as `failed`), naming its guide key: clients refetch `GET /api/agents/:id/pr/guide` for the conversations showing that key ([`11-pr-guide.md`](11-pr-guide.md)).
@@ -329,19 +330,19 @@ interface NavigateBody {
 
 ## Worktrees
 
-Linked worktrees of `<repo>/main` layout repos ([`06-worktrees.md`](06-worktrees.md)). Paths are canonicalized (realpath, or for a missing path its nearest existing ancestor's plus the rest) and must be inside `$HOME`, else `400 outside_home`.
+Linked worktrees of layout repos ([`06-worktrees.md`](06-worktrees.md)). Paths are canonicalized (realpath, or for a missing path its nearest existing ancestor's plus the rest) and must be inside `$HOME`, else `400 outside_home`.
 
 ### `POST /api/worktrees`
-Fetches `origin`, adds the worktree `<repo>/<name>` on a new branch, and opens a conversation there.
+Fetches `origin`, adds the worktree `<worktrees>/<name>` (`RepoLayout.worktrees`) on a new branch, and opens a conversation there.
 ```ts
 interface CreateWorktreeBody {
-  repo: string;      // the layout container, absolute
+  repo: string;      // the layout repo's folder (`RepoLayout.repo`), absolute
   name: string;      // folder name: one segment, no control characters, not starting with "."
   branch?: string;   // default: name; may contain "/"
   base?: string;     // default: origin/main, else origin/master
 }
 ```
-→ `201 { agent: AgentInfo }`, as `POST /api/agents { cwd }`. Errors: `400 not_in_layout` (`repo` isn't a layout container), `400 invalid_body` (body, name, branch or base invalid, or no default base), `409 worktree_exists`, `409 branch_exists`, `502 git_failed` (fetch or `worktree add`). If the conversation fails to open, the error is the open's, its message naming the created worktree.
+→ `201 { agent: AgentInfo }`, as `POST /api/agents { cwd }`. Errors: `400 not_in_layout` (`repo` isn't a layout repo's folder), `400 invalid_body` (body, name, branch or base invalid, or no default base), `409 worktree_exists`, `409 branch_exists`, `502 git_failed` (fetch or `worktree add`). If the conversation fails to open, the error is the open's, its message naming the created worktree.
 
 ### `DELETE /api/worktrees`
 Removes a linked or missing worktree: closes the agents inside it, runs `git worktree remove` (keeping the branch, except a PR review's branch, marked `branch.<name>.pi-code-review`, which `git branch -D` deletes, unpushed commits included; [`11-pr-guide.md`](11-pr-guide.md), "Review worktrees") and deletes the session files whose header `cwd` is inside it (to the Trash, else unlinked).
@@ -459,7 +460,7 @@ type PrGuideResponse = {
 Re-reads the PR's title and description with `gh pr view` and generates the guide again, replacing a running job and the stored guide; the new guide is sent to the agents attached to it once ready. → `200 PrGuideResponse` (`generating`). `400 invalid_body` when no PR is attached, `404 pr_not_found`, `409 agent_busy` when the agent has no session yet, `502 gh_failed`, `502 git_failed` (reading the folder of an attachment stored without one).
 
 ### `POST /api/pr-reviews`
-Starts a PR review from its URL ([`11-pr-guide.md`](11-pr-guide.md), "Entry"): finds the local `<repo>/main` repo whose `origin` is the URL's repository, creates the review worktree `<repo>/pr-<number>` on a new local branch named like the PR's head branch (fetched from origin, tracking `origin/<head>`, marked as a review branch; when the head branch is gone from origin, as for a merged or closed PR whose branch was deleted, created at `refs/pull/<number>/head` with no upstream), opens a conversation there and attaches it to the PR as `POST /api/agents/:id/pr { pr: url }` does, which sends the `<pr>` context and starts the guide. Requests for one PR run one at a time.
+Starts a PR review from its URL ([`11-pr-guide.md`](11-pr-guide.md), "Entry"): finds the local layout repo (`<repo>/main`, or `<repo>` beside `<repo>.worktrees`) whose `origin` is the URL's repository, creates the review worktree `<worktrees>/pr-<number>` (`RepoLayout.worktrees`) on a new local branch named like the PR's head branch (fetched from origin, tracking `origin/<head>`, marked as a review branch; when the head branch is gone from origin, as for a merged or closed PR whose branch was deleted, created at `refs/pull/<number>/head` with no upstream), opens a conversation there and attaches it to the PR as `POST /api/agents/:id/pr { pr: url }` does, which sends the `<pr>` context and starts the guide. Requests for one PR run one at a time.
 ```ts
 interface StartPrReviewBody {
   url: string;                   // https://github.com/<owner>/<repo>/pull/<n>[/…]
@@ -470,12 +471,12 @@ interface StartPrReviewBody {
 | Status | Code | When |
 |---|---|---|
 | 400 | `invalid_body` | malformed body; not a PR URL; a PR from a fork ("PRs from forks aren't supported"); the head branch isn't a valid branch name |
-| 400 | `outside_home`, `not_in_layout` | the registered repo's container is outside `$HOME` or no longer a layout container |
+| 400 | `outside_home`, `not_in_layout` | the registered repo's folder (`RepoLayout.repo`) is outside `$HOME` or no longer a layout repo's |
 | 404 | `repo_not_found` | no registered repo has the URL's repository as `origin` (its message names the repository) |
 | 404 | `pr_not_found` | no such PR |
-| 409 | `worktree_exists` | `<repo>/pr-<number>` exists (also the second of two concurrent requests) |
+| 409 | `worktree_exists` | `<worktrees>/pr-<number>` exists (also the second of two concurrent requests) |
 | 409 | `branch_exists` | a local branch named like the PR's head branch exists, checked out or not; a leftover review branch of this PR (marked with its number, checked out nowhere) is deleted instead |
-| 409 | `agent_busy` | the new worktree needs a trust decision: trust the repo's folder first; also the attach's (the agent moved to another session) |
+| 409 | `agent_busy` | the new worktree needs a trust decision: trust the folder holding it (the container, or `<repo>.worktrees`) first; also the attach's (the agent moved to another session) |
 | 409 | `agent_exited` | pi exited before the attach |
 | 502 | `gh_failed` | `gh` missing, logged out or failing |
 | 502 | `git_failed` | the fetch (neither the head branch nor `refs/pull/<number>/head` on origin included), `worktree add` or the branch's config, or the attach's git |

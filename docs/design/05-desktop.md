@@ -99,12 +99,12 @@ The only interaction that moves a conversation is a user prompt, from pi-code or
 
 ### Sidebar state
 
-Pins and collapsed groups live on the server, shared by every client: `SidebarStateStore` (`store/sidebar-state.ts`) keeps `{ pinned: string[]; collapsed: string[] }` in memory and in `<dataDir>/sidebar.json` (atomic writes, `0600`). `pinned` holds layout repos (container paths); `collapsed` holds folder cwds, repo containers and linked worktree cwds.
+Pins and collapsed groups live on the server, shared by every client: `SidebarStateStore` (`store/sidebar-state.ts`) keeps `{ pinned: string[]; collapsed: string[] }` in memory and in `<dataDir>/sidebar.json` (atomic writes, `0600`). `pinned` holds layout repos (`RepoLayout.repo` paths); `collapsed` holds folder cwds, repo paths and linked worktree cwds.
 
 - `PATCH /api/sidebar` (`http/sidebar-routes.ts`) sets flags path by path (`{ pinned?: Record<path, boolean>; collapsed?: Record<path, boolean> }`), so concurrent changes from two devices to different paths both stick, and a repeated request changes nothing. It answers the resulting state. Patches apply one at a time, in arrival order.
 - An entry whose directory no longer exists is dropped: at load, on every catalog refresh, and a patch doesn't add one. This forgets removed worktrees, deleted folders and missing worktrees instead of keeping state for a path that may reappear. A folder left without conversations keeps its entry.
 - Every change goes to every stream as a `sidebar` frame; the baseline carries the current state.
-- What the server sends (`sidebar` frames, `baseline.sidebar`, the `PATCH` answer) is a `SidebarView`: the state plus `mains`, each pinned repo's main checkout keyed by container, resolved by `sidebarView` (`mainCheckoutIn`) as it sends it. A pinned path that no longer resolves has no entry. The client keeps `mains` across its own changes (`applySidebarPatch` keeps the rest of the object); until the next `sidebar` frame, a newly pinned repo takes its main checkout from its rows' `layout.main`.
+- What the server sends (`sidebar` frames, `baseline.sidebar`, the `PATCH` answer) is a `SidebarView`: the state plus `mains`, each pinned repo's main checkout keyed by repo folder (`RepoLayout.repo`), resolved by `sidebarView` (`mainOf`) as it sends it. A pinned path that no longer resolves has no entry. The client keeps `mains` across its own changes (`applySidebarPatch` keeps the rest of the object); until the next `sidebar` frame, a newly pinned repo takes its main checkout from its rows' `layout.main`.
 
 ### Catalog endpoint
 

@@ -38,11 +38,12 @@ const OPEN = (repo: PrRepo): FakePr => ({
 });
 
 /**
- * A harness running mini-pi, with a pinned layout repo `<home>/octo` whose main checkout is a
+ * A harness running mini-pi, with a pinned layout repo `<home>/octo` whose main checkout
+ * (`<home>/octo/main`, or with `dotWorktrees` `<home>/octo` beside `<home>/octo.worktrees`) is a
  * clone of a repo with PR 7 (head branch `feature` on origin), guides run by a runner that never
  * ends on its own.
  */
-async function start() {
+async function start(opts: { dotWorktrees?: boolean } = {}) {
   let h: Harness | undefined;
   const sessions = () => join((h as Harness).agentDir, "sessions", "--reviews--");
   const command = (req: SpawnRequest) => ({
@@ -61,8 +62,10 @@ async function start() {
   harness = h;
   mkdirSync(sessions(), { recursive: true });
   const container = join(h.home, "octo");
-  const main = join(container, "main");
+  const main = opts.dotWorktrees ? container : join(container, "main");
+  const worktrees = opts.dotWorktrees ? join(h.home, "octo.worktrees") : container;
   const repo = makePrRepo(h.root, main);
+  if (opts.dotWorktrees) mkdirSync(worktrees);
   git(repo.origin, "update-ref", "refs/heads/feature", repo.head);
   gh = fakeGh([OPEN(repo)]);
   await h.sidebar.update({ pinned: { [container]: true } });
@@ -71,7 +74,8 @@ async function start() {
     repo,
     container,
     main,
-    worktree: join(container, "pr-7"),
+    worktrees,
+    worktree: join(worktrees, "pr-7"),
     jobs,
     setGh: (next: GhRunner) => {
       gh = next;
@@ -322,11 +326,31 @@ describe("POST /api/pr-reviews", () => {
     const res = await review(h, "https://github.com/octo/repo/pull/9");
     expect(res.status).toBe(409);
     expect(res.body.error?.code).toBe("agent_busy");
-    expect(res.body.error?.message).toContain(`trust its repo's folder ${container}`);
+    expect(res.body.error?.message).toContain(`trust the folder holding it, ${container},`);
     expect(existsSync(join(container, "pr-9"))).toBe(false);
     expect(branchExists(main, "trusty")).toBe(false);
     expect(git(main, "worktree", "list", "--porcelain")).not.toContain("pr-9");
     expect(h.manager.list()).toEqual([]);
+  });
+
+  it("creates the review worktree in <repo>.worktrees for a checkout beside one", async () => {
+    const { h, main, worktree } = await start({ dotWorktrees: true });
+    const res = await review(h, URL_7);
+    expect(res.status).toBe(201);
+    expect(res.body.agent.cwd).toBe(worktree);
+    expect(git(worktree, "symbolic-ref", "--short", "HEAD").trim()).toBe("feature");
+    expect(git(main, "config", "--get", "branch.feature.pi-code-review").trim()).toBe("7");
+  });
+
+  it("names <repo>.worktrees as the folder to trust for a checkout beside one", async () => {
+    const { h, repo, main, worktrees, setGh } = await start({ dotWorktrees: true });
+    pushHead(repo, h.root, 9, "trusty", ".pi/settings.json");
+    setGh(fakeGh([{ ...OPEN(repo), number: 9, headRefName: "trusty", headRefOid: repo.head }]));
+    const res = await review(h, "https://github.com/octo/repo/pull/9");
+    expect(res.body.error?.code).toBe("agent_busy");
+    expect(res.body.error?.message).toContain(`trust the folder holding it, ${worktrees},`);
+    expect(existsSync(join(worktrees, "pr-9"))).toBe(false);
+    expect(branchExists(main, "trusty")).toBe(false);
   });
 
   it("removes the worktree and its branch when the attach fails", async () => {

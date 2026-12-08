@@ -88,7 +88,7 @@ export function piCommand(piBin: string, extensionPath: string): (req: SpawnRequ
 export class Agent {
   readonly id: AgentId;
   readonly cwd: string;
-  /** The cwd's place in a `<repo>/main` layout, classified at creation. */
+  /** The cwd's place in a layout repo, classified at creation. */
   readonly layout: RepoLayout | undefined;
   /** Creation time, reset by `restart`: where the idle sweep's clock starts. */
   startedAt: string;

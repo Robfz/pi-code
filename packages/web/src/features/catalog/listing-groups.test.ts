@@ -33,9 +33,9 @@ function repoGroup(groups: ListingGroup<Item>[], repo: string) {
 }
 
 const R = "/home/me/Dev/pi-code";
-const main: RepoLayout = { repo: R, role: "main", main: `${R}/main` };
-const linked: RepoLayout = { repo: R, role: "worktree", main: `${R}/main` };
-const container: RepoLayout = { repo: R, role: "container", main: `${R}/main` };
+const main: RepoLayout = { repo: R, role: "main", main: `${R}/main`, worktrees: R };
+const linked: RepoLayout = { repo: R, role: "worktree", main: `${R}/main`, worktrees: R };
+const container: RepoLayout = { repo: R, role: "container", main: `${R}/main`, worktrees: R };
 
 describe("groupListing", () => {
   it("nests checkouts in their repo group: main first, then by most recent item", () => {
@@ -67,7 +67,7 @@ describe("groupListing", () => {
         id: "n1",
         cwd: other,
         at: 1,
-        layout: { repo: other, role: "container", main: `${other}/main` },
+        layout: { repo: other, role: "container", main: `${other}/main`, worktrees: other },
       },
     ]);
     const repo = repoGroup(groups, R);
@@ -174,6 +174,44 @@ describe("groupListing", () => {
     expect(repoGroup(groups, "/x/unknown").worktrees).toEqual([]);
     // Without `mains`, an empty repo stays empty.
     expect(repoGroup(group([], { repos: [R] }), R).worktrees).toEqual([]);
+  });
+
+  it("labels a main checkout that is the repo's own folder main, and pins it first", () => {
+    const X = "/home/me/Dev/tool";
+    const dotted = (role: "main" | "worktree"): RepoLayout => ({
+      repo: X,
+      role,
+      main: X,
+      worktrees: `${X}.worktrees`,
+    });
+    const items: Item[] = [
+      { id: "m1", cwd: X, at: 1, layout: dotted("main") },
+      { id: "w1", cwd: `${X}.worktrees/wt`, at: 2, layout: dotted("worktree") },
+    ];
+    const repo = repoGroup(group(items), X);
+    expect(repo.label).toBe("tool");
+    expect(repo.items).toEqual([]);
+    expect(repo.worktrees.map((w) => [w.cwd, w.label, w.role, ids(w.items)])).toEqual([
+      [X, "main", "main", ["m1"]],
+      [`${X}.worktrees/wt`, "wt", "worktree", ["w1"]],
+    ]);
+    // The empty main sub-group, from an item's layout or from `mains`.
+    expect(repoGroup(group([items[1] as Item], { mains: {} }), X).worktrees[0]).toEqual({
+      cwd: X,
+      label: "main",
+      role: "main",
+      missing: false,
+      items: [],
+    });
+    expect(group([], { repos: [X], mains: { [X]: X } })).toEqual([
+      {
+        kind: "repo",
+        repo: X,
+        label: "tool",
+        items: [],
+        worktrees: [{ cwd: X, label: "main", role: "main", missing: false, items: [] }],
+      },
+    ]);
   });
 
   it("marks a worktree missing when any of its items says so", () => {

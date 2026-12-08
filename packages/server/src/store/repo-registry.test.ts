@@ -19,8 +19,8 @@ afterEach(() => {
 });
 
 /** A layout repo whose origin is configured as `url`. */
-function repoWithOrigin(name: string, url: string) {
-  const repo = makeLayoutRepo(root, name);
+function repoWithOrigin(name: string, url: string, dotWorktrees = false) {
+  const repo = makeLayoutRepo(root, name, { dotWorktrees });
   git(repo.main, "config", "remote.origin.url", url);
   return { repo: repo.repo, main: repo.main };
 }
@@ -33,6 +33,7 @@ describe("seenRepos", () => {
       repo,
       role,
       main: `${repo}/main`,
+      worktrees: repo,
     });
     expect(
       seenRepos({
@@ -58,6 +59,18 @@ describe("RepoRegistry", () => {
 
     expect(await registry.find("octo/repo")).toEqual({ ...octo, github: "Octo/Repo" });
     expect(await registry.find("octo/other")).toBeUndefined();
+
+    const reloaded = new RepoRegistry(data);
+    await reloaded.ready;
+    expect(reloaded.current()).toEqual(registry.current());
+  });
+
+  it("keeps a repo whose worktrees are in <repo>.worktrees", async () => {
+    const octo = repoWithOrigin("octo", "git@github.com:octo/repo.git", true);
+    expect(octo.main).toBe(octo.repo);
+    const registry = new RepoRegistry(data);
+    await registry.sync([octo]);
+    expect(registry.current()).toEqual([{ ...octo, github: "octo/repo" }]);
 
     const reloaded = new RepoRegistry(data);
     await reloaded.ready;

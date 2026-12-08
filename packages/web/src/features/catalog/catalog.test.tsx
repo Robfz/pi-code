@@ -542,6 +542,7 @@ describe("Layout repos on Home, /sessions and the picker", () => {
     repo: R,
     role,
     main: `${R}/main`,
+    worktrees: R,
     ...(missing ? { missing: true as const } : {}),
   });
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();

@@ -31,7 +31,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { agentLayout, agentSession } from "@/features/catalog/listing-groups";
+import { agentLayout, agentSession, checkoutName } from "@/features/catalog/listing-groups";
 import { useConversationPr } from "@/features/review/pr";
 import { useStopOrDelete } from "@/features/sessions/stop-or-delete";
 import { conversationTitle } from "@/features/sidebar/sidebar-model";
@@ -91,13 +91,19 @@ function DensityMenu() {
   );
 }
 
-/** The checkout before the title: repo and worktree in a layout repo, else the folder. */
+/**
+ * The checkout before the title: repo and checkout (labelled as in the sidebar) in a layout repo,
+ * else the folder.
+ */
 function folderSegments(cwd: string, layout: RepoLayout | undefined) {
   if (cwd === "") return [];
-  const folder = { label: baseName(cwd), path: cwd };
-  return layout === undefined || layout.role === "container"
-    ? [folder]
-    : [{ label: baseName(layout.repo), path: layout.repo }, folder];
+  if (layout === undefined || layout.role === "container") {
+    return [{ label: baseName(cwd), path: cwd }];
+  }
+  return [
+    { label: baseName(layout.repo), path: layout.repo },
+    { label: checkoutName(layout.repo, cwd), path: cwd },
+  ];
 }
 
 /**
@@ -112,8 +118,9 @@ function Breadcrumb({ agent }: { agent: AgentInfo }) {
   const folders = folderSegments(agent.cwd, agentLayout(agent, session));
   return (
     <div className="@container flex min-w-0 flex-1 items-center gap-1.5 px-1 text-sm">
-      {folders.map((folder) => (
-        <Fragment key={folder.path}>
+      {folders.map((folder, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: repo, then checkout; paths may repeat
+        <Fragment key={i}>
           <span
             data-testid="breadcrumb-folder"
             title={folder.path}
