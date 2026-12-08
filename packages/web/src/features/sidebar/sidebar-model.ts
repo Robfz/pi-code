@@ -145,8 +145,8 @@ export function buildSidebarGroups({
   /** When set, only agent rows that `agentMatches` it are shown. */
   query?: string;
   /**
-   * Pinned repos (container paths): listed first, by label. Without a query, a pinned repo with
-   * no rows still gets its group.
+   * Pinned repos (`RepoLayout.repo` paths): listed first, by label. Without a query, a pinned
+   * repo with no rows still gets its group.
    */
   pinned?: readonly string[];
   /**

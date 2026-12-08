@@ -23,13 +23,20 @@ export type Attention = "none" | "finished" | "failed" | "input";
 
 export type AgentStatus = "awaiting_trust" | "starting" | "ready" | "exited";
 
-/** A folder's place in a `<repo>/main` layout (`docs/design/06-worktrees.md`). */
+/**
+ * A folder's place in a layout repo (`docs/design/06-worktrees.md`): a container `<repo>` holding
+ * `<repo>/main` (or `master`) and its worktrees, or a main checkout `<repo>` whose worktrees are
+ * in `<repo>.worktrees`.
+ */
 export interface RepoLayout {
-  /** The container folder. */
+  /** The repo's folder: the container, or the main checkout itself in a `<repo>.worktrees` layout. */
   repo: string;
+  /** `container` only in the container layout. */
   role: "container" | "main" | "worktree";
-  /** The main checkout (`<repo>/main` or `<repo>/master`). */
+  /** The main checkout: `<repo>/main` or `<repo>/master`, or `repo` itself. */
   main: string;
+  /** Where new worktrees are created: the container, or `<repo>.worktrees`. */
+  worktrees: string;
   /** The worktree folder is not on disk. */
   missing?: true;
 }
@@ -148,9 +155,9 @@ export interface DirsResponse {
 
 /** The sidebar's pins and collapsed groups, kept on the server and shared by every client. */
 export interface SidebarState {
-  /** Pinned layout repos (their container paths). */
+  /** Pinned layout repos (their `RepoLayout.repo` paths). */
   pinned: string[];
-  /** Collapsed groups: folder cwds, repo containers and worktree cwds. */
+  /** Collapsed groups: folder cwds, repo paths (`RepoLayout.repo`) and worktree cwds. */
   collapsed: string[];
 }
 
@@ -159,7 +166,7 @@ export type SidebarPatch = { [K in keyof SidebarState]?: Record<string, boolean>
 
 /** `SidebarState` as the server sends it. */
 export interface SidebarView extends SidebarState {
-  /** Pinned repo (container path) → its main checkout; absent when it no longer resolves. */
+  /** Pinned repo (`RepoLayout.repo`) → its main checkout; absent when it no longer resolves. */
   mains: Record<string, string>;
 }
 
@@ -212,8 +219,8 @@ export interface PrRefreshResponse extends PrResponse {
 }
 
 /**
- * `POST /api/pr-reviews`: a GitHub PR URL. Creates the review worktree `<repo>/pr-<number>`,
- * opens a conversation there and attaches it to the PR (`AgentResponse`).
+ * `POST /api/pr-reviews`: a GitHub PR URL. Creates the review worktree `<worktrees>/pr-<number>`
+ * (`RepoLayout.worktrees`), opens a conversation there and attaches it to the PR (`AgentResponse`).
  */
 export interface StartPrReviewBody {
   url: string;
@@ -495,9 +502,12 @@ export interface GitStatusResponse {
 // ---------------------------------------------------------------------------
 // Worktrees
 
-/** `POST /api/worktrees`: creates `<repo>/<name>` and opens an agent there (`AgentResponse`). */
+/**
+ * `POST /api/worktrees`: creates `<worktrees>/<name>` (`RepoLayout.worktrees`) and opens an agent
+ * there (`AgentResponse`).
+ */
 export interface CreateWorktreeBody {
-  /** The layout container, absolute. */
+  /** The layout repo (`RepoLayout.repo`), absolute. */
   repo: string;
   /** Folder name: one segment. */
   name: string;

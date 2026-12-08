@@ -72,13 +72,13 @@ async function createWt(h: Harness, name: string, extra: Record<string, unknown>
   });
 }
 
-/** Creates `<repo>/<name>` through the API and waits for its agent to be ready. */
+/** Creates `<worktrees>/<name>` through the API and waits for its agent to be ready. */
 async function createReady(h: Harness, name: string): Promise<{ path: string; agent: AgentInfo }> {
   const res = await createWt(h, name);
   if (res.status !== 201) throw new Error(`create: ${res.status} ${JSON.stringify(res.body)}`);
   await h.waitForStatus(res.body.agent.id, "ready");
   await h.idle(res.body.agent.id);
-  return { path: join(layout.repo, name), agent: res.body.agent };
+  return { path: join(layout.worktrees, name), agent: res.body.agent };
 }
 
 async function openReady(h: Harness, cwd: string): Promise<AgentInfo> {
@@ -122,7 +122,27 @@ describe("POST /api/worktrees", () => {
       repo: layout.repo,
       role: "worktree",
       main: layout.main,
+      worktrees: layout.repo,
     });
+  });
+
+  it("creates the worktree in <repo>.worktrees for a checkout beside one", async () => {
+    const h = await start();
+    layout = makeLayoutRepo(h.home, "dotted", { dotWorktrees: true });
+    const res = await createWt(h, "wt");
+    expect(res.status).toBe(201);
+    const path = join(h.home, "dotted.worktrees", "wt");
+    expect(res.body.agent).toMatchObject({
+      cwd: path,
+      layout: {
+        repo: layout.repo,
+        role: "worktree",
+        main: layout.repo,
+        worktrees: layout.worktrees,
+      },
+    });
+    expect(git(path, "symbolic-ref", "--short", "HEAD").trim()).toBe("wt");
+    expect(existsSync(join(layout.repo, "wt"))).toBe(false);
   });
 
   it("validates the body", async () => {
@@ -142,11 +162,12 @@ describe("POST /api/worktrees", () => {
     }
   });
 
-  it("requires a layout container inside $HOME", async () => {
+  it("requires a layout repo inside $HOME", async () => {
     const h = await start();
     const plain = join(h.home, "plain");
     git(h.home, "clone", "-q", layout.origin, plain);
-    for (const repo of [plain, layout.main]) {
+    const dotted = makeLayoutRepo(h.home, "dotted", { dotWorktrees: true });
+    for (const repo of [plain, layout.main, dotted.worktrees]) {
       const res = await h.json("POST", "/api/worktrees", { repo, name: "x" });
       expect(res.status).toBe(400);
       expect(codeOf(res)).toBe("not_in_layout");
@@ -239,6 +260,18 @@ describe("DELETE /api/worktrees", () => {
     expect(catalog.sessions.some((s) => s.cwd.startsWith(path))).toBe(false);
   });
 
+  it("removes a worktree in <repo>.worktrees", async () => {
+    const h = await start();
+    layout = makeLayoutRepo(h.home, "dotted", { dotWorktrees: true });
+    const { path } = await createReady(h, "wt");
+    expect(path).toBe(join(layout.worktrees, "wt"));
+    const res = await remove(h, path);
+    expect(res.status).toBe(204);
+    expect(existsSync(path)).toBe(false);
+    expect(worktreeList()).not.toContain(path);
+    expect(existsSync(layout.worktrees)).toBe(true);
+  });
+
   it("refuses a dirty worktree, keeping its agents, until forced", async () => {
     const h = await start();
     const { path, agent } = await createReady(h, "wt");
@@ -280,10 +313,14 @@ describe("DELETE /api/worktrees", () => {
     expect(existsSync(path)).toBe(false);
   });
 
-  it("removes a missing worktree and an already pruned one", async () => {
+  it.each([
+    ["a layout container", false],
+    ["<repo>.worktrees", true],
+  ])("removes a missing worktree and an already pruned one in %s", async (_, dotWorktrees) => {
     const h = await start();
-    const missing = join(layout.repo, "missing");
-    const pruned = join(layout.repo, "pruned");
+    if (dotWorktrees) layout = makeLayoutRepo(h.home, "dotted", { dotWorktrees });
+    const missing = join(layout.worktrees, "missing");
+    const pruned = join(layout.worktrees, "pruned");
     git(layout.main, "worktree", "add", "-q", "-b", "pruned", pruned);
     rmSync(pruned, { recursive: true });
     git(layout.main, "worktree", "prune");
@@ -307,6 +344,13 @@ describe("DELETE /api/worktrees", () => {
       expect(codeOf(res)).toBe("not_a_worktree");
     }
     expect(existsSync(layout.main)).toBe(true);
+    const dotted = makeLayoutRepo(h.home, "dotted", { dotWorktrees: true });
+    for (const path of [dotted.repo, dotted.worktrees]) {
+      const res = await remove(h, path);
+      expect(res.status, path).toBe(400);
+      expect(codeOf(res)).toBe("not_a_worktree");
+    }
+    expect(existsSync(dotted.repo)).toBe(true);
     const outside = await remove(h, join(tmpdir(), "elsewhere"));
     expect(outside.status).toBe(400);
     expect(codeOf(outside)).toBe("outside_home");

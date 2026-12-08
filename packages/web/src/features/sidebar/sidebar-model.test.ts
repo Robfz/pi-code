@@ -88,6 +88,7 @@ describe("buildSidebarGroups", () => {
       repo: repo(name),
       role: "main" as const,
       main: `${repo(name)}/main`,
+      worktrees: repo(name),
     });
     const groups = buildSidebarGroups({
       agents: [],
@@ -139,7 +140,7 @@ describe("buildSidebarGroups", () => {
         file: "w1",
         cwd: `${repo}/wt`,
         firstMessage: "match",
-        layout: { repo, role: "worktree", main: `${repo}/main` },
+        layout: { repo, role: "worktree", main: `${repo}/main`, worktrees: repo },
       }),
     ];
     const mains = { [pinned]: `${pinned}/master` };
@@ -163,6 +164,32 @@ describe("buildSidebarGroups", () => {
     expect(found.map((g) => g.kind === "repo" && g.worktrees.map((w) => w.cwd))).toEqual([
       [`${repo}/wt`],
     ]);
+  });
+
+  it("lists a repo whose main checkout is its own folder, pinned or not", () => {
+    const repo = "/home/me/tool";
+    const layout = { repo, role: "main" as const, main: repo, worktrees: `${repo}.worktrees` };
+    const pinned = "/home/me/lib";
+    const groups = buildSidebarGroups({
+      agents: [makeAgent({ id: "a1", cwd: repo, layout, startedAt: at(2) })],
+      sessions: [session({ file: "s1", cwd: repo, layout, lastPromptAt: at(1) })],
+      pinned: [pinned],
+      mains: { [pinned]: pinned },
+    });
+    expect(
+      groups.map(
+        (g) =>
+          g.kind === "repo" && [
+            g.label,
+            g.items.length,
+            g.worktrees.map((w) => [w.cwd, w.label, w.items.map((r) => r.key)]),
+          ],
+      ),
+    ).toEqual([
+      ["lib", 0, [[pinned, "main", []]]],
+      ["tool", 0, [[repo, "main", ["s1", "a1"]]]],
+    ]);
+    expect(activeRows(groups).map((r) => r.project)).toEqual(["tool/main"]);
   });
 
   it("hides session rows held by an agent and titles the agent from its session", () => {
@@ -242,21 +269,21 @@ describe("buildSidebarGroups", () => {
           id: "a1",
           cwd: `${repo}/spike`,
           sessionFile: "f1",
-          layout: { repo, role: "worktree", main: `${repo}/main` },
+          layout: { repo, role: "worktree", main: `${repo}/main`, worktrees: repo },
         }),
         // A fresh worktree: no session file yet.
         makeAgent({
           id: "a2",
           cwd: `${repo}/fresh`,
           startedAt: at(9),
-          layout: { repo, role: "worktree", main: `${repo}/main` },
+          layout: { repo, role: "worktree", main: `${repo}/main`, worktrees: repo },
         }),
       ],
       sessions: [
         session({
           file: "f1",
           cwd: `${repo}/spike`,
-          layout: { repo, role: "worktree", main: `${repo}/main`, missing: true },
+          layout: { repo, role: "worktree", main: `${repo}/main`, worktrees: repo, missing: true },
         }),
       ],
     });
@@ -354,6 +381,7 @@ describe("activeRows", () => {
     repo,
     role: "worktree" as const,
     main: `${repo}/main`,
+    worktrees: repo,
     ...(missing ? { missing: true as const } : {}),
   });
   const active = (...args: Parameters<typeof buildSidebarGroups>) =>
@@ -407,13 +435,13 @@ describe("activeRows", () => {
           id: "container",
           cwd: repo,
           startedAt: at(3),
-          layout: { repo, role: "container", main: `${repo}/main` },
+          layout: { repo, role: "container", main: `${repo}/main`, worktrees: repo },
         }),
         makeAgent({
           id: "main",
           cwd: `${repo}/main`,
           startedAt: at(2),
-          layout: { repo, role: "main", main: `${repo}/main` },
+          layout: { repo, role: "main", main: `${repo}/main`, worktrees: repo },
         }),
         makeAgent({ id: "wt", cwd: `${repo}/spike`, startedAt: at(1), layout: wt() }),
       ],

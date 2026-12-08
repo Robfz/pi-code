@@ -16,7 +16,7 @@ import { useShowOpenedAgent } from "@/features/catalog/use-open-agent";
 import { createWorktree, errorMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-/** A layout repo: its container folder and its listing label. */
+/** A layout repo: its folder (`RepoLayout.repo`) and its listing label. */
 export interface RepoTarget {
   path: string;
   label: string;
@@ -181,7 +181,8 @@ export function NewWorktreeSheet({
         <SheetHeader className="pr-12">
           <SheetTitle>New worktree{repo ? ` in ${repo.label}` : ""}</SheetTitle>
           <SheetDescription>
-            Fetches origin, creates the folder next to main on a new branch, and opens a
+            Fetches origin, creates the folder with the repo's other worktrees (beside main, or in
+            the &lt;repo&gt;.worktrees folder beside the checkout) on a new branch, and opens a
             conversation there.
           </SheetDescription>
         </SheetHeader>

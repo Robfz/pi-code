@@ -1,9 +1,11 @@
 /**
  * Starting a PR review from its URL (design/11-pr-guide.md, "Entry"): the review worktree
- * `<repo>/pr-<number>` on the PR's head branch, a conversation there, and `/pr`'s attach.
+ * `<worktrees>/pr-<number>` (`RepoLayout.worktrees`) on the PR's head branch, a conversation
+ * there, and `/pr`'s attach.
  */
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 import type { Agent, AgentManager } from "../agents/agent-manager.ts";
+import { LAYOUT_REPO_RULES } from "../catalog/layout.ts";
 import { ApiError } from "../errors.ts";
 import { addReviewWorktree, discardReviewWorktree } from "../git/worktrees.ts";
 import { KeyedLock } from "../keyed-lock.ts";
@@ -45,7 +47,7 @@ export class PrReviews {
       if (repo === undefined) {
         throw new ApiError(
           "repo_not_found",
-          `no <repo>/main checkout of ${target.repo} is known: open a conversation in its main checkout or pin it, then try again`,
+          `no layout repo of ${target.repo} is known (${LAYOUT_REPO_RULES}): open a conversation in its main checkout or pin it, then try again`,
         );
       }
       const view = await this.deps.prs.view(repo.main, repo.github, target.number);
@@ -65,7 +67,7 @@ export class PrReviews {
         if (agent.status === "awaiting_trust") {
           throw new ApiError(
             "agent_busy",
-            `${basename(path)} has project resources (.pi, .agents) that need a trust decision: trust its repo's folder ${repo.repo} first, then try again`,
+            `${basename(path)} has project resources (.pi, .agents) that need a trust decision: trust the folder holding it, ${dirname(path)}, first, then try again`,
           );
         }
         // Initialization (pi's state, its session file) is queued on the pipeline.

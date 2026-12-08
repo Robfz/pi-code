@@ -360,6 +360,7 @@ describe("ConversationHeader breadcrumb", () => {
       repo: "/home/me/pi-code",
       role: "worktree",
       main: "/home/me/pi-code/main",
+      worktrees: "/home/me/pi-code",
     };
     await renderHeader(
       makeAgent({ cwd: "/home/me/pi-code/ui-overhaul", layout, sessionName: "Header" }),
@@ -378,9 +379,22 @@ describe("ConversationHeader breadcrumb", () => {
       repo: "/home/me/pi-code",
       role: "container",
       main: "/home/me/pi-code/main",
+      worktrees: "/home/me/pi-code",
     };
     await renderHeader(makeAgent({ cwd: "/home/me/pi-code", layout }));
     expect(folders()).toEqual(["pi-code"]);
+  });
+
+  it("shows repo › main for a main checkout that is the repo's folder", async () => {
+    stubFetch();
+    const layout: RepoLayout = {
+      repo: "/home/me/pi-code",
+      role: "main",
+      main: "/home/me/pi-code",
+      worktrees: "/home/me/pi-code.worktrees",
+    };
+    await renderHeader(makeAgent({ cwd: "/home/me/pi-code", layout }));
+    expect(folders()).toEqual(["pi-code", "main"]);
   });
 
   it("titles an unnamed session by its first prompt, as the sidebar does", async () => {

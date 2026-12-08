@@ -1,13 +1,15 @@
 /**
- * A folder's place in a `<repo>/main` layout, from files only (design/06-worktrees.md,
- * "Layout identity").
+ * A folder's place in a layout repo, from files only (design/06-worktrees.md, "Layout identity"):
+ * a container holding `main` (or `master`) and its worktrees, or a checkout `X` with its worktrees
+ * in a sibling `X.worktrees` folder.
  */
-import { readFileSync, statSync } from "node:fs";
+import { lstatSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { RepoLayout } from "@pi-code/protocol";
 import { findGitDir } from "../git/branches.ts";
 
 const MAIN_NAMES = ["main", "master"] as const;
+const WORKTREES_SUFFIX = ".worktrees";
 
 export function isDirectory(path: string): boolean {
   try {
@@ -21,7 +23,7 @@ export function isDirectory(path: string): boolean {
  * The main checkout of the container `repo`: its `main` or `master` folder holding a `.git`
  * directory, with `repo` outside any git work tree. `undefined` when neither or both qualify.
  */
-export function mainCheckoutIn(repo: string): string | undefined {
+function containerMainIn(repo: string): string | undefined {
   const found = MAIN_NAMES.map((name) => join(repo, name)).filter((m) =>
     isDirectory(join(m, ".git")),
   );
@@ -29,9 +31,48 @@ export function mainCheckoutIn(repo: string): string | undefined {
   return found[0];
 }
 
-/** Whether `m` is the main checkout of its parent folder. */
-function isMainCheckout(m: string): boolean {
-  return mainCheckoutIn(dirname(m)) === m;
+/**
+ * Whether `path` is a directory and not a symlink. pi-code records a worktree created through a
+ * symlinked `X.worktrees` under the link's target, where it can't be placed once deleted.
+ */
+function isRealDirectory(path: string): boolean {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  } catch {
+    return false;
+  }
+}
+
+/** What makes a folder a layout repo, for error messages. */
+export const LAYOUT_REPO_RULES =
+  "a folder holding its main checkout (`main` or `master`), or a checkout `X` beside an `X.worktrees` folder (not a symlink)";
+
+function containerLayout(container: string, main: string): Omit<RepoLayout, "role"> {
+  return { repo: container, main, worktrees: container };
+}
+
+/** The `X.worktrees` folder beside the checkout `X`. */
+function worktreesBeside(checkout: string): string {
+  return join(dirname(checkout), `${basename(checkout)}${WORKTREES_SUFFIX}`);
+}
+
+/**
+ * The repo and worktrees folder of the main checkout `m`, or `undefined` when `m` isn't one. The
+ * container rule wins over the `X.worktrees` one. `hasGitDir`: whether `m/.git` is a directory,
+ * when the caller already knows.
+ */
+function mainCheckoutLayout(m: string, hasGitDir?: boolean): Omit<RepoLayout, "role"> | undefined {
+  const container = dirname(m);
+  if (containerMainIn(container) === m) return containerLayout(container, m);
+  const worktrees = worktreesBeside(m);
+  return (hasGitDir ?? isDirectory(join(m, ".git"))) && isRealDirectory(worktrees)
+    ? { repo: m, main: m, worktrees }
+    : undefined;
+}
+
+/** The main checkout of the layout repo `repo` (`RepoLayout.repo`), or `undefined`. */
+export function mainOf(repo: string): string | undefined {
+  return containerMainIn(repo) ?? (mainCheckoutLayout(repo)?.repo === repo ? repo : undefined);
 }
 
 /**
@@ -54,27 +95,38 @@ function commonCheckoutOf(path: string): string | undefined {
   return basename(commonDir) === ".git" ? dirname(commonDir) : undefined;
 }
 
+/** The layout of the missing folder `path`, from its parent's. */
+function missingWorktreeLayout(path: string): RepoLayout | undefined {
+  const parent = dirname(path);
+  const main = containerMainIn(parent);
+  if (main !== undefined) {
+    return { ...containerLayout(parent, main), role: "worktree", missing: true };
+  }
+  const name = basename(parent);
+  if (!name.endsWith(WORKTREES_SUFFIX)) return undefined;
+  const layout = mainCheckoutLayout(join(dirname(parent), name.slice(0, -WORKTREES_SUFFIX.length)));
+  return layout?.worktrees === parent ? { ...layout, role: "worktree", missing: true } : undefined;
+}
+
 /** `cwd`'s layout (absolute path), or `undefined` outside a layout repo. Never throws. */
 export function layoutOf(cwd: string): RepoLayout | undefined {
   if (!isAbsolute(cwd)) return undefined;
   try {
     const dotGit = statSync(join(cwd, ".git"), { throwIfNoEntry: false });
     if (dotGit?.isDirectory()) {
-      return isMainCheckout(cwd) ? { repo: dirname(cwd), role: "main", main: cwd } : undefined;
+      const layout = mainCheckoutLayout(cwd, true);
+      return layout && { ...layout, role: "main" };
     }
     if (dotGit?.isFile()) {
       const m = commonCheckoutOf(cwd);
-      return m !== undefined && isMainCheckout(m)
-        ? { repo: dirname(m), role: "worktree", main: m }
-        : undefined;
+      const layout = m === undefined ? undefined : mainCheckoutLayout(m);
+      return layout && { ...layout, role: "worktree" };
     }
     if (statSync(cwd, { throwIfNoEntry: false }) !== undefined) {
-      const main = mainCheckoutIn(cwd);
-      return main !== undefined ? { repo: cwd, role: "container", main } : undefined;
+      const main = containerMainIn(cwd);
+      return main !== undefined ? { ...containerLayout(cwd, main), role: "container" } : undefined;
     }
-    const repo = dirname(cwd);
-    const main = mainCheckoutIn(repo);
-    return main !== undefined ? { repo, role: "worktree", main, missing: true } : undefined;
+    return missingWorktreeLayout(cwd);
   } catch {
     return undefined;
   }

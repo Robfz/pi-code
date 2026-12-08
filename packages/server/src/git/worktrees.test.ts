@@ -1,10 +1,19 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isApiError } from "../errors.ts";
 import { git, type LayoutRepo, makeLayoutRepo } from "../testing/layout-repo.ts";
 import {
+  addReviewWorktree,
   assertClean,
   type CreateWorktreeRequest,
   createWorktree,
@@ -138,9 +147,20 @@ describe("createWorktree", () => {
     }
   });
 
-  it("only creates in a layout container inside $HOME", async () => {
+  it("creates in <repo>.worktrees for a checkout beside one", async () => {
+    layout = makeLayoutRepo(home, "dotted", { dotWorktrees: true });
+    const path = await create({ name: "wt" });
+    expect(path).toBe(join(home, "dotted.worktrees", "wt"));
+    expect(headOf(path)).toBe("wt");
+  });
+
+  it("only creates in a layout repo inside $HOME", async () => {
     expect(await codeOf(create({ name: "wt", repo: layout.main }))).toBe("not_in_layout");
     expect(await codeOf(create({ name: "wt", repo: home }))).toBe("not_in_layout");
+    const dotted = makeLayoutRepo(home, "dotted", { dotWorktrees: true });
+    expect(await codeOf(create({ name: "wt", repo: dotted.worktrees }))).toBe("not_in_layout");
+    rmSync(dotted.worktrees, { recursive: true });
+    expect(await codeOf(create({ name: "wt", repo: dotted.repo }))).toBe("not_in_layout");
     const outside = realpathSync(mkdtempSync(join(tmpdir(), "pi-code-outside-")));
     try {
       const elsewhere = makeLayoutRepo(outside, "r");
@@ -148,6 +168,26 @@ describe("createWorktree", () => {
     } finally {
       rmSync(outside, { recursive: true, force: true });
     }
+  });
+
+  it("refuses a <repo>.worktrees symlink inside $HOME", async () => {
+    layout = makeLayoutRepo(home, "linked", { dotWorktrees: true });
+    rmSync(layout.worktrees, { recursive: true });
+    const store = join(home, "store");
+    mkdirSync(store);
+    symlinkSync(store, layout.worktrees);
+    expect(await codeOf(create({ name: "wt" }))).toBe("not_in_layout");
+    expect(existsSync(join(store, "wt"))).toBe(false);
+  });
+});
+
+describe("addReviewWorktree", () => {
+  it("adds pr-<number> in <repo>.worktrees for a checkout beside one", async () => {
+    layout = makeLayoutRepo(home, "dotted", { branches: ["main", "feat"], dotWorktrees: true });
+    const path = await addReviewWorktree({ home, repo: layout.repo, number: 3, branch: "feat" });
+    expect(path).toBe(join(home, "dotted.worktrees", "pr-3"));
+    expect(headOf(path)).toBe("feat");
+    expect(upstreamOf(path, "feat")).toBe("origin/feat");
   });
 });
 

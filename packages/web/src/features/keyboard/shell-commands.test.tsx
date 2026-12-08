@@ -48,7 +48,12 @@ const repoProject: ProjectSummary = {
   sessionCount: 2,
   createdAt: "2026-01-01T00:00:00.000Z",
   isGitRepo: true,
-  layout: { repo: "/home/me/repo", role: "main", main: "/home/me/repo/main" },
+  layout: {
+    repo: "/home/me/repo",
+    role: "main",
+    main: "/home/me/repo/main",
+    worktrees: "/home/me/repo",
+  },
 };
 
 function renderApp(path: string, { desktop = true }: { desktop?: boolean } = {}) {

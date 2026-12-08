@@ -379,17 +379,17 @@ describe("SessionCatalog layout", () => {
 
     const layouts = Object.fromEntries((await catalog.sessions()).map((s) => [s.id, s.layout]));
     expect(layouts).toEqual({
-      container: { repo, role: "container", main },
-      main: { repo, role: "main", main },
-      wt: { repo, role: "worktree", main },
+      container: { repo, role: "container", main, worktrees: repo },
+      main: { repo, role: "main", main, worktrees: repo },
+      wt: { repo, role: "worktree", main, worktrees: repo },
       plain: undefined,
     });
     expect((await catalog.sessions())[0]).not.toHaveProperty("layout");
     expect((await catalog.projects()).map((p) => [p.cwd, p.layout])).toEqual([
       [plain, undefined],
-      [wt, { repo, role: "worktree", main }],
-      [main, { repo, role: "main", main }],
-      [repo, { repo, role: "container", main }],
+      [wt, { repo, role: "worktree", main, worktrees: repo }],
+      [main, { repo, role: "main", main, worktrees: repo }],
+      [repo, { repo, role: "container", main, worktrees: repo }],
     ]);
 
     rmSync(wt, { recursive: true });
@@ -398,6 +398,7 @@ describe("SessionCatalog layout", () => {
       repo,
       role: "worktree",
       main,
+      worktrees: repo,
       missing: true,
     });
   });

@@ -941,6 +941,7 @@ describe("Sidebar with layout repos", () => {
     repo: R,
     role,
     main: `${R}/main`,
+    worktrees: R,
     ...(missing ? { missing: true as const } : {}),
   });
 

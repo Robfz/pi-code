@@ -373,7 +373,12 @@ describe("StreamHub catalog refresh", () => {
     await hub.ready;
     const frames: StreamFrame[] = [];
     hub.subscribe((f) => frames.push(f));
-    expect(hub.baseline().sessions[0]?.layout).toEqual({ repo, role: "worktree", main });
+    expect(hub.baseline().sessions[0]?.layout).toEqual({
+      repo,
+      role: "worktree",
+      main,
+      worktrees: repo,
+    });
 
     rmSync(wt, { recursive: true });
     await hub.refreshCatalog();
@@ -383,7 +388,7 @@ describe("StreamHub catalog refresh", () => {
         sessions: [
           expect.objectContaining({
             id: "w",
-            layout: { repo, role: "worktree", main, missing: true },
+            layout: { repo, role: "worktree", main, worktrees: repo, missing: true },
           }),
         ],
       },
