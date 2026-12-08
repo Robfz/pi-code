@@ -93,10 +93,10 @@ Aurora, Sumi, Deco, Volt and Dusk are our own designs; the others follow publish
 
 ## Typography
 
-Geist Sans (`@fontsource-variable/geist`) for UI and prose; JetBrains Mono (`@fontsource-variable/jetbrains-mono`, upright and italic) for code, commands and search patterns, with Geist Mono (`@fontsource-variable/geist-mono`) as its fallback. File paths in tool rows are sans. Text renders with grayscale antialiasing (`antialiased` on `body`). The fonts are bundled, so text looks the same on every device. The service worker precaches their Latin subsets and caches the others (Latin Extended, Cyrillic, Greek, Vietnamese, symbols) on first use; offline, a subset never loaded falls back to the system font.
+The system font for UI and prose: SF Pro on Apple devices, whose text and display optical sizes read better at prose sizes than Geist, and Geist Sans (`@fontsource-variable/geist`) elsewhere; JetBrains Mono (`@fontsource-variable/jetbrains-mono`, upright and italic) for code, commands and search patterns, with Geist Mono (`@fontsource-variable/geist-mono`) as its fallback. File paths in tool rows are sans. Text renders with grayscale antialiasing (`antialiased` on `body`). Geist and the mono fonts are bundled, so text outside Apple devices looks the same everywhere. The service worker precaches their Latin subsets and caches the others (Latin Extended, Cyrillic, Greek, Vietnamese, symbols) on first use; offline, a subset never loaded falls back to the system font.
 
 ```css
---font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+--font-sans: -apple-system, BlinkMacSystemFont, "Geist Variable", ui-sans-serif, sans-serif;
 --font-mono: "JetBrains Mono Variable", "Geist Mono Variable", ui-monospace, monospace;
 ```
 
@@ -104,12 +104,12 @@ Mono text keeps JetBrains Mono's ligatures (`=>`, `!==`, `->`, from its default-
 
 | Use | Size / line height | Utility |
 |---|---|---|
-| Prose: user and assistant text, the composer's textarea | 14px / 1.6 | `text-prose` (`--text-prose`) |
-| Markdown h1 / h2 / h3 | 19px / 1.35, 16px / 1.4, 14px / 1.5, semibold | markdown styles |
+| Prose: user and assistant text, the composer's textarea | 15px / 1.6 | `text-prose` (`--text-prose`) |
+| Markdown h1 / h2 / h3 | 20px / 1.35, 17px / 1.4, 15px / 1.5, semibold | markdown styles |
 | UI chrome, tool rows | 13px / 1.4 | `text-sm` (`--text-sm` redefined in `@theme`) |
 | Meta, labels | 12px | `text-xs` |
 | Code blocks | 12.5px mono / 1.6 | markdown styles |
-| Inline code | mono, 0.875em | markdown styles |
+| Inline code | mono, 0.9em | markdown styles |
 
 `text-[11px]` doesn't occur. Paragraphs are spaced 0.8em; list markers are faint.
 
@@ -128,8 +128,8 @@ Lucide icons draw with a 1.5 stroke (in the 24-unit viewBox), set by one rule in
 
 - Shiki highlights with one theme for light and dark (`lib/code-highlighter.ts`) whose colours are the `--syntax-*` tokens as `var()` strings, its scopes following Vitesse's; switching palette or theme restyles code without highlighting again. The diff viewer (`components/diff/diff-theme.css`) maps highlight.js classes onto the same tokens, on `--card` rows with hairline borders and `diff-add` / `diff-del` tints; wrapped diff lines break between words where they can. The line-number gutter takes its row's background (`--card` for context, the same 10% tint as the code on changed lines) and stays sticky on the left; added and deleted lines carry a 2px `diff-add` / `diff-del` bar at the gutter's left edge, one per side in split view. Context line numbers are dimmed to half opacity. In selectable diffs, on desktop fine pointers, the hovered line's number cell shows an add-to-chat button: an 18px `link` square with a 5px radius and a 12px white lucide `message-square-plus` (a mask), straddling the cell's right edge and centred on the line's first row. It is the cell's own `::before` / `::after`, so clicking or dragging it does what clicking the line number does; there is no tooltip, and it is hidden on selected lines and during a drag. Hunk rows (collapsed context, with the expand buttons) are an inset strip, 4px from the row's top and bottom and 8px from its sides, with a 6px radius, filled `foreground` at 5% over `--card`, with `muted-foreground` text on one line, cut with an ellipsis at the strip's end; in split view the new side shows a strip of its own.
 - Code blocks (Streamdown's `[data-streamdown="code-block"]`) sit on `--card` with an 8px radius and no border, under a 32px header (no rule below it) holding the language (12px muted) and a copy button; the body is 12.5px mono, line height 1.6, scrolling horizontally.
-- Inline code is a mono chip: 0.875em on `--chip`, 5px radius.
-- Tables have one hairline frame with an 8px radius (Streamdown's scroller, without its outer card) and their full height, scrolling only sideways when wide.
+- Inline code is a mono chip: 0.9em on `--chip`, 5px radius.
+- Tables have one hairline frame with an 8px radius (Streamdown's scroller, without its outer card) and their full height, scrolling only sideways when wide; cells are at the surrounding text's size.
 - Links are `text-link`, underlined on hover.
 - Line references in assistant text are mono chips in `text-link` on `bg-link/12`; in user messages and the composer's mirror they are `text-link` text (the mirror must keep the textarea's metrics).
 
@@ -207,7 +207,7 @@ type Step =
 
 ### User message
 
-A full-column-width box: `--user-message` surface without a border, 10px radius, 12px × 16px padding, 14px prose. Image thumbnails and attached-file chips sit inside it. Assistant replies are bare 14px prose.
+A full-column-width box: `--user-message` surface without a border, 10px radius, 12px × 16px padding, 15px prose. Image thumbnails and attached-file chips sit inside it. Assistant replies are bare 15px prose.
 
 ### Collapsible
 
@@ -327,7 +327,7 @@ One 12px `faint-foreground` line under each finished turn with an assistant mess
 ```
 ┌ composer ─────────────────────────────────────────────────────────┐
 │ attachments                                                       │
-│ textarea (14px, auto-growing)                                     │
+│ textarea (15px, auto-growing)                                     │
 │ (+)                          Opus 5 · High ⌄   Queue  (■)  (↑)    │
 └───────────────────────────────────────────────────────────────────┘
   folder  ⎇ branch ●                     ▮▮▯▯▯ 38%   $1.24   ◌ Working
