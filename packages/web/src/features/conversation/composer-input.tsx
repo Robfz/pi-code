@@ -16,7 +16,7 @@ import type { DraftSelection } from "@/store/drafts";
 
 /** Box, font and wrapping shared by the textarea and its mirror, so their text lines up. */
 const SHARED =
-  "px-4 pt-[13px] pb-1 text-prose whitespace-pre-wrap break-words [scrollbar-gutter:stable]";
+  "px-4 pt-[14px] pb-1 text-prose whitespace-pre-wrap break-words [scrollbar-gutter:stable]";
 
 /** The text with every reference in a blue span, plus a zero-width space that keeps a final empty line's height. */
 function highlight(text: string): ReactNode[] {

@@ -179,7 +179,7 @@ function BashBody({ args, status, partialResult, result, isError }: ToolRenderer
   const failed = outcome !== undefined && !(outcome.kind === "exit" && outcome.code === 0);
   // One terminal surface: the command, its output and the outcome, without nested boxes.
   return (
-    <div className="flex flex-col gap-1.5 font-mono text-[12.5px] leading-[1.6] tracking-[-0.01em]">
+    <div className="flex flex-col gap-1.5 font-mono text-[12.5px] leading-[1.6]">
       <pre className="whitespace-pre-wrap break-words text-foreground">
         <span className="text-faint-foreground">$ </span>
         {command}

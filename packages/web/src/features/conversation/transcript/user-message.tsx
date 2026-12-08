@@ -112,7 +112,7 @@ export function UserMessageView({
     <div
       data-testid="user-message"
       className={cn(
-        "flex w-full min-w-0 flex-col gap-2 rounded-[10px] border bg-user-message px-[15px] pt-[11px] pb-3 text-prose text-foreground",
+        "flex w-full min-w-0 flex-col gap-2 rounded-[10px] bg-user-message px-4 pt-3 pb-3 text-prose text-foreground",
         pending && "opacity-70",
       )}
     >

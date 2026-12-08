@@ -53,7 +53,7 @@ import {
 export const SEARCH_DEBOUNCE_MS = 200;
 
 const rowClass =
-  "flex min-w-0 flex-1 items-center gap-2 rounded-md py-1.5 pr-1 pl-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-70";
+  "flex min-w-0 flex-1 items-center gap-2 rounded-md h-7 pr-1 pl-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-70";
 
 /**
  * One conversation row. Memoised on value props: an agent frame, a catalog frame or the minute
@@ -98,12 +98,22 @@ const Row = memo(function Row({
   onRestart(agent: AgentInfo): void;
   onSelect(): void;
 }) {
+  // Live agents are navigated to; exited agents are restarted and sessions resumed, then shown.
+  const live = agent !== undefined && isLive(agent);
+  // Session rows are only for sessions no agent holds (`buildSidebarGroups`): the row's agent is
+  // the holder.
+  const target: SessionTarget | undefined = agent
+    ? { agent }
+    : sessionFile !== undefined
+      ? { file: sessionFile }
+      : undefined;
+  const dismissable = target !== undefined;
   const content = (
     <>
       <span className="flex size-4 shrink-0 items-center justify-center">
         <StatusMark status={agentStatus(agent, pending)} />
       </span>
-      <span data-testid="sidebar-row-title" className="min-w-0 flex-1 truncate">
+      <span data-testid="sidebar-row-title" className="min-w-0 flex-auto truncate">
         {title}
       </span>
       {pr !== undefined && (
@@ -115,9 +125,11 @@ const Row = memo(function Row({
           #{pr}
         </span>
       )}
+      {/* Title and label both start at their text's width; the label shrinks first (4×), down to a
+          few characters, so the title keeps the room. */}
       {project !== undefined && (
         <span
-          className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground"
+          className="max-w-[30%] min-w-10 shrink-[4] truncate text-xs text-muted-foreground"
           title={project}
         >
           {project}
@@ -125,26 +137,25 @@ const Row = memo(function Row({
       )}
       <time
         dateTime={new Date(at).toISOString()}
-        className="shrink-0 text-xs text-muted-foreground"
+        className={cn(
+          "min-w-6 shrink-0 text-right text-xs text-muted-foreground",
+          // With a mouse the age and the `×` share this slot: the `×` covers it on hover, keyboard
+          // focus and the current row.
+          dismissable &&
+            (current
+              ? "pointer-fine:invisible"
+              : "pointer-fine:group-hover/row:invisible pointer-fine:group-has-focus-visible/row:invisible"),
+        )}
       >
         {time}
       </time>
     </>
   );
-  // Live agents are navigated to; exited agents are restarted and sessions resumed, then shown.
-  const live = agent !== undefined && isLive(agent);
-  // Session rows are only for sessions no agent holds (`buildSidebarGroups`): the row's agent is
-  // the holder.
-  const target: SessionTarget | undefined = agent
-    ? { agent }
-    : sessionFile !== undefined
-      ? { file: sessionFile }
-      : undefined;
   return (
     <li
       data-testid="sidebar-row"
       className={cn(
-        "flex min-w-0 items-center rounded-md text-subtle-foreground hover:bg-accent hover:text-foreground",
+        "group/row relative flex min-w-0 items-center rounded-md text-subtle-foreground hover:bg-accent hover:text-foreground",
         current && "bg-sidebar-accent text-foreground hover:bg-sidebar-accent",
       )}
     >
@@ -173,7 +184,18 @@ const Row = memo(function Row({
           {content}
         </button>
       )}
-      {target && <DismissButton title={title} folder={folder} target={target} className="mr-1" />}
+      {target && (
+        <DismissButton
+          title={title}
+          folder={folder}
+          target={target}
+          className={cn(
+            "mr-1 pointer-fine:absolute pointer-fine:inset-y-0 pointer-fine:right-1 pointer-fine:my-auto pointer-fine:mr-0",
+            !current &&
+              "pointer-fine:not-group-hover/row:not-group-has-focus-visible/row:opacity-0",
+          )}
+        />
+      )}
     </li>
   );
 });
@@ -256,7 +278,7 @@ function Group({
       <div
         className={cn(
           "flex min-w-0 items-center gap-2 pr-1 pb-0.5 pl-2 text-xs text-muted-foreground",
-          nested ? "pt-1.5" : "pt-3",
+          nested ? "pt-1.5" : "pt-5",
         )}
       >
         <Heading className="flex min-w-0 flex-1">
@@ -455,8 +477,8 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
 
   return (
     <nav aria-label="Conversations" className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-col gap-3 border-b pb-4">
-        <div className="titlebar flex items-center gap-1 px-4 pt-4 [--titlebar-pad:1rem] in-data-[region=side]:bg-surface-chrome">
+      <div className="flex flex-col gap-3 pb-2">
+        <div className="titlebar flex h-10 items-center gap-1 px-4 [--titlebar-pad:1rem] in-data-[region=side]:bg-surface-chrome">
           {action}
         </div>
         <div className="mx-4 flex items-center gap-1">
@@ -534,7 +556,7 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
         {active.length > 0 && (
           // biome-ignore lint/a11y/useSemanticElements: a list of rows, not a form <fieldset>
           <div role="group" aria-labelledby={activeLabelId} className="flex flex-col gap-0.5">
-            <div className="pt-3 pr-1 pb-0.5 pl-2 text-xs text-muted-foreground">
+            <div className="pt-5 pr-1 pb-0.5 pl-2 text-xs text-muted-foreground">
               <h2 className="flex min-h-6 items-center gap-2">
                 <ActivityIcon aria-hidden className="size-3.5 shrink-0" />
                 <span id={activeLabelId} className="font-medium text-foreground/80">

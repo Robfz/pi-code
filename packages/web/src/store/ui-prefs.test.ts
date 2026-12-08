@@ -52,7 +52,7 @@ describe("ui prefs", () => {
 
   it("keeps the neutral palette and 12px diffs for a stored state without them", async () => {
     await rehydrateFrom({ state: { density: "detailed" }, version: 1 });
-    expect(useUiPrefs.getState()).toMatchObject({ palette: "neutral", diffFontSize: 12 });
+    expect(useUiPrefs.getState()).toMatchObject({ palette: "neutral", diffFontSize: 13 });
     await rehydrateFrom({ state: { toolsExpanded: true }, version: 0 });
     expect(useUiPrefs.getState()).toMatchObject({ density: "detailed", palette: "neutral" });
   });

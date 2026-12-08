@@ -86,30 +86,36 @@ Aurora, Sumi, Deco, Volt and Dusk are our own designs; the others follow publish
 
 - **Where.** `data-palette` on `<html>`, set by the app and, before first paint, by an inline script in `index.html` reading the saved preference. Palettes other than neutral live in `src/palettes.css`, imported after `index.css`. Selectors match `<html>` or any element inside it, so the Settings swatches (dots in `primary`, `link`, `status-done`, `ultraspawn` inside their own `data-palette`) show each palette's colours without repeating them. A palette's dark block sets every token its light block does: the light block ties with neutral's `.dark` in specificity and wins by order.
 - **Surfaces** keep neutral's elevation: the sidebar sits below the page in dark and just under it in light, cards one step off the page, popovers above it; hover, hairlines, inputs, chips and the scrollbar are the palette's text colour at neutral's opacities. macOS follows the system instead: hue-free greys (page `#FFFFFF` / `#1E1E1E`), a sidebar darker than the page in light and lighter in dark, text at AppKit's label alphas flattened onto the page, and hairlines at its separator alpha (black / white at 0.1). The original palettes tint every surface faintly: Aurora snow / night sky (blue-violet, ≈275 / 280), Sumi warm washi / ink stone (≈85, near-grey), Deco blue porcelain / midnight navy (≈250 / 256), Volt cool white / graphite (≈250, near-grey), Dusk pale lavender / twilight purple (≈300 / 302).
-  - **Regions.** Every palette gives two UI regions their own surface, as in an IDE, with the main content on `--background`: `--surface-chrome` for the title bars (conversation header, `ScreenHeader` including the review pane's tab bar, the docked sidebar's titlebar row) and the activity rail, and `--surface-side` for the docked sidebar, the review pane and its sticky file headers. Both take the page's chroma and hue and step its lightness: in light the side surface sits 0.012 under the page and chrome 0.04 under it; in dark 0.01 and 0.035 under it, except macOS, whose side panels and toolbar sit above the page as in macOS (side 0.01 and chrome 0.035 over it). The installed app's title bar follows `--surface-chrome` (`lib/theme-color.ts`, [web client](03-web-client.md)), so the window controls sit on the chrome.
+  - **Regions.** Every palette gives two UI regions their own surface, as in an IDE, with the main content on `--background`: `--surface-chrome` for the title bars (conversation header, `ScreenHeader` including the review pane's tab bar, the docked sidebar's titlebar row) and the activity rail, and `--surface-side` for the docked sidebar, the review pane and its sticky file headers. Both take the page's chroma and hue and step its lightness: in light the side surface sits 0.012 under the page and chrome 0.04 under it; in dark 0.01 and 0.035 under it, except macOS, whose side panels and toolbar sit above the page as in macOS (side 0.01 and chrome 0.035 over it). The installed app's title bar follows `--surface-chrome` (`lib/theme-color.ts`, [web client](03-web-client.md)), so the window controls sit on the chrome. The surfaces alone set regions apart: title bars, the rail's header cell, the sidebar's top block, the Changes toolbar and file list have no bottom border; the hairlines left are the sidebar's right edge, the review pane's and the rail's left edges, and one between diff files.
 - **Accents.** Neutral stays monochrome. macOS fills `--primary` with systemBlue deepened to selectedContentBackground (`#0063E1` / `#0058D0`) so white text reads on it, and rings with systemBlue itself (`#0088FF` / `#0091FF`). The others tint `--primary`, `--ring` and `--sidebar-primary` with their signature colour, with `--primary-foreground` from the palette's base. Deco, Volt and Dusk keep a luminous primary in both modes (gold, lime, coral) and put their darkest ink on it instead of white; in light, where a bright ring would not show on the page, `--ring` is a deeper shade of the same hue (about 3.7:1 or more on the page) and `--sidebar-primary` stays bright. Semantics hold across palettes: needs input is yellow (systemOrange in macOS), errors red, done green or teal, online green, links blue or cyan, ultraspawn purple or pink. The original palettes keep the link off the primary: ice blue under Aurora's green, hanada (pale indigo-blue) under Sumi's ai, sapphire under Deco's gold, electric cyan under Volt's lime, sky blue under Dusk's coral. Sumi names its semantics after dyes (shu errors, matcha done, kincha needs input); Deco's are jewel tones (ruby errors, jade done, emerald online, amethyst ultraspawn); Volt's done is mint-teal and Dusk's errors raspberry, so neither reads as the primary.
 - **Syntax** follows each palette's own editor theme (Catppuccin: mauve keywords, green strings, blue functions; Tokyo Night: magenta keywords, green strings, blue functions). macOS instead takes Apple's cool system colours, softened for code and with no warm hues: indigo keywords, lavender-purple types, mint strings, teal properties, cyan functions, blue numbers, a slate-grey comment, plain text for variables and the secondary label grey for punctuation. The original palettes: Aurora only the aurora's hues (violet keywords, magenta types, green strings, teal functions, ice-blue numbers and properties); Sumi mostly ink with muted dyes (ai keywords, murasaki types, matcha strings, kincha properties, iron-teal functions, shu numbers); Deco jewel tones (gold keywords, amethyst types, jade strings, champagne properties, sapphire functions, garnet numbers, slate-navy comments); Volt lime keywords, magenta types, mint strings, lavender properties, cyan functions, amber numbers, cool-grey comments; Dusk the sunset's spectrum (coral keywords, lilac types, golden strings, rose-violet properties, sky-blue functions, apricot numbers, mauve-grey comments). Keyword / type, string / property and function / number stay at least 0.08 apart in OKLab.
 - **Contrast.** Values start from each palette's official colours (the originals' own picks); lightness moves where needed so that text, muted and subtle text, links, errors, ultraspawn and syntax reach 4.5:1 on the page and on cards (comments 3:1), as does `--primary-foreground` on `--primary`, and faint text matches neutral's ratio (about 3.4:1 light, 3.2:1 dark). Where a palette's body text sits near 4.5:1 (Tokyo Night Day), it moves to about 6:1 so muted and subtle text fit under it.
 
 ## Typography
 
-Geist Sans (`@fontsource-variable/geist`) for UI and prose; Geist Mono (`@fontsource-variable/geist-mono`) for code, commands and search patterns. File paths in tool rows are sans. Text renders with grayscale antialiasing (`antialiased` on `body`). Both are bundled, so text looks the same on every device. The service worker precaches their Latin subsets and caches the others (Latin Extended, Cyrillic, Vietnamese, symbols) on first use; offline, a subset never loaded falls back to the system font.
+Geist Sans (`@fontsource-variable/geist`) for UI and prose; JetBrains Mono (`@fontsource-variable/jetbrains-mono`, upright and italic) for code, commands and search patterns, with Geist Mono (`@fontsource-variable/geist-mono`) as its fallback. File paths in tool rows are sans. Text renders with grayscale antialiasing (`antialiased` on `body`). The fonts are bundled, so text looks the same on every device. The service worker precaches their Latin subsets and caches the others (Latin Extended, Cyrillic, Greek, Vietnamese, symbols) on first use; offline, a subset never loaded falls back to the system font.
 
 ```css
 --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
---font-mono: "Geist Mono Variable", ui-monospace, monospace;
+--font-mono: "JetBrains Mono Variable", "Geist Mono Variable", ui-monospace, monospace;
 ```
+
+Mono text keeps JetBrains Mono's ligatures (`=>`, `!==`, `->`, from its default-on `calt` feature) and has no letter-spacing: browsers turn ligatures off under any non-zero letter-spacing, so mono text is never tracked, and `code, kbd, pre, samp` reset `letter-spacing` to `normal` inside tracked text such as headings.
 
 | Use | Size / line height | Utility |
 |---|---|---|
-| Prose: user and assistant text, the composer's textarea | 15px / 1.65 | `text-prose` (`--text-prose`) |
-| Markdown h1 / h2 / h3 | 20px / 1.35, 17px / 1.4, 15px / 1.5, semibold | markdown styles |
+| Prose: user and assistant text, the composer's textarea | 14px / 1.6 | `text-prose` (`--text-prose`) |
+| Markdown h1 / h2 / h3 | 19px / 1.35, 16px / 1.4, 14px / 1.5, semibold | markdown styles |
 | UI chrome, tool rows | 13px / 1.4 | `text-sm` (`--text-sm` redefined in `@theme`) |
 | Meta, labels | 12px | `text-xs` |
-| Code blocks | 13px mono / 1.6 | markdown styles |
+| Code blocks | 12.5px mono / 1.6 | markdown styles |
 | Inline code | mono, 0.875em | markdown styles |
 
 `text-[11px]` doesn't occur. Paragraphs are spaced 0.8em; list markers are faint.
+
+## Icons
+
+Lucide icons draw with a 1.5 stroke (in the 24-unit viewBox), set by one rule in `index.css` on `.lucide[stroke-width="2"]`, the library's default. Icons at 12px and below draw at 1.75, since a 1.5 stroke falls under a pixel there: a `size-2`, `size-2.5`, `size-3` or `size-[11px]` class, a badge's icons and unsized icons in `xs` / `icon-xs` buttons. An explicit `strokeWidth` prop other than 2 keeps its value: Send and Steer's `ArrowUp` use 2.25. Icons from Streamdown and the diff viewer aren't lucide and keep their own drawing.
 
 ## Motion
 
@@ -120,8 +126,8 @@ Geist Sans (`@fontsource-variable/geist`) for UI and prose; Geist Mono (`@fontso
 
 ## Code and links
 
-- Shiki highlights with one theme for light and dark (`lib/code-highlighter.ts`) whose colours are the `--syntax-*` tokens as `var()` strings, its scopes following Vitesse's; switching palette or theme restyles code without highlighting again. The diff viewer (`components/diff/diff-theme.css`) maps highlight.js classes onto the same tokens, on `--card` rows with hairline borders and `diff-add` / `diff-del` tints; wrapped diff lines break between words where they can.
-- Code blocks (Streamdown's `[data-streamdown="code-block"]`) sit on `--card` with a hairline border and 8px radius, under a 32px header holding the language (12px muted) and a copy button; the body is 13px mono, line height 1.6, scrolling horizontally.
+- Shiki highlights with one theme for light and dark (`lib/code-highlighter.ts`) whose colours are the `--syntax-*` tokens as `var()` strings, its scopes following Vitesse's; switching palette or theme restyles code without highlighting again. The diff viewer (`components/diff/diff-theme.css`) maps highlight.js classes onto the same tokens, on `--card` rows with hairline borders and `diff-add` / `diff-del` tints; wrapped diff lines break between words where they can. The line-number gutter takes its row's background (`--card` for context, the same 10% tint as the code on changed lines) and stays sticky on the left; added and deleted lines carry a 2px `diff-add` / `diff-del` bar at the gutter's left edge, one per side in split view. Context line numbers are dimmed to half opacity. Hunk rows (collapsed context, with the expand buttons) are an inset strip, 4px from the row's top and bottom and 8px from its sides, with a 6px radius, filled `foreground` at 5% over `--card`, with `muted-foreground` text on one line, cut with an ellipsis at the strip's end; in split view the new side shows a strip of its own.
+- Code blocks (Streamdown's `[data-streamdown="code-block"]`) sit on `--card` with an 8px radius and no border, under a 32px header (no rule below it) holding the language (12px muted) and a copy button; the body is 12.5px mono, line height 1.6, scrolling horizontally.
 - Inline code is a mono chip: 0.875em on `--chip`, 5px radius.
 - Tables have one hairline frame with an 8px radius (Streamdown's scroller, without its outer card) and their full height, scrolling only sideways when wide.
 - Links are `text-link`, underlined on hover.
@@ -130,6 +136,12 @@ Geist Sans (`@fontsource-variable/geist`) for UI and prose; Geist Mono (`@fontso
 ## Layout
 
 The transcript and the composer area share one column: `mx-auto w-full max-w-[46rem]` (736px), with `px-4` below 1024px and `px-6` from 1024px, on phone and desktop alike. With the review pane open the column fits the space left beside it. The header spans the full width up to the activity rail. Turns are 40px apart.
+
+Title bars (the conversation header, every `ScreenHeader`) are 40px rows under the top safe area, with 12px inline padding; the activity rail's empty top cell and the docked sidebar's titlebar row take the same 40px, so the row runs level across the window, and the collapsed sidebar's toggle sits 4px from the top, level with the header's 32px buttons. Under Window Controls Overlay they take `env(titlebar-area-height, 2.5rem)` instead.
+
+The docked sidebar is 280px wide, its scroll area inset 12px. Conversation rows are 28px tall; top-level group headers (Active, folders, repos) sit 20px below the group above, nested checkout headers 6px. In Active rows the title has priority over the project label after it: the label (12px `muted-foreground`) is at most 30% of the row and shrinks first, truncating down to 40px, before the title truncates.
+
+With a fine pointer (`pointer-fine:`), a row's age and its `×` share one trailing slot (at least 24px wide): the age shows by default, and the `×` covers it, the age hidden, while the row is hovered, holds keyboard focus (`:focus-visible` inside it) or is the current row. The `×` stays focusable while hidden, so Tab reaches it from the row. On coarse pointers the `×` sits after the age on every row.
 
 On desktop the activity rail is a 44px column at the right edge (`border-l` hairline on `--surface-chrome`): an empty cell the height of the header row, then 32px ghost icon buttons (Changes, Files, Tree) in `muted-foreground`; the one whose tab the review pane shows sits on `--sidebar-accent` in `foreground`, like the active sidebar row. Tooltips open to the left. Details in [`07-code-review.md`](07-code-review.md), "Desktop pane".
 
@@ -195,7 +207,7 @@ type Step =
 
 ### User message
 
-A full-column-width box: `--user-message` surface, 1px hairline, 10px radius, 11px × 15px padding, 15px prose. Image thumbnails and attached-file chips sit inside it. Assistant replies are bare 15px prose.
+A full-column-width box: `--user-message` surface without a border, 10px radius, 12px × 16px padding, 14px prose. Image thumbnails and attached-file chips sit inside it. Assistant replies are bare 14px prose.
 
 ### Collapsible
 
@@ -220,7 +232,7 @@ A full-column-width box: `--user-message` surface, 1px hairline, 10px radius, 11
 - **Target:** a path is its basename in `foreground` followed by its directory in `faint-foreground` (directory hidden below 1024px; relative to the conversation's folder when inside it); a command or pattern is mono 12.5px `subtle-foreground`, a command's leading `cd <dir> &&` (or `;`) left out of it: the dir shows before the command in `faint-foreground`, relative to the conversation's folder, and not at all when it is that folder; other text is `foreground`. Truncated with an ellipsis.
 - **Meta:** `muted-foreground`, tabular numbers; `+n −m` in diff colours. A failed call appends the first line of its error.
 - **Duration:** `faint-foreground` 12px in the tail: committed calls use `toolResult.durationMs`, live ones `ToolRun.durationMs`, running ones the elapsed time since `ToolRun.startedAt`; none when unknown.
-- **Body:** the renderer's `Body` in a bordered `--card` surface, 8px radius, without nested boxes. `read` code and `edit` / `write` diffs fill it edge to edge (no inner frame or header; the copy button shows on hover); `bash` is one terminal surface: the command after a faint `$`, the output in `subtle-foreground`, then `exit N` (faint, `status-error` when non-zero). A finished call with neither a result nor a partial result (never executed) has no body. A call with a curator URL shows its Review button under the row while collapsed.
+- **Body:** the renderer's `Body` on a borderless `--card` surface, 8px radius, without nested boxes. `read` code and `edit` / `write` diffs fill it edge to edge (no inner frame or header; the copy button shows on hover); `bash` is one terminal surface: the command after a faint `$`, the output in `subtle-foreground`, then `exit N` (faint, `status-error` when non-zero). A finished call with neither a result nor a partial result (never executed) has no body. A call with a curator URL shows its Review button under the row while collapsed.
 
 Each renderer describes its row through `label()`:
 
@@ -315,7 +327,7 @@ One 12px `faint-foreground` line under each finished turn with an assistant mess
 ```
 ┌ composer ─────────────────────────────────────────────────────────┐
 │ attachments                                                       │
-│ textarea (15px, auto-growing)                                     │
+│ textarea (14px, auto-growing)                                     │
 │ (+)                          Opus 5 · High ⌄   Queue  (■)  (↑)    │
 └───────────────────────────────────────────────────────────────────┘
   folder  ⎇ branch ●                     ▮▮▯▯▯ 38%   $1.24   ◌ Working

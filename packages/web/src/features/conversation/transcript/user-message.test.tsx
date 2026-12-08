@@ -12,7 +12,7 @@ describe("UserMessageView", () => {
   it("is a full-width box, not a right-aligned bubble", async () => {
     await renderWithStore(<UserMessageView message={{ content: "hello" }} />, hydratedStore());
     const box = screen.getByTestId("user-message");
-    expect(box).toHaveClass("w-full", "bg-user-message", "border", "rounded-[10px]", "text-prose");
+    expect(box).toHaveClass("w-full", "bg-user-message", "rounded-[10px]", "text-prose");
     expect(box).not.toHaveClass("ml-auto");
     expect(box.className).not.toMatch(/max-w-/);
     expect(box).not.toHaveClass("opacity-70");

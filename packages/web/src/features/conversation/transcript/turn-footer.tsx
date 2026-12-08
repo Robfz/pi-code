@@ -19,7 +19,7 @@ function FilesChip({ files }: { files: NonNullable<TurnStats["files"]> }) {
       type="button"
       data-testid="turn-files"
       title={desktop ? "Open in review pane" : "Open diff"}
-      className="inline-flex h-[22px] shrink-0 items-center gap-[5px] rounded-md border px-[7px] text-muted-foreground outline-none transition-colors hover:border-input hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-3"
+      className="inline-flex h-[22px] shrink-0 items-center gap-[5px] rounded-md border px-[7px] text-muted-foreground outline-none transition-colors hover:border-input hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
       onClick={() => {
         const review = useReviewStore.getState();
         if (desktop) review.openPane(agentId, "changes");
@@ -29,7 +29,7 @@ function FilesChip({ files }: { files: NonNullable<TurnStats["files"]> }) {
         }
       }}
     >
-      <GitCompareIcon />
+      <GitCompareIcon className="size-3" />
       {files.count} {files.count === 1 ? "file" : "files"}
       <span className="inline-flex gap-1">
         <span className="text-diff-add">+{files.additions}</span>

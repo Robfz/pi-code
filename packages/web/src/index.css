@@ -3,6 +3,8 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/jetbrains-mono";
+@import "@fontsource-variable/jetbrains-mono/wght-italic.css";
 @import "streamdown/styles.css";
 
 @source "../node_modules/streamdown/dist/*.js";
@@ -11,11 +13,11 @@
 
 @theme {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --font-mono: "JetBrains Mono Variable", "Geist Mono Variable", ui-monospace, monospace;
   --text-sm: 0.8125rem;
   --text-sm--line-height: 1.4;
-  --text-prose: 0.9375rem;
-  --text-prose--line-height: 1.65;
+  --text-prose: 0.875rem;
+  --text-prose--line-height: 1.6;
 }
 
 @theme inline {
@@ -227,6 +229,22 @@
   pre,
   samp {
     @apply font-mono;
+    /* Untracked even inside tracked text: any letter-spacing turns JetBrains Mono's ligatures off. */
+    letter-spacing: normal;
+  }
+  /*
+   * Lucide icons draw at 1.5 (the library's default is 2). Only icons still carrying the default
+   * `stroke-width="2"` attribute match, so an explicit `strokeWidth` prop keeps its value.
+   * Icons at 12px and below get 1.75: at 1.5 their strokes go under a pixel and read faint.
+   */
+  .lucide[stroke-width="2"] {
+    stroke-width: 1.5;
+  }
+  .lucide[stroke-width="2"]:is(.size-2, .size-2\.5, .size-3, .size-\[11px\]),
+  [data-slot="badge"] > .lucide[stroke-width="2"],
+  [data-slot="button"]:is([data-size="xs"], [data-size="icon-xs"])
+    .lucide[stroke-width="2"]:not([class*="size-"]) {
+    stroke-width: 1.75;
   }
 }
 
@@ -287,15 +305,15 @@
 @media (display-mode: window-controls-overlay) {
   .titlebar {
     box-sizing: border-box;
-    height: env(titlebar-area-height, 3rem);
+    height: env(titlebar-area-height, 2.5rem);
     padding-top: 0;
     padding-left: max(
-      var(--titlebar-pad, 0.5rem),
+      var(--titlebar-pad, 0.75rem),
       env(titlebar-area-x, 0px) -
       var(--titlebar-left, 0px)
     );
     padding-right: max(
-      var(--titlebar-pad, 0.5rem),
+      var(--titlebar-pad, 0.75rem),
       100vw -
       env(titlebar-area-x, 0px) -
       env(titlebar-area-width, 100vw) -
@@ -314,17 +332,17 @@
  * Markdown (`components/markdown.tsx`). Streamdown puts its own utilities on every element, so
  * these rules stay outside the cascade layers to take precedence over them. Heading sizes are
  * relative so tool bodies rendering markdown at `text-xs` scale with it; at `text-prose` they
- * come to 20, 17 and 15px.
+ * come to 19, 16 and 14px.
  */
 .markdown h1 {
   margin: 1.2em 0 0.5em;
-  font-size: calc(20em / 15);
+  font-size: calc(19em / 14);
   line-height: 1.35;
   letter-spacing: -0.015em;
 }
 .markdown h2 {
   margin: 1.1em 0 0.45em;
-  font-size: calc(17em / 15);
+  font-size: calc(16em / 14);
   line-height: 1.4;
   letter-spacing: -0.01em;
 }
@@ -350,7 +368,6 @@
   border-radius: 5px;
   background: var(--chip);
   font-size: 0.875em;
-  letter-spacing: -0.01em;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
@@ -365,13 +382,13 @@
   margin: 14px 0 16px;
   padding: 0;
   overflow: hidden;
+  border: 0;
   border-radius: 8px;
   background: var(--card);
 }
 .markdown [data-streamdown="code-block-header"] {
   height: 32px;
   padding: 0 6px 0 12px;
-  border-bottom: 1px solid var(--border);
 }
 .markdown [data-streamdown="code-block-header"] > span {
   margin: 0;
@@ -411,9 +428,8 @@
   border-radius: 0;
   background: none;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.6;
-  letter-spacing: -0.01em;
 }
 .markdown [data-streamdown="code-block-body"] > pre {
   background: none;
@@ -473,5 +489,4 @@
 }
 .tool-code [data-streamdown="code-block-body"] {
   padding: 10px 14px;
-  font-size: 12.5px;
 }
