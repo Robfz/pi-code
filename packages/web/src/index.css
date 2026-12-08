@@ -228,6 +228,20 @@
   samp {
     @apply font-mono;
   }
+  /*
+   * Lucide icons draw at 1.5 (the library's default is 2). Only icons still carrying the default
+   * `stroke-width="2"` attribute match, so an explicit `strokeWidth` prop keeps its value.
+   * Icons at 12px and below get 1.75: at 1.5 their strokes go under a pixel and read faint.
+   */
+  .lucide[stroke-width="2"] {
+    stroke-width: 1.5;
+  }
+  .lucide[stroke-width="2"]:is(.size-2, .size-2\.5, .size-3, .size-\[11px\]),
+  [data-slot="badge"] > .lucide[stroke-width="2"],
+  [data-slot="button"]:is([data-size="xs"], [data-size="icon-xs"])
+    .lucide[stroke-width="2"]:not([class*="size-"]) {
+    stroke-width: 1.75;
+  }
 }
 
 /*

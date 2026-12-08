@@ -111,6 +111,10 @@ Geist Sans (`@fontsource-variable/geist`) for UI and prose; Geist Mono (`@fontso
 
 `text-[11px]` doesn't occur. Paragraphs are spaced 0.8em; list markers are faint.
 
+## Icons
+
+Lucide icons draw with a 1.5 stroke (in the 24-unit viewBox), set by one rule in `index.css` on `.lucide[stroke-width="2"]`, the library's default. Icons at 12px and below draw at 1.75, since a 1.5 stroke falls under a pixel there: a `size-2`, `size-2.5`, `size-3` or `size-[11px]` class, a badge's icons and unsized icons in `xs` / `icon-xs` buttons. An explicit `strokeWidth` prop other than 2 keeps its value: Send and Steer's `ArrowUp` use 2.25. Icons from Streamdown and the diff viewer aren't lucide and keep their own drawing.
+
 ## Motion
 
 - **Shimmer.** One utility, `shimmer`: a `background-clip: text` gradient (`muted-foreground` 0–40%, `foreground` 50%, `muted-foreground` 60–100%, 300% wide) sweeping across the text in a 1.6s linear loop. It marks live text only: running verbs, the live-status phrase, "Thinking", "Exploring".
