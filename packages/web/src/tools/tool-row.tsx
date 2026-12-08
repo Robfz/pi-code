@@ -57,10 +57,7 @@ function CodeTarget({ text, dir, className }: { text: string; dir?: string; clas
   const code = (
     <span
       data-slot={shownDir ? undefined : "row-target"}
-      className={cn(
-        "min-w-0 truncate font-mono text-[12.5px] tracking-[-0.01em] text-subtle-foreground",
-        className,
-      )}
+      className={cn("min-w-0 truncate font-mono text-[12.5px] text-subtle-foreground", className)}
     >
       {text}
     </span>

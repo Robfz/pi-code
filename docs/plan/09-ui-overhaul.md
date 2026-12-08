@@ -120,7 +120,7 @@ Spans `packages/protocol` and `packages/web`. Design: `design/09-ui-overhaul.md`
 
 On the Mac in a browser over the tailnet URL (desktop, ≥1024px), then on the Android phone, both in light and dark theme:
 
-1. Compare a conversation with the mockup's mono screenshots: Geist Sans prose at 15px, Geist Mono in code, neutral greys, blue only on links and line references, Vitesse code blocks with language and copy.
+1. Compare a conversation with the mockup's mono screenshots: Geist Sans prose at 15px, JetBrains Mono in code, neutral greys, blue only on links and line references, Vitesse code blocks with language and copy.
 2. Start a run that reads, greps, edits and runs a command. While it runs: the exploration group reads "Exploring · Reading …" with a shimmer, the running `bash` row is expanded with streaming output and collapses when done, the live-status row appears only between steps with a ticking timer, and "Thinking" shows a one-line preview.
 3. Reload mid-run: running rows keep their elapsed time and the timer continues.
 4. When it finishes: past-tense rows, durations on hover, a footer with duration, cost and "N files +a −d"; the chip opens the review pane (desktop) or the diff page (phone); Copy copies the final answer.

@@ -93,12 +93,14 @@ Aurora, Sumi, Deco, Volt and Dusk are our own designs; the others follow publish
 
 ## Typography
 
-Geist Sans (`@fontsource-variable/geist`) for UI and prose; Geist Mono (`@fontsource-variable/geist-mono`) for code, commands and search patterns. File paths in tool rows are sans. Text renders with grayscale antialiasing (`antialiased` on `body`). Both are bundled, so text looks the same on every device. The service worker precaches their Latin subsets and caches the others (Latin Extended, Cyrillic, Vietnamese, symbols) on first use; offline, a subset never loaded falls back to the system font.
+Geist Sans (`@fontsource-variable/geist`) for UI and prose; JetBrains Mono (`@fontsource-variable/jetbrains-mono`, upright and italic) for code, commands and search patterns, with Geist Mono (`@fontsource-variable/geist-mono`) as its fallback. File paths in tool rows are sans. Text renders with grayscale antialiasing (`antialiased` on `body`). The fonts are bundled, so text looks the same on every device. The service worker precaches their Latin subsets and caches the others (Latin Extended, Cyrillic, Greek, Vietnamese, symbols) on first use; offline, a subset never loaded falls back to the system font.
 
 ```css
 --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
---font-mono: "Geist Mono Variable", ui-monospace, monospace;
+--font-mono: "JetBrains Mono Variable", "Geist Mono Variable", ui-monospace, monospace;
 ```
+
+Mono text keeps JetBrains Mono's ligatures (`=>`, `!==`, `->`, from its default-on `calt` feature) and has no letter-spacing: browsers turn ligatures off under any non-zero letter-spacing, so mono text is never tracked, and `code, kbd, pre, samp` reset `letter-spacing` to `normal` inside tracked text such as headings.
 
 | Use | Size / line height | Utility |
 |---|---|---|

@@ -21,7 +21,6 @@ export const CODE_REF_CLASS = [
   "py-[0.12em]",
   "font-mono",
   "text-[0.875em]",
-  "tracking-[-0.01em]",
 ];
 
 /** `node` split into text and reference spans, or `null` without references. */

@@ -9,7 +9,7 @@ React SPA, mobile-first, installable PWA, with a desktop shell at ≥1024px. Sou
 | Server data | TanStack Query (catalog, session search, models, commands, git diff, branches, file search and content, health) |
 | Live state | `LiveRegistry`: one `GET /api/stream` EventSource per tab feeding a Zustand overview and one Zustand store per opened conversation, through the shared reducer |
 | Client state | Zustand: composer drafts per conversation (`store/drafts.ts`), review state per conversation (`features/review/review-state.ts`), UI preferences |
-| UI | Tailwind v4 + shadcn/ui on the tokens of [`09-ui-overhaul.md`](09-ui-overhaul.md); Geist Sans and Geist Mono, bundled; the Latin subsets precached, the others cached on first use |
+| UI | Tailwind v4 + shadcn/ui on the tokens of [`09-ui-overhaul.md`](09-ui-overhaul.md); Geist Sans and JetBrains Mono (Geist Mono as its fallback), bundled; the Latin subsets precached, the others cached on first use |
 | Markdown / code | Streamdown + Shiki (`lib/code-highlighter.ts`: loaded on demand, with a theme on the palette's `--syntax-*` tokens, highlighting in slices that yield to the main thread; grammars are lazy chunks, cached on first use) |
 | Diffs | `@git-diff-view/react` (split when the viewer is ≥1024px wide, unified otherwise) |
 | PWA | `vite-plugin-pwa`, `injectManifest` strategy (custom service worker) |
