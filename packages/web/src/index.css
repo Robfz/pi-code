@@ -14,8 +14,8 @@
   --font-mono: "Geist Mono Variable", ui-monospace, monospace;
   --text-sm: 0.8125rem;
   --text-sm--line-height: 1.4;
-  --text-prose: 0.9375rem;
-  --text-prose--line-height: 1.65;
+  --text-prose: 0.875rem;
+  --text-prose--line-height: 1.6;
 }
 
 @theme inline {
@@ -328,17 +328,17 @@
  * Markdown (`components/markdown.tsx`). Streamdown puts its own utilities on every element, so
  * these rules stay outside the cascade layers to take precedence over them. Heading sizes are
  * relative so tool bodies rendering markdown at `text-xs` scale with it; at `text-prose` they
- * come to 20, 17 and 15px.
+ * come to 19, 16 and 14px.
  */
 .markdown h1 {
   margin: 1.2em 0 0.5em;
-  font-size: calc(20em / 15);
+  font-size: calc(19em / 14);
   line-height: 1.35;
   letter-spacing: -0.015em;
 }
 .markdown h2 {
   margin: 1.1em 0 0.45em;
-  font-size: calc(17em / 15);
+  font-size: calc(16em / 14);
   line-height: 1.4;
   letter-spacing: -0.01em;
 }
@@ -425,7 +425,7 @@
   border-radius: 0;
   background: none;
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.6;
   letter-spacing: -0.01em;
 }
@@ -487,5 +487,4 @@
 }
 .tool-code [data-streamdown="code-block-body"] {
   padding: 10px 14px;
-  font-size: 12.5px;
 }

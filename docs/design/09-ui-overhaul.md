@@ -102,11 +102,11 @@ Geist Sans (`@fontsource-variable/geist`) for UI and prose; Geist Mono (`@fontso
 
 | Use | Size / line height | Utility |
 |---|---|---|
-| Prose: user and assistant text, the composer's textarea | 15px / 1.65 | `text-prose` (`--text-prose`) |
-| Markdown h1 / h2 / h3 | 20px / 1.35, 17px / 1.4, 15px / 1.5, semibold | markdown styles |
+| Prose: user and assistant text, the composer's textarea | 14px / 1.6 | `text-prose` (`--text-prose`) |
+| Markdown h1 / h2 / h3 | 19px / 1.35, 16px / 1.4, 14px / 1.5, semibold | markdown styles |
 | UI chrome, tool rows | 13px / 1.4 | `text-sm` (`--text-sm` redefined in `@theme`) |
 | Meta, labels | 12px | `text-xs` |
-| Code blocks | 13px mono / 1.6 | markdown styles |
+| Code blocks | 12.5px mono / 1.6 | markdown styles |
 | Inline code | mono, 0.875em | markdown styles |
 
 `text-[11px]` doesn't occur. Paragraphs are spaced 0.8em; list markers are faint.
@@ -125,7 +125,7 @@ Lucide icons draw with a 1.5 stroke (in the 24-unit viewBox), set by one rule in
 ## Code and links
 
 - Shiki highlights with one theme for light and dark (`lib/code-highlighter.ts`) whose colours are the `--syntax-*` tokens as `var()` strings, its scopes following Vitesse's; switching palette or theme restyles code without highlighting again. The diff viewer (`components/diff/diff-theme.css`) maps highlight.js classes onto the same tokens, on `--card` rows with hairline borders and `diff-add` / `diff-del` tints; wrapped diff lines break between words where they can.
-- Code blocks (Streamdown's `[data-streamdown="code-block"]`) sit on `--card` with an 8px radius and no border, under a 32px header (no rule below it) holding the language (12px muted) and a copy button; the body is 13px mono, line height 1.6, scrolling horizontally.
+- Code blocks (Streamdown's `[data-streamdown="code-block"]`) sit on `--card` with an 8px radius and no border, under a 32px header (no rule below it) holding the language (12px muted) and a copy button; the body is 12.5px mono, line height 1.6, scrolling horizontally.
 - Inline code is a mono chip: 0.875em on `--chip`, 5px radius.
 - Tables have one hairline frame with an 8px radius (Streamdown's scroller, without its outer card) and their full height, scrolling only sideways when wide.
 - Links are `text-link`, underlined on hover.
@@ -199,7 +199,7 @@ type Step =
 
 ### User message
 
-A full-column-width box: `--user-message` surface without a border, 10px radius, 12px × 16px padding, 15px prose. Image thumbnails and attached-file chips sit inside it. Assistant replies are bare 15px prose.
+A full-column-width box: `--user-message` surface without a border, 10px radius, 12px × 16px padding, 14px prose. Image thumbnails and attached-file chips sit inside it. Assistant replies are bare 14px prose.
 
 ### Collapsible
 
@@ -319,7 +319,7 @@ One 12px `faint-foreground` line under each finished turn with an assistant mess
 ```
 ┌ composer ─────────────────────────────────────────────────────────┐
 │ attachments                                                       │
-│ textarea (15px, auto-growing)                                     │
+│ textarea (14px, auto-growing)                                     │
 │ (+)                          Opus 5 · High ⌄   Queue  (■)  (↑)    │
 └───────────────────────────────────────────────────────────────────┘
   folder  ⎇ branch ●                     ▮▮▯▯▯ 38%   $1.24   ◌ Working

@@ -42,7 +42,7 @@ export const useUiPrefs = create<UiPrefs>()(
       setDensity: (density) => set({ density }),
       palette: "neutral",
       setPalette: (palette) => set({ palette }),
-      diffFontSize: 12,
+      diffFontSize: 13,
       setDiffFontSize: (diffFontSize) => set({ diffFontSize }),
     }),
     {
