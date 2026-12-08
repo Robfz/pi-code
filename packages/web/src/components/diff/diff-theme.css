@@ -64,6 +64,19 @@
 .diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-content {
   padding: 4px 18px 4px 0;
 }
+/*
+ * The header text stays on one line, cut with an ellipsis at the strip's end. It adds no width to
+ * the table (`width: 0`) and fills its cell (`min-width: 100%`), so it truncates in the unified
+ * view's fixed table and the split view's auto-width ones alike.
+ */
+.diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-content > div {
+  width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* biome-ignore lint/complexity/noImportantStyles: only !important beats the inline style */
+  white-space: pre !important;
+}
 .diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-placeholder {
   padding: 4px 8px;
 }
