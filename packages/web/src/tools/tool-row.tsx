@@ -174,7 +174,7 @@ export function ToolRow({
       {children !== undefined && children !== null && (
         <div
           data-slot="tool-body"
-          className="mt-0.5 mb-2 min-w-0 overflow-hidden rounded-lg border bg-card px-3 py-2.5"
+          className="mt-0.5 mb-2 min-w-0 overflow-hidden rounded-lg bg-card px-3 py-2.5"
         >
           {children}
         </div>

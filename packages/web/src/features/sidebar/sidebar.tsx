@@ -455,7 +455,7 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
 
   return (
     <nav aria-label="Conversations" className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-col gap-3 border-b pb-4">
+      <div className="flex flex-col gap-3 pb-2">
         <div className="titlebar flex items-center gap-1 px-4 pt-4 [--titlebar-pad:1rem] in-data-[region=side]:bg-surface-chrome">
           {action}
         </div>

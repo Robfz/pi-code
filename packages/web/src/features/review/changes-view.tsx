@@ -129,7 +129,7 @@ function FileSection({
 /** The list of changed files above the patches; a click scrolls to the file's patch. */
 function FileList({ entries, onPick }: { entries: FileEntry[]; onPick(key: string): void }) {
   return (
-    <nav aria-label="Changed files" className="border-b px-1.5 py-1.5">
+    <nav aria-label="Changed files" className="px-1.5 py-1.5">
       <ul>
         {entries.map((entry) => (
           <li key={entry.key}>
@@ -364,7 +364,7 @@ export function ChangesView({ agentId, onAdded }: { agentId: string; onAdded?():
 
   const showDiff = !(branchMode && (branches.isError || base === undefined));
   const toolbar = (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
       <ModeControl
         value={modeName}
         attached={pr !== undefined}
