@@ -12,11 +12,12 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  /* SF Pro on Apple devices, whose optical sizes read better at prose sizes; Geist elsewhere. */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Geist Variable", ui-sans-serif, sans-serif;
   --font-mono: "JetBrains Mono Variable", "Geist Mono Variable", ui-monospace, monospace;
   --text-sm: 0.8125rem;
   --text-sm--line-height: 1.4;
-  --text-prose: 0.875rem;
+  --text-prose: 0.9375rem;
   --text-prose--line-height: 1.6;
 }
 
@@ -332,17 +333,17 @@
  * Markdown (`components/markdown.tsx`). Streamdown puts its own utilities on every element, so
  * these rules stay outside the cascade layers to take precedence over them. Heading sizes are
  * relative so tool bodies rendering markdown at `text-xs` scale with it; at `text-prose` they
- * come to 19, 16 and 14px.
+ * come to 20, 17 and 15px.
  */
 .markdown h1 {
   margin: 1.2em 0 0.5em;
-  font-size: calc(19em / 14);
+  font-size: calc(20em / 15);
   line-height: 1.35;
   letter-spacing: -0.015em;
 }
 .markdown h2 {
   margin: 1.1em 0 0.45em;
-  font-size: calc(16em / 14);
+  font-size: calc(17em / 15);
   line-height: 1.4;
   letter-spacing: -0.01em;
 }
@@ -367,7 +368,7 @@
   padding: 0.12em 0.38em;
   border-radius: 5px;
   background: var(--chip);
-  font-size: 0.875em;
+  font-size: 0.9em;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
@@ -443,6 +444,12 @@
 }
 .markdown [data-streamdown="table-wrapper"] > div:has(> [data-streamdown="table"]) {
   border-radius: 8px;
+}
+/* Cells at the surrounding text's size rather than Streamdown's `text-sm`. */
+.markdown [data-streamdown="table-cell"],
+.markdown [data-streamdown="table-header-cell"] {
+  font-size: 1em;
+  line-height: inherit;
 }
 .markdown > :first-child {
   margin-top: 0;
