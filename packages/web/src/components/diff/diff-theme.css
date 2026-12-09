@@ -1,6 +1,6 @@
 /*
  * The diff viewer on the design's tokens (`docs/design/09-ui-overhaul.md`): `--card` rows,
- * hairline borders, `diff-add` / `diff-del` tints, and the palette's `--syntax-*` colours, which
+ * hairline borders, the `--diff-*-bg` / `--diff-*-highlight` line backgrounds, and the palette's `--syntax-*` colours, which
  * the transcript's code blocks share, instead of the library's GitHub highlighting. Imported
  * right after the library's stylesheet, so equal selectors win by order.
  *
@@ -18,12 +18,12 @@
   --diff-expand-lineNumber--: var(--card);
   --diff-expand-lineNumber-color--: var(--muted-foreground);
   --diff-empty-content--: color-mix(in oklab, var(--foreground) 2%, var(--card));
-  --diff-add-content--: color-mix(in oklab, var(--diff-add) 10%, var(--card));
-  --diff-add-lineNumber--: color-mix(in oklab, var(--diff-add) 10%, var(--card));
-  --diff-add-content-highlight--: color-mix(in oklab, var(--diff-add) 28%, var(--card));
-  --diff-del-content--: color-mix(in oklab, var(--diff-del) 10%, var(--card));
-  --diff-del-lineNumber--: color-mix(in oklab, var(--diff-del) 10%, var(--card));
-  --diff-del-content-highlight--: color-mix(in oklab, var(--diff-del) 28%, var(--card));
+  --diff-add-content--: var(--diff-add-bg);
+  --diff-add-lineNumber--: var(--diff-add-bg);
+  --diff-add-content-highlight--: var(--diff-add-highlight);
+  --diff-del-content--: var(--diff-del-bg);
+  --diff-del-lineNumber--: var(--diff-del-bg);
+  --diff-del-content-highlight--: var(--diff-del-highlight);
   --diff-hunk-content--: var(--card);
   --diff-hunk-lineNumber--: var(--card);
   --diff-hunk-strip: color-mix(in oklab, var(--foreground) 5%, var(--card));
