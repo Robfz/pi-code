@@ -115,7 +115,7 @@
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.975 0 0);
+  --sidebar: oklch(0.98 0 0);
   --sidebar-foreground: oklch(0.21 0 0);
   --sidebar-primary: oklch(0.21 0 0);
   --sidebar-primary-foreground: oklch(0.992 0 0);
@@ -160,6 +160,10 @@
   --status-idle: var(--faint-foreground);
   --diff-add: var(--status-done);
   --diff-del: var(--status-error);
+  --diff-add-bg: color-mix(in oklab, var(--diff-add) 10%, var(--card));
+  --diff-add-highlight: color-mix(in oklab, var(--diff-add) 28%, var(--card));
+  --diff-del-bg: color-mix(in oklab, var(--diff-del) 10%, var(--card));
+  --diff-del-highlight: color-mix(in oklab, var(--diff-del) 28%, var(--card));
 }
 
 .dark,
@@ -184,7 +188,7 @@
   --border: oklch(0.96 0 0 / 0.085);
   --input: oklch(0.96 0 0 / 0.14);
   --ring: oklch(0.66 0 0);
-  --sidebar: oklch(0.145 0 0);
+  --sidebar: oklch(0.15 0 0);
   --sidebar-foreground: oklch(0.93 0 0);
   --sidebar-primary: oklch(0.93 0 0);
   --sidebar-primary-foreground: oklch(0.16 0 0);

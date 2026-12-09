@@ -8,6 +8,7 @@ export type Palette =
   | "macos"
   | "catppuccin"
   | "tokyo-night"
+  | "cursor"
   | "aurora"
   | "sumi"
   | "deco"
@@ -19,6 +20,7 @@ export const PALETTES: readonly Palette[] = [
   "macos",
   "catppuccin",
   "tokyo-night",
+  "cursor",
   "aurora",
   "sumi",
   "deco",
@@ -31,6 +33,7 @@ export const PALETTE_LABEL: Record<Palette, string> = {
   macos: "macOS",
   catppuccin: "Catppuccin",
   "tokyo-night": "Tokyo Night",
+  cursor: "Cursor",
   aurora: "Aurora",
   sumi: "Sumi",
   deco: "Deco",

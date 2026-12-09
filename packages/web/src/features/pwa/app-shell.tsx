@@ -92,7 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     id={SIDEBAR_ID}
                     data-region="side"
                     className={cn(
-                      "sticky top-0 flex h-dvh shrink-0 flex-col border-r bg-surface-side",
+                      "sticky top-0 flex h-dvh shrink-0 flex-col border-r bg-sidebar",
                       sidebarOpen
                         ? "w-[280px] pt-[env(safe-area-inset-top)] [--titlebar-right:calc(100vw-280px)]"
                         : "w-10 items-center pt-[max(0.25rem,env(safe-area-inset-top),env(titlebar-area-height,0px))]",
