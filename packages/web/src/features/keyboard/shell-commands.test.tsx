@@ -208,6 +208,45 @@ describe("previous and next", () => {
   });
 });
 
+describe("with the sidebar collapsed", () => {
+  // Tab order: by start, so a1, a3, a2.
+  async function collapsed(path: string) {
+    const router = renderApp(path);
+    await screen.findByRole("navigation", { name: "Conversations" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Toggle sidebar" }));
+    baseline();
+    return router;
+  }
+
+  it("go to follows the tabs", async () => {
+    const router = await collapsed("/settings");
+    digit(2);
+    await at(router, "/agents/a3");
+    digit(3);
+    await at(router, "/agents/a2");
+    const tabs = await screen.findAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Alpha work", "Gamma work", "Beta work"]);
+    digit(1);
+    await at(router, "/agents/a1");
+  });
+
+  it("previous and next step through the tabs, an exited current one last", async () => {
+    const router = await collapsed("/agents/a1");
+    leader("n");
+    await at(router, "/agents/a3");
+    leader("n");
+    await at(router, "/agents/a2");
+    leader("n");
+    await at(router, "/agents/a1");
+    await router.navigate({ to: "/agents/$agentId", params: { agentId: "a4" } });
+    leader("p");
+    await at(router, "/agents/a2");
+    await router.navigate({ to: "/agents/$agentId", params: { agentId: "a4" } });
+    leader("n");
+    await at(router, "/agents/a1");
+  });
+});
+
 describe("new conversation", () => {
   it("opens the project picker in place with the sidebar closed", async () => {
     const router = renderApp("/settings");

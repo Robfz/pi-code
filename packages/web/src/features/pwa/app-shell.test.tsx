@@ -105,6 +105,39 @@ describe("desktop shell (≥1024px)", () => {
     expect(sidebar()).toBeInTheDocument();
   });
 
+  it("shows the live conversations as tabs in the header while the sidebar is collapsed", async () => {
+    const newer = makeAgent({ ...beta, startedAt: "2026-01-02T00:00:00.000Z" });
+    const router = renderApp("/agents/a2", { desktop: true, agents: [alpha, newer] });
+    sendBaseline([newer, alpha]);
+    const header = (await screen.findByRole("heading", { name: "Beta work" })).closest(
+      "header",
+    ) as HTMLElement;
+    expect(within(header).queryByRole("tablist")).toBeNull();
+
+    const user = userEvent.setup();
+    await user.click(toggle());
+    const tabs = within(header).getByRole("tablist", { name: "Conversations" });
+    expect(
+      within(tabs)
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent),
+    ).toEqual(["Alpha work", "Beta work"]);
+    expect(within(tabs).getByRole("tab", { name: /Beta work/ })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "Beta work" })).toBeInTheDocument();
+
+    await user.click(within(tabs).getByRole("tab", { name: /Alpha work/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1"));
+    const selected = await screen.findByRole("tab", { name: /Alpha work/, selected: true });
+    expect(selected.closest("header")).not.toBeNull();
+
+    await user.click(toggle());
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "Alpha work" })).toBeInTheDocument();
+  });
+
   it("toggles the sidebar on a non-conversation route", async () => {
     renderApp("/settings", { desktop: true });
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();

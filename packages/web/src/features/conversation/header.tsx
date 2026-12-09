@@ -35,6 +35,7 @@ import { agentLayout, agentSession, checkoutName } from "@/features/catalog/list
 import { useConversationPr } from "@/features/review/pr";
 import { useStopOrDelete } from "@/features/sessions/stop-or-delete";
 import { conversationTitle } from "@/features/sidebar/sidebar-model";
+import { useConversationTabsShown } from "@/features/sidebar/sidebar-open";
 import { SidebarSheet } from "@/features/sidebar/sidebar-sheet";
 import { baseName } from "@/lib/content";
 import { formatSeconds } from "@/lib/time";
@@ -45,6 +46,7 @@ import { selectRunStartedAt, selectSessionName, selectWorking } from "@/store/se
 import { DENSITIES, DENSITY_LABEL, type Density, useUiPrefs } from "@/store/ui-prefs";
 import { useOpenSheet } from "./action-sheets";
 import { ConnectionIndicator } from "./connection-indicator";
+import { ConversationTabs } from "./conversation-tabs";
 import { useSessionActions } from "./session-actions";
 
 /** The transcript density: its icon and, from 1024px, the current level's name. */
@@ -149,6 +151,18 @@ function Breadcrumb({ agent }: { agent: AgentInfo }) {
   );
 }
 
+/** The conversation tabs in place of the breadcrumb, the title kept as the page's heading. */
+function Tabs({ agent }: { agent: AgentInfo }) {
+  const name = useConversation(selectSessionName);
+  const session = useLive((s) => agentSession(agent, s.sessions));
+  return (
+    <>
+      <h1 className="sr-only">{conversationTitle(name, session)}</h1>
+      <ConversationTabs agentId={agent.id} />
+    </>
+  );
+}
+
 /** "Working · 2m 13s" while the agent works (the timer from the run's start); hidden on phones. */
 function RunState() {
   const working = useConversation(selectWorking);
@@ -175,7 +189,8 @@ function HeaderAction({ label, children }: { label: string; children: ReactEleme
 }
 
 /**
- * Back to Home · the conversations sheet (below the desktop breakpoint) · breadcrumb and branch ·
+ * Back to Home · the conversations sheet (below the desktop breakpoint) · breadcrumb and branch,
+ * or the conversation tabs while the desktop sidebar is collapsed (`useConversationTabsShown`) ·
  * connection and run state · Fork… and Compact… (desktop) · density · menu: Tree, Diff and Fork…
  * below the desktop breakpoint, then Clone, Compact… (below the breakpoint), Rename…, New
  * session, Stop and Delete. Session commands need a ready agent. A conversation attached to a PR
@@ -194,6 +209,7 @@ export function ConversationHeader({ inert }: { inert?: boolean }) {
   const openSheet = useOpenSheet();
   const desktop = useIsDesktop();
   const prAttached = useConversationPr() !== undefined;
+  const tabsShown = useConversationTabsShown();
 
   return (
     <header
@@ -202,7 +218,7 @@ export function ConversationHeader({ inert }: { inert?: boolean }) {
     >
       <HomeBackButton />
       {!desktop && <SidebarSheet />}
-      <Breadcrumb agent={agent} />
+      {tabsShown ? <Tabs agent={agent} /> : <Breadcrumb agent={agent} />}
       <ConnectionIndicator />
       <RunState />
       {desktop && (

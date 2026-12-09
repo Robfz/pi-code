@@ -10,6 +10,7 @@ import { ShellCommands } from "@/features/keyboard/shell-commands";
 import { PrReviewProvider } from "@/features/pr-review/pr-review-dialog";
 import { StopOrDeleteProvider } from "@/features/sessions/stop-or-delete";
 import { Sidebar } from "@/features/sidebar/sidebar";
+import { SidebarOpenContext } from "@/features/sidebar/sidebar-open";
 import { WorktreeActionsProvider } from "@/features/worktrees/worktree-actions";
 import { useIsDesktop } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
@@ -33,7 +34,8 @@ function SidebarCommand({ onToggle }: { onToggle(): void }) {
  * header. Hosts the worktree dialogs and sheet (`WorktreeActionsProvider`), the Stop-or-Delete
  * dialog (`StopOrDeleteProvider`), the "Review PR" dialog (`PrReviewProvider`) and, inside them,
  * the keyboard shortcuts (`KeyboardProvider`, `ShellCommands`, and on desktop `sidebar.toggle`);
- * the shortcuts' help button sits beside the sidebar toggle.
+ * the shortcuts' help button sits beside the sidebar toggle. Provides the sidebar's open state
+ * (`SidebarOpenContext`) to everything inside.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   useServiceWorkerMessages();
@@ -67,68 +69,70 @@ export function AppShell({ children }: { children: ReactNode }) {
     </Button>
   );
   return (
-    <WorktreeActionsProvider>
-      <StopOrDeleteProvider>
-        <PrReviewProvider>
-          <KeyboardProvider>
-            <ShellCommands />
-            {desktop && (
-              <SidebarCommand
-                onToggle={() => {
-                  // Focus stays put unless it's in the sidebar, whose contents swap on every toggle.
-                  if (document.getElementById(SIDEBAR_ID)?.contains(document.activeElement)) {
-                    focusToggle.current = true;
-                  }
-                  setSidebarOpen((open) => !open);
-                }}
-              />
-            )}
-            <div className="flex min-h-dvh overflow-x-clip bg-background text-foreground">
+    <SidebarOpenContext.Provider value={sidebarOpen}>
+      <WorktreeActionsProvider>
+        <StopOrDeleteProvider>
+          <PrReviewProvider>
+            <KeyboardProvider>
+              <ShellCommands />
               {desktop && (
-                <aside
-                  id={SIDEBAR_ID}
-                  data-region="side"
+                <SidebarCommand
+                  onToggle={() => {
+                    // Focus stays put unless it's in the sidebar, whose contents swap on every toggle.
+                    if (document.getElementById(SIDEBAR_ID)?.contains(document.activeElement)) {
+                      focusToggle.current = true;
+                    }
+                    setSidebarOpen((open) => !open);
+                  }}
+                />
+              )}
+              <div className="flex min-h-dvh overflow-x-clip bg-background text-foreground">
+                {desktop && (
+                  <aside
+                    id={SIDEBAR_ID}
+                    data-region="side"
+                    className={cn(
+                      "sticky top-0 flex h-dvh shrink-0 flex-col border-r bg-surface-side",
+                      sidebarOpen
+                        ? "w-[280px] pt-[env(safe-area-inset-top)] [--titlebar-right:calc(100vw-280px)]"
+                        : "w-10 items-center pt-[max(0.25rem,env(safe-area-inset-top),env(titlebar-area-height,0px))]",
+                    )}
+                  >
+                    {sidebarOpen ? (
+                      <Sidebar
+                        action={
+                          <>
+                            {toggle}
+                            <ShortcutsButton className="ml-auto" />
+                          </>
+                        }
+                      />
+                    ) : (
+                      <>
+                        {toggle}
+                        <ShortcutsButton />
+                      </>
+                    )}
+                  </aside>
+                )}
+                <div
                   className={cn(
-                    "sticky top-0 flex h-dvh shrink-0 flex-col border-r bg-surface-side",
-                    sidebarOpen
-                      ? "w-[280px] pt-[env(safe-area-inset-top)] [--titlebar-right:calc(100vw-280px)]"
-                      : "w-10 items-center pt-[max(0.25rem,env(safe-area-inset-top),env(titlebar-area-height,0px))]",
+                    "min-w-0 flex-1",
+                    desktop &&
+                      (sidebarOpen
+                        ? "[--titlebar-left:280px]"
+                        : // The review pane takes the room the sidebar gives up.
+                          "[--pane-share:0.6] [--titlebar-left:2.5rem]"),
                   )}
                 >
-                  {sidebarOpen ? (
-                    <Sidebar
-                      action={
-                        <>
-                          {toggle}
-                          <ShortcutsButton className="ml-auto" />
-                        </>
-                      }
-                    />
-                  ) : (
-                    <>
-                      {toggle}
-                      <ShortcutsButton />
-                    </>
-                  )}
-                </aside>
-              )}
-              <div
-                className={cn(
-                  "min-w-0 flex-1",
-                  desktop &&
-                    (sidebarOpen
-                      ? "[--titlebar-left:280px]"
-                      : // The review pane takes the room the sidebar gives up.
-                        "[--pane-share:0.6] [--titlebar-left:2.5rem]"),
-                )}
-              >
-                <OfflineBanner />
-                {children}
+                  <OfflineBanner />
+                  {children}
+                </div>
               </div>
-            </div>
-          </KeyboardProvider>
-        </PrReviewProvider>
-      </StopOrDeleteProvider>
-    </WorktreeActionsProvider>
+            </KeyboardProvider>
+          </PrReviewProvider>
+        </StopOrDeleteProvider>
+      </WorktreeActionsProvider>
+    </SidebarOpenContext.Provider>
   );
 }

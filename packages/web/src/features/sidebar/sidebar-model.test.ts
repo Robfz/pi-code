@@ -9,6 +9,7 @@ import {
   buildSidebarGroups,
   hiddenMarks,
   liveBranch,
+  tabRows,
 } from "./sidebar-model";
 
 function session(patch: Partial<SessionSummary> & { file: string }): SessionSummary {
@@ -515,5 +516,50 @@ describe("activeRows", () => {
       const missing = sessions.map((s) => (s.file === "f-wt" ? { ...s, layout: wt(true) } : s));
       expect(keys([inWt, other], missing)).toEqual(["wt", "other"]);
     });
+  });
+});
+
+describe("tabRows", () => {
+  const tabs = (agents: AgentInfo[], currentId?: string, sessions: SessionSummary[] = []) =>
+    tabRows(buildSidebarGroups({ agents, sessions }), currentId).map((r) => r.key);
+
+  it("orders live agents by start, then id, whatever their prompts", () => {
+    const agents = [
+      makeAgent({ id: "b", cwd: "/home/me/beta", startedAt: at(2), sessionFile: "f-b" }),
+      makeAgent({ id: "late", cwd: "/home/me/alpha", startedAt: at(3) }),
+      makeAgent({ id: "a", cwd: "/home/me/gamma", startedAt: at(2) }),
+      makeAgent({ id: "first", cwd: "/home/me/beta", startedAt: at(1), sessionFile: "f-first" }),
+      makeAgent({ id: "gone", status: "exited", startedAt: at(1) }),
+    ];
+    expect(tabs(agents)).toEqual(["first", "a", "b", "late"]);
+    // Prompting reorders the Active section, not the tabs.
+    const prompted = [
+      session({ file: "f-b", cwd: "/home/me/beta", lastPromptAt: at(9) }),
+      session({ file: "f-first", cwd: "/home/me/beta", lastPromptAt: at(5) }),
+    ];
+    expect(
+      activeRows(buildSidebarGroups({ agents, sessions: prompted })).map((r) => r.key),
+    ).toEqual(["b", "first", "late", "a"]);
+    expect(tabs(agents, undefined, prompted)).toEqual(["first", "a", "b", "late"]);
+  });
+
+  it("appends a new conversation", () => {
+    const agents = [
+      makeAgent({ id: "z", startedAt: at(1) }),
+      makeAgent({ id: "y", startedAt: at(2) }),
+    ];
+    expect(tabs(agents)).toEqual(["z", "y"]);
+    expect(tabs([...agents, makeAgent({ id: "a", startedAt: at(3) })])).toEqual(["z", "y", "a"]);
+  });
+
+  it("puts the current conversation last when it has exited, and only it", () => {
+    const agents = [
+      makeAgent({ id: "old", status: "exited", startedAt: at(1) }),
+      makeAgent({ id: "other", status: "exited", startedAt: at(1) }),
+      makeAgent({ id: "live", startedAt: at(2) }),
+    ];
+    expect(tabs(agents, "old")).toEqual(["live", "old"]);
+    expect(tabs(agents, "live")).toEqual(["live"]);
+    expect(tabs(agents, "unknown")).toEqual(["live"]);
   });
 });
