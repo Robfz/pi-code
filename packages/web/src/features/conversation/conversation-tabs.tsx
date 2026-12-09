@@ -13,8 +13,9 @@ const scrollIntoView = (tab: HTMLElement | null) => {
 };
 
 /**
- * The live conversations as tabs (`tabRows`), each its status mark and title, the current one
- * (`agentId`) selected and scrolled into view. They scroll sideways once they overflow.
+ * The live conversations as tabs (`tabRows`): links, each its status mark and title, the current
+ * one (`agentId`) marked as the page and scrolled into view. They scroll sideways once they
+ * overflow.
  */
 export function ConversationTabs({ agentId }: { agentId: string }) {
   const { agents, sessions, sidebar } = useLive(
@@ -25,26 +26,23 @@ export function ConversationTabs({ agentId }: { agentId: string }) {
     [agents, sessions, sidebar, agentId],
   );
   return (
-    // Full height and inset so the tabs' focus rings clear the scroll clip.
-    <div
-      role="tablist"
-      aria-label="Conversations"
-      className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-x-auto px-0.5"
+    <nav
+      aria-label="Conversation tabs"
+      className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
     >
       {tabs.map((row) => {
-        const selected = row.agent.id === agentId;
+        const current = row.agent.id === agentId;
         return (
           <Link
             key={row.key}
             to="/agents/$agentId"
             params={{ agentId: row.agent.id }}
-            role="tab"
-            aria-selected={selected}
-            ref={selected ? scrollIntoView : undefined}
+            aria-current={current ? "page" : undefined}
+            ref={current ? scrollIntoView : undefined}
             title={row.title}
             className={cn(
-              "flex h-8 max-w-52 min-w-28 items-center gap-2 rounded-md px-2 text-sm text-subtle-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
-              selected && "bg-sidebar-accent text-foreground hover:bg-sidebar-accent",
+              "flex h-8 max-w-52 min-w-28 items-center gap-2 rounded-md px-2 text-sm text-subtle-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset",
+              current && "bg-sidebar-accent text-foreground hover:bg-sidebar-accent",
             )}
           >
             <span className="flex size-4 shrink-0 items-center justify-center">
@@ -54,6 +52,6 @@ export function ConversationTabs({ agentId }: { agentId: string }) {
           </Link>
         );
       })}
-    </div>
+    </nav>
   );
 }

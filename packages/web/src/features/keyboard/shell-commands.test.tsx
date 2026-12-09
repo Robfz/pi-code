@@ -224,7 +224,9 @@ describe("with the sidebar collapsed", () => {
     await at(router, "/agents/a3");
     digit(3);
     await at(router, "/agents/a2");
-    const tabs = await screen.findAllByRole("tab");
+    const tabs = within(
+      await screen.findByRole("navigation", { name: "Conversation tabs" }),
+    ).getAllByRole("link");
     expect(tabs.map((tab) => tab.textContent)).toEqual(["Alpha work", "Gamma work", "Beta work"]);
     digit(1);
     await at(router, "/agents/a1");

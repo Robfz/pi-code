@@ -459,19 +459,21 @@ describe("ConversationHeader tabs", () => {
     );
     return result;
   }
+  const tabsNav = () => screen.queryByRole("navigation", { name: "Conversation tabs" });
   const tabNames = () =>
-    screen.queryAllByRole("tab").map((tab) => [tab.textContent, tab.getAttribute("aria-selected")]);
+    within(tabsNav() as HTMLElement)
+      .getAllByRole("link")
+      .map((tab) => [tab.textContent, tab.getAttribute("aria-current")]);
 
   it("replaces the breadcrumb on desktop with the sidebar collapsed, in start order", async () => {
     stubMatchMedia((query) => query === DESKTOP_QUERY);
     await renderTabs({ open: false });
-    expect(screen.getByRole("tablist", { name: "Conversations" })).toBeInTheDocument();
     expect(tabNames()).toEqual([
-      ["Older", "false"],
-      ["Current", "true"],
-      ["Newer", "false"],
+      ["Older", null],
+      ["Current", "page"],
+      ["Newer", null],
     ]);
-    expect(screen.getByRole("tab", { name: /Newer/ })).toHaveAttribute("href", "/agents/a3");
+    expect(screen.getByRole("link", { name: /Newer/ })).toHaveAttribute("href", "/agents/a3");
     expect(screen.queryByTestId("breadcrumb-folder")).toBeNull();
     // The title stays the page's heading.
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Current");
@@ -482,22 +484,22 @@ describe("ConversationHeader tabs", () => {
     stubMatchMedia((query) => query === DESKTOP_QUERY);
     await renderTabs({ open: false, agent: { ...current, status: "exited" } });
     expect(tabNames()).toEqual([
-      ["Older", "false"],
-      ["Newer", "false"],
-      ["Current", "true"],
+      ["Older", null],
+      ["Newer", null],
+      ["Current", "page"],
     ]);
   });
 
   it("keeps the breadcrumb with the sidebar open", async () => {
     stubMatchMedia((query) => query === DESKTOP_QUERY);
     await renderTabs({ open: true });
-    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(tabsNav()).toBeNull();
     expect(screen.getAllByTestId("breadcrumb-folder")).toHaveLength(1);
   });
 
   it("keeps the breadcrumb on phones", async () => {
     await renderTabs({ open: false });
-    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(tabsNav()).toBeNull();
     expect(screen.getAllByTestId("breadcrumb-folder")).toHaveLength(1);
   });
 });
