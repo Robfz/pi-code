@@ -18,6 +18,8 @@ import { ScopedCoverProvider, useScopedCover } from "./scoped-overlay";
 import { StatusBar } from "./status-bar";
 import { LiveSection } from "./transcript/live-section";
 import { Transcript } from "./transcript/transcript";
+import { useAttachFiles } from "./use-attach-files";
+import { useFileDrop } from "./use-file-drop";
 import { useStickToBottom } from "./use-stick-to-bottom";
 
 /**
@@ -40,7 +42,8 @@ function useBranchSwitch(onSwitch: () => void) {
 /**
  * `/agents/$agentId`: header, transcript + live part, composer area, dialogs; on desktop, the
  * conversation outline in the transcript's right margin when it fits, the review pane beside
- * them when open and the rail at the right edge.
+ * them when open and the rail at the right edge. Files dropped on the conversation column
+ * (not the pane or the rail) are attached to the draft while the composer takes input.
  */
 export function ConversationScreen() {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -52,6 +55,9 @@ export function ConversationScreen() {
   const desktop = useIsDesktop();
   const agentId = useConversation((s) => s.agentId);
   const pane = useReviewStore((s) => s.reviews[agentId]?.paneOpen ?? false) && desktop;
+  const ready = useConversation((s) => s.hydrated && s.agent.status === "ready");
+  const attachFiles = useAttachFiles();
+  const drop = useFileDrop(ready, (files) => void attachFiles(files));
   // Where desktop scopes the dialog and trust sheets, clear of the sidebar.
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   // What such a sheet's overlay covers is inert while it's open: focus skips to the sidebar.
@@ -67,6 +73,8 @@ export function ConversationScreen() {
     <div className={cn("flex h-dvh", desktop && "[--titlebar-right:var(--rail-width)]")}>
       <div
         ref={setRoot}
+        data-testid="conversation-column"
+        {...drop.handlers}
         className={cn(
           "relative flex h-dvh min-w-0 flex-1 flex-col",
           pane &&
@@ -114,6 +122,11 @@ export function ConversationScreen() {
         <ActionSheets />
         <NoticeToaster />
         <DocumentTitle />
+        {drop.over && (
+          <div className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center border-2 border-dashed border-ring bg-background/80 text-sm text-muted-foreground">
+            Drop files to attach
+          </div>
+        )}
       </div>
       {pane && (
         // Roughly where the pane starts, ignoring the sidebar's and the rail's widths. Close

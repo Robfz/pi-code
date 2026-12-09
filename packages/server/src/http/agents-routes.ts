@@ -1,4 +1,4 @@
-import type { OpenAgentBody, TrustBody } from "@pi-code/protocol";
+import { type OpenAgentBody, RPC_BODY_LIMIT, type TrustBody } from "@pi-code/protocol";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { validator } from "hono/validator";
@@ -13,9 +13,6 @@ import {
 } from "../agents/commands.ts";
 import { ApiError, errorEnvelope } from "../errors.ts";
 import { gitStatus } from "../git/git.ts";
-
-/** `prompt.images` are base64: allow large bodies on `/rpc`. */
-const RPC_BODY_LIMIT = 25 * 1024 * 1024;
 
 function parseOpenBody(value: unknown): OpenAgentBody {
   if (typeof value === "object" && value !== null) {
