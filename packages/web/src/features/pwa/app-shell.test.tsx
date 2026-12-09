@@ -33,6 +33,7 @@ function renderApp(
 }
 
 const sidebar = () => screen.queryByRole("navigation", { name: "Conversations" });
+const tabsNav = () => screen.queryByRole("navigation", { name: "Conversation tabs" });
 const toggle = () => screen.getByRole("button", { name: "Toggle sidebar" });
 /** The sidebar's Active section (live rows also show in their project groups). */
 const active = (container: HTMLElement) =>
@@ -103,6 +104,64 @@ describe("desktop shell (≥1024px)", () => {
     expect(screen.getByRole("heading", { name: "Alpha work" })).toBeInTheDocument();
     await user.click(toggle());
     expect(sidebar()).toBeInTheDocument();
+  });
+
+  it("shows the live conversations as tabs in the header while the sidebar is collapsed", async () => {
+    const newer = makeAgent({ ...beta, startedAt: "2026-01-02T00:00:00.000Z" });
+    const router = renderApp("/agents/a2", { desktop: true, agents: [alpha, newer] });
+    sendBaseline([newer, alpha]);
+    const header = (await screen.findByRole("heading", { name: "Beta work" })).closest(
+      "header",
+    ) as HTMLElement;
+    expect(tabsNav()).toBeNull();
+
+    const user = userEvent.setup();
+    await user.click(toggle());
+    const tabs = within(header).getByRole("navigation", { name: "Conversation tabs" });
+    expect(
+      within(tabs)
+        .getAllByRole("link")
+        .map((tab) => tab.textContent),
+    ).toEqual(["Alpha work", "Beta work"]);
+    expect(within(tabs).getByRole("link", { name: /Beta work/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "Beta work" })).toBeInTheDocument();
+
+    await user.click(within(tabs).getByRole("link", { name: /Alpha work/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1"));
+    await waitFor(() =>
+      expect(within(tabs).getByRole("link", { name: /Alpha work/ })).toHaveAttribute(
+        "aria-current",
+        "page",
+      ),
+    );
+
+    await user.click(toggle());
+    expect(tabsNav()).toBeNull();
+    expect(screen.getByRole("heading", { level: 1, name: "Alpha work" })).toBeInTheDocument();
+  });
+
+  it("scrolls the current conversation's tab into view", async () => {
+    const scrolled: string[] = [];
+    HTMLElement.prototype.scrollIntoView = vi.fn(function (this: HTMLElement) {
+      scrolled.push(this.textContent ?? "");
+    });
+    try {
+      const newer = makeAgent({ ...beta, startedAt: "2026-01-02T00:00:00.000Z" });
+      renderApp("/agents/a2", { desktop: true, agents: [alpha, newer] });
+      sendBaseline([newer, alpha]);
+      await screen.findByRole("heading", { name: "Beta work" });
+      const user = userEvent.setup();
+      await user.click(toggle());
+      await waitFor(() => expect(scrolled).toEqual(["Beta work"]));
+
+      await user.click(screen.getByRole("link", { name: /Alpha work/ }));
+      await waitFor(() => expect(scrolled.at(-1)).toBe("Alpha work"));
+    } finally {
+      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
+    }
   });
 
   it("toggles the sidebar on a non-conversation route", async () => {

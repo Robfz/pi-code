@@ -1,8 +1,9 @@
-import { initialLiveState, type RepoLayout } from "@pi-code/protocol";
+import { type AgentInfo, initialLiveState, type RepoLayout } from "@pi-code/protocol";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SidebarOpenContext } from "@/features/sidebar/sidebar-open";
 import { DESKTOP_QUERY } from "@/lib/use-media-query";
 import { useUiPrefs } from "@/store/ui-prefs";
 import { stubMatchMedia } from "@/test/dom-stubs";
@@ -430,6 +431,76 @@ describe("ConversationHeader breadcrumb", () => {
     stubFetch();
     await renderHeader();
     expect(screen.queryByTestId("header-branch")).toBeNull();
+  });
+});
+
+describe("ConversationHeader tabs", () => {
+  const current = makeAgent({
+    id: "a1",
+    sessionName: "Current",
+    startedAt: "2026-01-02T00:00:00Z",
+  });
+  const older = makeAgent({ id: "a2", sessionName: "Older", startedAt: "2026-01-01T00:00:00Z" });
+  const newer = makeAgent({ id: "a3", sessionName: "Newer", startedAt: "2026-01-03T00:00:00Z" });
+
+  async function renderTabs({ open, agent = current }: { open: boolean; agent?: AgentInfo }) {
+    stubFetch();
+    const result = await renderWithStore(
+      <SidebarOpenContext.Provider value={open}>
+        <ConversationHeader />
+      </SidebarOpenContext.Provider>,
+      hydratedStore({ agent }),
+    );
+    act(() =>
+      result.registry.live.setState({
+        loaded: true,
+        agents: { a1: agent, a2: older, a3: newer },
+      }),
+    );
+    return result;
+  }
+  const tabsNav = () => screen.queryByRole("navigation", { name: "Conversation tabs" });
+  const tabNames = () =>
+    within(tabsNav() as HTMLElement)
+      .getAllByRole("link")
+      .map((tab) => [tab.textContent, tab.getAttribute("aria-current")]);
+
+  it("replaces the breadcrumb on desktop with the sidebar collapsed, in start order", async () => {
+    stubMatchMedia((query) => query === DESKTOP_QUERY);
+    await renderTabs({ open: false });
+    expect(tabNames()).toEqual([
+      ["Older", null],
+      ["Current", "page"],
+      ["Newer", null],
+    ]);
+    expect(screen.getByRole("link", { name: /Newer/ })).toHaveAttribute("href", "/agents/a3");
+    expect(screen.queryByTestId("breadcrumb-folder")).toBeNull();
+    // The title stays the page's heading.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Current");
+    expect(screen.getByRole("button", { name: "More" })).toBeInTheDocument();
+  });
+
+  it("ends with the current conversation once it has exited", async () => {
+    stubMatchMedia((query) => query === DESKTOP_QUERY);
+    await renderTabs({ open: false, agent: { ...current, status: "exited" } });
+    expect(tabNames()).toEqual([
+      ["Older", null],
+      ["Newer", null],
+      ["Current", "page"],
+    ]);
+  });
+
+  it("keeps the breadcrumb with the sidebar open", async () => {
+    stubMatchMedia((query) => query === DESKTOP_QUERY);
+    await renderTabs({ open: true });
+    expect(tabsNav()).toBeNull();
+    expect(screen.getAllByTestId("breadcrumb-folder")).toHaveLength(1);
+  });
+
+  it("keeps the breadcrumb on phones", async () => {
+    await renderTabs({ open: false });
+    expect(tabsNav()).toBeNull();
+    expect(screen.getAllByTestId("breadcrumb-folder")).toHaveLength(1);
   });
 });
 

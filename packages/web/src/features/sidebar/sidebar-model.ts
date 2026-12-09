@@ -19,6 +19,7 @@ import {
 } from "@/features/catalog/listing-groups";
 import { type AgentStatusKind, agentStatus } from "@/lib/agent-status";
 import { isLive, isWorking } from "@/lib/agents";
+import type { LiveOverview } from "@/store/live-registry";
 
 export interface SidebarRow {
   /** Agent id, or the session file for session rows. */
@@ -102,11 +103,22 @@ export function allRows(group: SidebarGroup): SidebarRow[] {
   return labelledRows(group).flatMap(({ rows }) => rows);
 }
 
-/** A live agent's row in the Active section, with the label of the group it sits in. */
+/** An agent's row outside its group (the Active section, the tabs), with that group's label. */
 export interface ActiveRow extends SidebarRow {
   agent: AgentInfo;
   /** The group label, `repo/checkout` for a checkout's rows. */
   project: string;
+}
+
+/** Every agent row of `groups`, in group order. */
+function agentRows(groups: readonly SidebarGroup[]): ActiveRow[] {
+  return groups
+    .flatMap(labelledRows)
+    .flatMap(({ label, rows }) =>
+      rows.flatMap((row) =>
+        row.agent !== undefined ? [{ ...row, agent: row.agent, project: label }] : [],
+      ),
+    );
 }
 
 /**
@@ -114,16 +126,50 @@ export interface ActiveRow extends SidebarRow {
  * in row order (`compareRecency`).
  */
 export function activeRows(groups: readonly SidebarGroup[]): ActiveRow[] {
-  return groups
-    .flatMap(labelledRows)
-    .flatMap(({ label, rows }) =>
-      rows.flatMap((row) =>
-        row.agent !== undefined && isLive(row.agent)
-          ? [{ ...row, agent: row.agent, project: label }]
-          : [],
-      ),
-    )
+  return agentRows(groups)
+    .filter((row) => isLive(row.agent))
     .sort((a, b) => compareRecency(a.recency, b.recency));
+}
+
+/** Oldest start first, then by id. */
+function compareStart(a: AgentInfo, b: AgentInfo): number {
+  const byStart = Date.parse(a.startedAt) - Date.parse(b.startedAt);
+  if (byStart !== 0) return byStart;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
+ * The conversation tabs: every live agent row of `groups` in a stable order, by start (oldest
+ * first) then id, so a new conversation comes last and prompting moves nothing. The current
+ * conversation, when it isn't live (exited), follows them.
+ */
+export function tabRows(
+  groups: readonly SidebarGroup[],
+  currentId: string | undefined,
+): ActiveRow[] {
+  const rows = agentRows(groups);
+  const tabs = rows
+    .filter((row) => isLive(row.agent))
+    .sort((a, b) => compareStart(a.agent, b.agent));
+  const current = rows.find((row) => row.agent.id === currentId);
+  return current !== undefined && !isLive(current.agent) ? [...tabs, current] : tabs;
+}
+
+/**
+ * The overview's groups without a search: the sidebar's, and the source of the tabs' and the
+ * conversation commands' rows.
+ */
+export function overviewGroups({
+  agents,
+  sessions,
+  sidebar,
+}: Pick<LiveOverview, "agents" | "sessions" | "sidebar">): SidebarGroup[] {
+  return buildSidebarGroups({
+    agents: Object.values(agents),
+    sessions,
+    pinned: sidebar.pinned,
+    mains: sidebar.mains,
+  });
 }
 
 const byLabel = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });

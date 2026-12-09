@@ -92,13 +92,13 @@ The shortcut leaves focus where it is, unless focus is inside `<aside id="app-si
 
 ## Switch conversation
 
-The list is the sidebar's Active section: live agents (`isLive`) in `compareRecency` order (`packages/protocol/src/recency.ts`; F8), prompted ones by last prompt, then unprompted ones by start time, newest first in each. `ShellCommands` computes it from `useLive` the way `Sidebar`'s non-search branch does: `activeRows(buildSidebarGroups({ agents: Object.values(agents), sessions, pinned: sidebar.pinned, mains: sidebar.mains }))` (`packages/web/src/features/sidebar/sidebar-model.ts`). The current conversation is the route's `agentId` (`useParams({ strict: false })`, as in `Sidebar`), on the conversation, tree and diff routes alike.
+The list is the sidebar's Active section: live agents (`isLive`) in `compareRecency` order (`packages/protocol/src/recency.ts`; F8), prompted ones by last prompt, then unprompted ones by start time, newest first in each. On desktop with the sidebar collapsed (`useConversationTabsShown`, `packages/web/src/features/sidebar/sidebar-open.ts`) it is the conversation tabs' order instead, so ⌘K N is tab N: live agents by start time, oldest first, then the route's agent when it has exited ([`05-desktop.md`](05-desktop.md), "Conversation tabs"). `ShellCommands` computes it when a command runs, from the same groups as `Sidebar`'s non-search branch and the tabs: `activeRows(overviewGroups(live))`, or `tabRows(overviewGroups(live), agentId)` (`packages/web/src/features/sidebar/sidebar-model.ts`). The current conversation is the route's `agentId` (`useParams({ strict: false })`, as in `Sidebar`), on the conversation, tree and diff routes alike.
 
 Positions ignore the sidebar's search filter.
 
 - **⌘K 1–9** (and ⌘1–9 in the Chrome app window) open the conversation at that position. An empty position does nothing.
-- **⌘K N / ⌘K P** step to the next or previous row, wrapping at both ends. From a view outside the Active list (Home, Settings, `/sessions`, an exited or closed conversation) N opens the first row and P the last, as if stepping in from beyond the ends. With no live agent they do nothing.
-- **Opening a row** navigates to `/agents/$agentId`, as clicking a live row does. Active rows are always live, so a shortcut never restarts or resumes anything.
+- **⌘K N / ⌘K P** step to the next or previous row, wrapping at both ends. From a view outside the list (Home, Settings, `/sessions`, an exited or closed conversation) N opens the first row and P the last, as if stepping in from beyond the ends; the tabs' trailing exited conversation steps the same way. With no live agent they do nothing.
+- **Opening a row** navigates to `/agents/$agentId`, as clicking a live row does. Active rows are always live and the tabs' one exited row is the current conversation, so a shortcut never restarts or resumes anything.
 
 ## New conversation
 
@@ -119,7 +119,7 @@ A dialog (`packages/web/src/components/ui/dialog.tsx`) titled "Keyboard shortcut
 
 - `keymap.ts`: key and code matching across QWERTY, AZERTY, Dvorak and Cyrillic events; modifiers including AltGr; platform and Safari-rules detection over user-agent fixtures (macOS Safari, Chrome, Edge, iPad `CriOS/`); context from `matchMedia`; direct ⌘B in every context.
 - Provider: pending, Esc, blur, bound and unbound keys with and without ⌘, bare modifiers and repeats, IME `isComposing` and 229, direct digits and ⌘B per context, the off state with each overlay kind, the help exception, the slash menu left alone; the pill's three states, and the pill not `aria-hidden` over a modal dialog.
-- `ShellCommands`: positions, wrapping, entry from outside the Active list, empty positions, the picker with the sidebar closed, and the picker listing a repo project; ⌘K R opening the Review PR dialog with the sidebar closed (`pr-review-dialog.test.tsx`).
+- `ShellCommands`: positions, wrapping, entry from outside the Active list, positions and stepping in tab order with the sidebar collapsed, empty positions, the picker with the sidebar closed, and the picker listing a repo project; ⌘K R opening the Review PR dialog with the sidebar closed (`pr-review-dialog.test.tsx`).
 - `AppShell`: ⌘K B and ⌘B hide and show the sidebar with `aria-expanded` following; focus left alone outside the sidebar and moved to the toggle from inside it; no handler below `DESKTOP_QUERY`.
 - Help screen per context and platform; the entry point's absence below `DESKTOP_QUERY`.
 

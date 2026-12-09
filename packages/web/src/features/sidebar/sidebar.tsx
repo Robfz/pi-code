@@ -46,6 +46,7 @@ import {
   checkoutLabel,
   hiddenMarks,
   liveBranch,
+  overviewGroups,
   type SidebarRow,
 } from "./sidebar-model";
 
@@ -375,16 +376,14 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
   const restartRow = useCallback((agent: AgentInfo) => restart.mutate(agent.id), [restart.mutate]);
 
   const groups = useMemo(() => {
-    const allAgents = Object.values(agents);
-    const { pinned, mains } = sidebar;
-    if (!searching) return buildSidebarGroups({ agents: allAgents, sessions, pinned, mains });
+    if (!searching) return overviewGroups({ agents, sessions, sidebar });
     const results = search.data ?? [];
     return buildSidebarGroups({
-      agents: allAgents,
+      agents: Object.values(agents),
       sessions: results,
       known: [...sessions, ...results],
       query,
-      pinned,
+      pinned: sidebar.pinned,
     });
   }, [agents, sessions, sidebar, searching, query, search.data]);
   const active = useMemo(() => activeRows(groups), [groups]);
