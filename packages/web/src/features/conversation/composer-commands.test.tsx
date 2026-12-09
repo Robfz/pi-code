@@ -4,12 +4,13 @@ import {
   type RpcSessionState,
   type ServerEvent,
 } from "@pi-code/protocol";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useReviewStore } from "@/features/review/review-state";
 import { DESKTOP_QUERY } from "@/lib/use-media-query";
+import { useDrafts } from "@/store/drafts";
 import { stubMatchMedia } from "@/test/dom-stubs";
 import { makeAgent, makePr } from "@/test/fixtures";
 import { type FetchCall, hydratedStore, renderWithStore, stubFetch } from "@/test/render";
@@ -739,6 +740,43 @@ describe("file attach", () => {
     expect(
       within(screen.getByRole("list", { name: "Attachments" })).getByText("a.ts"),
     ).toBeInTheDocument();
+  });
+
+  it("attaches pasted files, but leaves rich text with an image to the textarea", async () => {
+    await setup(["text", "image"]);
+    // jsdom has no DataTransfer.
+    const paste = (types: string[]) =>
+      fireEvent.paste(box(), { clipboardData: { files: [png()], types } });
+    expect(paste(["Files"])).toBe(false);
+    const list = await screen.findByRole("list", { name: "Attachments" });
+    await waitFor(() => expect(within(list).getAllByRole("img")).toHaveLength(1));
+    expect(paste(["Files", "text/html"])).toBe(false);
+    await waitFor(() => expect(within(list).getAllByRole("img")).toHaveLength(2));
+    // Copied from Word, Pages or Notes: the text pastes, the image of it isn't attached.
+    expect(paste(["text/plain", "text/html", "Files"])).toBe(true);
+    await act(async () => {});
+    expect(within(list).getAllByRole("img")).toHaveLength(2);
+  });
+
+  it("doesn't send a prompt over the /rpc body limit, and keeps the draft", async () => {
+    const { user, calls } = await setup(["text", "image"]);
+    const data = "A".repeat(26 * 1024 * 1024);
+    act(() =>
+      useDrafts.getState().setAttachments("a1", [
+        {
+          key: "big",
+          name: "big.png",
+          kind: "image",
+          image: { type: "image", data, mimeType: "image/png" },
+        },
+      ]),
+    );
+    await user.type(box(), "look");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(toast.error).toHaveBeenCalledWith("Attachments are too large to send: 26.0 MB of 25 MB");
+    expect(rpcBodies(calls)).toEqual([]);
+    expect(box()).toHaveValue("look");
+    expect(useDrafts.getState().drafts.a1?.attachments.map((a) => a.key)).toEqual(["big"]);
   });
 
   it("toasts images that can't be read, and keeps the others", async () => {

@@ -1,7 +1,13 @@
-import { formatFileBlock, type ImageContent } from "@pi-code/protocol";
+import {
+  formatFileBlock,
+  type ImageContent,
+  RPC_BODY_LIMIT,
+  type RpcCommandBody,
+} from "@pi-code/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpIcon, FileTextIcon, PlusIcon, XIcon } from "lucide-react";
 import {
+  type ClipboardEvent,
   type KeyboardEvent,
   type SyntheticEvent,
   useEffect,
@@ -22,7 +28,7 @@ import { useConversation, useConversationStore } from "@/store/context";
 import type { ConversationStore } from "@/store/conversation-store";
 import { caretAt, type DraftSelection, EMPTY_DRAFT, useDrafts } from "@/store/drafts";
 import { selectEditorText, selectIsRunning, selectPromptHistory } from "@/store/selectors";
-import { type Attachment, composePromptMessage, prepareAttachment } from "./attachments";
+import { type Attachment, composePromptMessage } from "./attachments";
 import { ComposerInput, selectionOf } from "./composer-input";
 import { ModelPicker } from "./model-picker";
 import {
@@ -36,6 +42,7 @@ import {
   SOURCE_LABEL,
   slashQuery,
 } from "./slash-commands";
+import { useAttachFiles } from "./use-attach-files";
 import { useBuiltinCommands } from "./use-builtin-commands";
 
 /** Phones and tablets: Enter inserts a newline, sending is a button tap. */
@@ -46,6 +53,8 @@ function isCoarsePointer(): boolean {
 /** Send and Steer: round, solid foreground; on the chip surface with a faint icon while disabled. */
 const roundSolid =
   "size-[30px] rounded-full disabled:bg-chip disabled:text-faint-foreground disabled:opacity-100";
+
+const MB = 1024 * 1024;
 
 /** Last `set_editor_text` nonce applied per conversation store (outlives remounts). */
 const seenEditorNonce = new WeakMap<ConversationStore, number>();
@@ -132,9 +141,11 @@ function SlashMenu({
  *   one, caret at its end, and past the newest restores the draft from before browsing. Edits to
  *   a recalled prompt are dropped on the next step. The slash menu takes the arrows first.
  * - `!cmd` → `bash`; `!!cmd` → `bash { excludeFromContext: true }`.
- * - Attached images go into `prompt.images` when the model accepts images, downscaled to
- *   2048 px / re-encoded as JPEG when large (`prepareImage`). Other files are read as text
- *   (`readTextFile`) and prepended to the message as `<file>` blocks (pi's CLI convention).
+ * - Files come from Attach file, a paste into the textarea, or a drop on the conversation
+ *   (`ConversationScreen`). Attached images go into `prompt.images` when the model accepts
+ *   images, downscaled to 2048 px / re-encoded as JPEG when large (`prepareImage`). Other files
+ *   are read as text (`readTextFile`) and prepended to the message as `<file>` blocks (pi's CLI
+ *   convention). A prompt over the `/rpc` body limit isn't sent; the draft stays.
  * - Text, selection and attachments are the conversation's draft (`store/drafts.ts`), so they
  *   survive navigation. `set_editor_text` requests and Stop & edit replace the text; a draft
  *   changed outside the composer (fork, share, an inserted reference) focuses the textarea at
@@ -151,6 +162,7 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
   const editorText = useConversation(selectEditorText);
   const history = useConversation(selectPromptHistory);
   const supportsImages = useConversation((s) => s.state?.model?.input.includes("image") === true);
+  const attachFiles = useAttachFiles();
   const prAttached = useConversationPr() !== undefined;
   const draft = useDrafts((s) => s.drafts[agentId] ?? EMPTY_DRAFT);
   const { text, attachments } = draft;
@@ -300,15 +312,20 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
       else fileBlocks += formatFileBlock({ name: attachment.name, text: attachment.text });
     }
     const message = composePromptMessage(typed, fileBlocks);
-    useDrafts.getState().clear(agentId);
     const base = images.length > 0 ? { message, images } : { message };
-    try {
-      await rpc(
-        agentId,
-        running
-          ? { type: "prompt", ...base, streamingBehavior: behavior ?? "steer" }
-          : { type: "prompt", ...base },
+    const command: RpcCommandBody = running
+      ? { type: "prompt", ...base, streamingBehavior: behavior ?? "steer" }
+      : { type: "prompt", ...base };
+    const size = new Blob([JSON.stringify(command)]).size;
+    if (size > RPC_BODY_LIMIT) {
+      toast.error(
+        `Attachments are too large to send: ${(size / MB).toFixed(1)} MB of ${RPC_BODY_LIMIT / MB} MB`,
       );
+      return;
+    }
+    useDrafts.getState().clear(agentId);
+    try {
+      await rpc(agentId, command);
     } catch (error) {
       restore(typed, attachments);
       toast.error(errorMessage(error));
@@ -337,19 +354,18 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
     }
   }
 
-  async function addFiles(files: FileList | null) {
-    if (!files || files.length === 0) return;
-    const results = await Promise.allSettled(
-      [...files].map((file) => prepareAttachment(file, supportsImages)),
-    );
-    const added: Attachment[] = [];
-    for (const result of results) {
-      if (result.status === "fulfilled") added.push(result.value);
-      else toast.error(errorMessage(result.reason));
-    }
-    if (added.length === 0) return;
-    const current = useDrafts.getState().drafts[agentId]?.attachments ?? [];
-    setAttachments([...current, ...added]);
+  /**
+   * Pasted files are attached, except alongside both `text/plain` and `text/html`: screenshots
+   * carry only the image, the browser's Copy Image adds `text/html`, Finder files in Chrome add
+   * `text/plain`, but rich text from Word, Excel, Pages or Notes carries both plus an image of
+   * the text, and pastes as text.
+   */
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const { files, types } = event.clipboardData;
+    if (!ready || files.length === 0) return;
+    if (types.includes("text/plain") && types.includes("text/html")) return;
+    event.preventDefault();
+    void attachFiles([...files]);
   }
 
   /**
@@ -474,6 +490,7 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
           onValueChange={updateText}
           onSelect={onEdit}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
           onBlur={(event) => {
             onEdit(event);
             setMenuDismissed(false);
@@ -488,7 +505,7 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
             hidden
             data-testid="file-input"
             onChange={(event) => {
-              void addFiles(event.target.files);
+              void attachFiles([...(event.target.files ?? [])]);
               event.target.value = "";
             }}
           />

@@ -1,9 +1,15 @@
-import { initialLiveState, type ServerEvent, type SessionEntry } from "@pi-code/protocol";
+import {
+  initialLiveState,
+  type RpcSessionState,
+  type ServerEvent,
+  type SessionEntry,
+} from "@pi-code/protocol";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DESKTOP_QUERY } from "@/lib/use-media-query";
 import type { ConversationStore } from "@/store/conversation-store";
+import { useDrafts } from "@/store/drafts";
 import { stubMatchMedia } from "@/test/dom-stubs";
 import { fixtureEvents, makeAgent } from "@/test/fixtures";
 import { hydratedStore, renderWithStore, stubFetch } from "@/test/render";
@@ -244,6 +250,87 @@ describe("ConversationScreen width", () => {
     expect(column).toHaveClass(
       "[--titlebar-right:calc((100vw-var(--titlebar-left,0px)-var(--rail-width))*var(--pane-share)+var(--rail-width))]",
     );
+  });
+});
+
+describe("ConversationScreen file drop", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // A model that takes images.
+  const state = {
+    model: { id: "m", name: "m", provider: "p", reasoning: false, input: ["text", "image"] },
+    thinkingLevel: "off",
+  } as RpcSessionState;
+  const files = () => [
+    new File(["# Notes"], "notes.md"),
+    new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" }),
+  ];
+  // jsdom has no DataTransfer.
+  const transfer = (types = ["Files"]) => ({ files: files(), types, dropEffect: "none" });
+  const zone = () => screen.getByTestId("conversation-column");
+  const overlay = () => screen.queryByText("Drop files to attach");
+  const attached = () => useDrafts.getState().drafts.a1?.attachments ?? [];
+
+  const render = async (status: "ready" | "starting" = "ready") => {
+    stubFetch();
+    // jsdom can't decode images: report a small bitmap.
+    vi.stubGlobal(
+      "createImageBitmap",
+      vi.fn(async () => ({ width: 640, height: 480, close() {} })),
+    );
+    await renderWithStore(
+      <ConversationScreen />,
+      hydratedStore({ agent: makeAgent({ status }), state }),
+    );
+  };
+
+  it("attaches files dropped on the conversation, with an overlay while they're dragged", async () => {
+    await render();
+    const dataTransfer = transfer();
+    const transcript = screen.getByTestId("transcript-column");
+    fireEvent.dragEnter(zone(), { dataTransfer });
+    expect(overlay()).toBeInTheDocument();
+    // Moving onto a child: it's entered before the zone is left.
+    fireEvent.dragEnter(transcript, { dataTransfer });
+    fireEvent.dragLeave(zone(), { dataTransfer });
+    expect(overlay()).toBeInTheDocument();
+    expect(fireEvent.dragOver(transcript, { dataTransfer })).toBe(false);
+    expect(dataTransfer.dropEffect).toBe("copy");
+    expect(fireEvent.drop(transcript, { dataTransfer })).toBe(false);
+    expect(overlay()).toBeNull();
+    await waitFor(() => expect(attached().map((a) => a.name)).toEqual(["notes.md", "shot.png"]));
+    const list = screen.getByRole("list", { name: "Attachments" });
+    expect(within(list).getByRole("img", { name: "shot.png" })).toBeInTheDocument();
+  });
+
+  it("hides the overlay when the drag leaves", async () => {
+    await render();
+    const dataTransfer = transfer();
+    fireEvent.dragEnter(zone(), { dataTransfer });
+    fireEvent.dragLeave(zone(), { dataTransfer });
+    expect(overlay()).toBeNull();
+  });
+
+  it("ignores drags that carry no files", async () => {
+    await render();
+    const dataTransfer = transfer(["text/plain"]);
+    fireEvent.dragEnter(zone(), { dataTransfer });
+    expect(overlay()).toBeNull();
+    expect(fireEvent.dragOver(zone(), { dataTransfer })).toBe(true);
+    expect(fireEvent.drop(zone(), { dataTransfer })).toBe(true);
+    expect(attached()).toEqual([]);
+  });
+
+  it("refuses files until the composer takes input", async () => {
+    await render("starting");
+    const dataTransfer = transfer();
+    fireEvent.dragEnter(zone(), { dataTransfer });
+    expect(overlay()).toBeNull();
+    expect(fireEvent.dragOver(zone(), { dataTransfer })).toBe(false);
+    expect(dataTransfer.dropEffect).toBe("none");
+    expect(fireEvent.drop(zone(), { dataTransfer })).toBe(false);
+    await act(async () => {});
+    expect(attached()).toEqual([]);
   });
 });
 

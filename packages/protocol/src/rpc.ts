@@ -48,6 +48,9 @@ export const RPC_COMMAND_ALLOWLIST = [
 
 export type AllowedRpcCommandType = (typeof RPC_COMMAND_ALLOWLIST)[number];
 
+/** Body limit of `POST /api/agents/:id/rpc`, in bytes: `prompt.images` are base64, so it's large. */
+export const RPC_BODY_LIMIT = 25 * 1024 * 1024;
+
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 /** An allowlisted pi command. */
