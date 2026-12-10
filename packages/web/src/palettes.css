@@ -318,9 +318,10 @@
   --syntax-punctuation: oklch(0.767 0.054 275);
 }
 
-/* Cursor: the Cursor app's light / dark appearance. Hue-free greys: the sidebar and title bars are
- * its sidebar (darker than the page in light, lighter in dark); the side surface and `--card` are
- * its review pane (white / darkest). Primary is the foreground, as on its send button; ring and link blue,
+/* Cursor: the Cursor app's light / dark appearance. Hue-free greys: the sidebar and the shared
+ * chrome (window title bar, activity rail) are its sidebar (darker than the page in light, lighter
+ * in dark); the side surface and `--card` are its review pane (white / darkest); each region's
+ * title bar takes that region's surface. Primary is the foreground, as on its send button; ring and link blue,
  * ultraspawn GitHub's merged purple, done and errors GitHub's green and red. Diff lines take
  * Cursor's own mint and pink rows, which no tint of `--diff-add` / `--diff-del` reaches. Syntax
  * follows its editor: blue identifiers, golden functions, pink strings, near-foreground keywords. */
@@ -353,6 +354,9 @@
   --sidebar-accent-foreground: oklch(0.239 0 0);
   --sidebar-border: oklch(0 0 0 / 0.09);
   --sidebar-ring: oklch(0.551 0.18 261);
+  --chrome-main: var(--background);
+  --chrome-side: var(--surface-side);
+  --chrome-sidebar: var(--sidebar);
   --user-message: oklch(0.952 0 0);
   --chip: oklch(0 0 0 / 0.06);
   --subtle-foreground: oklch(0.371 0 0);
@@ -407,6 +411,9 @@
   --sidebar-accent-foreground: oklch(0.919 0 0);
   --sidebar-border: oklch(1 0 0 / 0.08);
   --sidebar-ring: oklch(0.685 0.143 256);
+  --chrome-main: var(--background);
+  --chrome-side: var(--surface-side);
+  --chrome-sidebar: var(--sidebar);
   --user-message: oklch(0.256 0 0);
   --chip: oklch(1 0 0 / 0.07);
   --subtle-foreground: oklch(0.833 0 0);
