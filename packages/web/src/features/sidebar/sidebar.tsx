@@ -323,9 +323,10 @@ function Group({
  * Group headers collapse, except the main checkout's; pins and collapsed groups are the server's
  * `sidebar` state. `action` fills the titlebar row: the shell's toggle and its keyboard shortcuts
  * button, or the sheet's close; `onSelect` runs whenever a row, `+`, Settings or a new
- * conversation is picked. Docked (`data-region="side"`), the titlebar row takes the chrome
- * surface, so the title bar runs the window's width: under Window Controls Overlay the traffic
- * lights sit on it, on `theme-color`.
+ * conversation is picked. Docked (`data-region="side"`), the titlebar row takes the sidebar's
+ * chrome (`--chrome-sidebar`), in most palettes the one every title bar shares, so the title bar
+ * runs the window's width: under Window Controls Overlay the traffic lights sit on it, on
+ * `theme-color`.
  */
 export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: () => void }) {
   const { loaded, agents, sessions, branches, sidebar, prs } = useLive(
@@ -477,7 +478,7 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
   return (
     <nav aria-label="Conversations" className="flex h-full min-h-0 flex-col">
       <div className="flex flex-col gap-3 pb-2">
-        <div className="titlebar flex h-10 items-center gap-1 px-4 [--titlebar-pad:1rem] in-data-[region=side]:bg-surface-chrome">
+        <div className="titlebar flex h-10 items-center gap-1 px-4 [--titlebar-pad:1rem] in-data-[region=side]:bg-chrome-sidebar">
           {action}
         </div>
         <div className="mx-4 flex items-center gap-1">

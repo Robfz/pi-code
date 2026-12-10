@@ -69,6 +69,9 @@
   --color-foreground: var(--foreground);
   --color-background: var(--background);
   --color-surface-chrome: var(--surface-chrome);
+  --color-chrome-main: var(--chrome-main);
+  --color-chrome-side: var(--chrome-side);
+  --color-chrome-sidebar: var(--chrome-sidebar);
   --color-surface-side: var(--surface-side);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
@@ -164,6 +167,10 @@
   --diff-add-highlight: color-mix(in oklab, var(--diff-add) 28%, var(--card));
   --diff-del-bg: color-mix(in oklab, var(--diff-del) 10%, var(--card));
   --diff-del-highlight: color-mix(in oklab, var(--diff-del) 28%, var(--card));
+  /* Each region's title bar: the main column's, the review pane's and the docked sidebar's. */
+  --chrome-main: var(--surface-chrome);
+  --chrome-side: var(--surface-chrome);
+  --chrome-sidebar: var(--surface-chrome);
 }
 
 .dark,

@@ -214,7 +214,7 @@ export function ConversationHeader({ inert }: { inert?: boolean }) {
   return (
     <header
       inert={inert}
-      className="titlebar box-content flex h-10 shrink-0 items-center gap-1 bg-surface-chrome px-3 pt-[env(safe-area-inset-top)]"
+      className="titlebar box-content flex h-10 shrink-0 items-center gap-1 bg-chrome-main px-3 pt-[env(safe-area-inset-top)]"
     >
       <HomeBackButton />
       {!desktop && <SidebarSheet />}
