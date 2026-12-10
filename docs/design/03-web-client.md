@@ -331,6 +331,7 @@ Specified in [`07-code-review.md`](07-code-review.md). `ReviewPanel` has the tab
 **Service worker** (`src/sw.ts`, injectManifest):
 
 - Precaches the app shell; API requests always go to the network.
+- A new version waits until "A new version of pi-code is available." (a toast with Reload) is acted on (`features/pwa/register-sw.ts`). Besides the browser's checks on navigation, the app checks for one whenever its window gains focus or becomes visible, so a tab or installed app left open sees a deploy when the user comes back to it.
 - Leaves Shiki's chunks, the diff viewer's chunk and the non-Latin font subsets out of the precache (`src/sw/lazy-assets.ts`) and caches them on first use (cache-first, keeping the 200 most recently used), so they work offline once loaded.
 - `push`: parse `PushPayload`; `navigator.setAppBadge(badge)` (or `clearAppBadge` at 0); if a pi-code window is focused, don't show a notification; else `showNotification(title, { body, tag: agentId, renotify: true, data: { url }, icon, badge })`, without `icon` on macOS, which shows it as an attachment next to the app icon (pi-code's own with the browser's notification attribution).
 - `notificationclick`: focus an existing window and navigate it to `url`, else `openWindow(url)`.
