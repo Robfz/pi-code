@@ -3,12 +3,12 @@ import { HomeBackButton } from "@/components/home-back-button";
 import { cn } from "@/lib/utils";
 
 /**
- * A screen's top bar, like the conversation header: full width, 40px row on the chrome surface; the
- * title bar under Window Controls Overlay (`titlebar`).
+ * A screen's top bar, like the conversation header: full width, 40px row on its region's chrome
+ * (the review pane's inside it); the title bar under Window Controls Overlay (`titlebar`).
  */
 export function ScreenHeader({ children }: { children: ReactNode }) {
   return (
-    <header className="titlebar box-content flex h-10 min-w-0 shrink-0 items-center gap-1 bg-surface-chrome px-3 pt-[env(safe-area-inset-top)]">
+    <header className="titlebar box-content flex h-10 min-w-0 shrink-0 items-center gap-1 bg-chrome-main px-3 in-data-[region=side]:bg-chrome-side pt-[env(safe-area-inset-top)]">
       {children}
     </header>
   );
