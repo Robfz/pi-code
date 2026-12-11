@@ -41,12 +41,13 @@ export function ReviewRail({ agentId }: { agentId: string }) {
       role="toolbar"
       aria-orientation="vertical"
       aria-label="Side panel"
-      className="flex h-dvh w-(--rail-width) shrink-0 flex-col items-center border-l bg-surface-chrome"
+      className="flex h-dvh w-(--rail-width) shrink-0 flex-col items-center bg-surface-chrome"
     >
       {/* The rail's cell of the header row, the title bar under Window Controls Overlay. It is
-          empty, so the window controls may cover it: no inset of its own. */}
+          empty, so the window controls may cover it: no inset of its own, and no hairline, which
+          would not line up with their edge. The hairline starts below it. */}
       <div className="titlebar box-content h-10 w-full shrink-0 pt-[env(safe-area-inset-top)] [--titlebar-left:100vw] [--titlebar-pad:0px] [--titlebar-right:100vw]" />
-      <div className="flex flex-col items-center gap-1 py-2">
+      <div className="flex w-full flex-1 flex-col items-center gap-1 border-l py-2">
         {tabs.map((value) => {
           const Icon = ICONS[value];
           const active = review.paneOpen && tab === value;
