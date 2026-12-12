@@ -169,7 +169,7 @@ export function ConversationTabs({
                   agent={row.agent}
                   file={row.sessionFile}
                   className={cn(
-                    "mr-1 focus-visible:ring-inset",
+                    "mr-1 transition-none focus-visible:ring-inset",
                     !current &&
                       "pointer-fine:not-group-hover/tab:not-group-has-focus-visible/tab:opacity-0",
                   )}

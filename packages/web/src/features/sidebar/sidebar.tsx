@@ -449,7 +449,7 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
                     compact
                     target={{ path: worktree.cwd, label: worktree.label }}
                     name={name}
-                    className="pointer-fine:not-group-hover/row:not-group-has-focus-visible/row:opacity-0"
+                    className="transition-none pointer-fine:not-group-hover/row:not-group-has-focus-visible/row:opacity-0"
                   />
                 )
               }
