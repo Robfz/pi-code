@@ -29,7 +29,7 @@ Element.prototype.hasPointerCapture ??= () => false;
 Element.prototype.scrollTo = () => {};
 // jsdom has no ResizeObserver; cmdk lists and Radix poppers measure themselves with one, and a
 // tooltip opens whenever its timer fires between a click's hover and press. This one never
-// reports; tests that need resize notifications stub their own (see `stubElementWidth`).
+// reports; tests that need resize notifications stub their own.
 globalThis.ResizeObserver ??= class {
   observe() {}
   unobserve() {}

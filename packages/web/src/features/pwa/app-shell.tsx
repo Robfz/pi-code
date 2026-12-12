@@ -119,7 +119,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                   className={cn(
                     "min-w-0 flex-1",
                     desktop &&
-                      (sidebarOpen ? "[--titlebar-left:var(--sidebar-width)]" : "[--titlebar-left:2.5rem]"),
+                      (sidebarOpen
+                        ? "[--titlebar-left:var(--sidebar-width)]"
+                        : "[--titlebar-left:2.5rem]"),
                   )}
                 >
                   <OfflineBanner />

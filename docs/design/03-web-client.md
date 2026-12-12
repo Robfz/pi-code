@@ -11,7 +11,7 @@ React SPA, mobile-first, installable PWA, with a desktop shell at ≥1024px. Sou
 | Client state | Zustand: composer drafts per conversation (`store/drafts.ts`), review state per conversation (`features/review/review-state.ts`), UI preferences |
 | UI | Tailwind v4 + shadcn/ui on the tokens of [`09-ui-overhaul.md`](09-ui-overhaul.md); Geist Sans and JetBrains Mono (Geist Mono as its fallback), bundled; the Latin subsets precached, the others cached on first use |
 | Markdown / code | Streamdown + Shiki (`lib/code-highlighter.ts`: loaded on demand, with a theme on the palette's `--syntax-*` tokens, highlighting in slices that yield to the main thread; grammars are lazy chunks, cached on first use) |
-| Diffs | `@git-diff-view/react` (split when the viewer is ≥1024px wide, unified otherwise) |
+| Diffs | `@git-diff-view/react` (always unified) |
 | PWA | `vite-plugin-pwa`, `injectManifest` strategy (custom service worker) |
 | API client | Typed `fetch` wrapper per route (`src/lib/api.ts`, types from `@pi-code/protocol`) + `EventSource` |
 
@@ -314,7 +314,7 @@ Specified in [`07-code-review.md`](07-code-review.md). `ReviewPanel` has the tab
 - Selecting lines inserts a reference into the composer: on desktop on mouse release, on phone through the Add to chat bar, which returns to the conversation.
 - Every `git_status` event and snapshot hydration invalidates the agent's review queries, so the diff and open file refresh after each turn.
 
-`DiffViewer` measures its own width (`useWidthAtLeast`, a `ResizeObserver` on its container) and renders split at ≥1024px, unified below, whatever the viewport.
+`DiffViewer` renders unified diffs at every width.
 
 ## PWA
 
