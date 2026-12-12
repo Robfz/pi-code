@@ -136,10 +136,11 @@ function SlashMenu({
  *   Stop → `abort`.
  * - Desktop keys: Enter sends (steers while running), Alt+Enter queues, Shift+Enter newline.
  * - `/` autocompletes built-in and pi commands; built-ins run in the client.
- * - Up with the caret at the start recalls the previous prompt of the active branch
- *   (`selectPromptHistory`), caret at its start; Down with the caret at the end recalls the next
- *   one, caret at its end, and past the newest restores the draft from before browsing. Edits to
- *   a recalled prompt are dropped on the next step. The slash menu takes the arrows first.
+ * - Up in an empty composer recalls the newest prompt of the active branch
+ *   (`selectPromptHistory`), caret at its start, and with the caret at the start of a recalled
+ *   prompt steps to the previous one. Down with the caret at the end recalls the next one, caret
+ *   at its end, and past the newest empties the composer. A draft disables both, so it is never
+ *   replaced. Edits to a recalled prompt are dropped on the next step. The slash menu takes the arrows first.
  * - `!cmd` → `bash`; `!!cmd` → `bash { excludeFromContext: true }`.
  * - Files come from Attach file, a paste into the textarea, or a drop on the conversation
  *   (`ConversationScreen`). Attached images go into `prompt.images` when the model accepts
@@ -370,28 +371,29 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
 
   /**
    * Steps through prompt history, older (1) from the start of the text or newer (-1) from its
-   * end; returns whether the key was taken. Elsewhere the arrow first moves the caret natively,
-   * so the next press steps without measuring wrapped lines.
+   * end; returns whether the key was taken. Browsing starts only from an empty composer, so a
+   * draft is never swapped out. Elsewhere the arrow first moves the caret natively, so the next
+   * press steps without measuring wrapped lines.
    */
   function browseHistory(el: HTMLTextAreaElement, step: 1 | -1): boolean {
     const { selectionStart: start, selectionEnd: end } = el;
     if (start !== end || start !== (step === 1 ? 0 : el.value.length)) return false;
     const { drafts, recall } = useDrafts.getState();
-    const browse = drafts[agentId]?.browse;
+    const shown = drafts[agentId]?.historyIndex;
     if (step === 1) {
-      const index = browse ? browse.index + 1 : 0;
+      if (shown === undefined && el.value !== "") return false;
+      const index = shown === undefined ? 0 : shown + 1;
       const entry = history[index];
       // At the oldest entry the key does nothing.
-      if (entry === undefined) return browse !== undefined;
-      const stash = browse?.stash ?? { text: el.value, selection: selectionOf(el) };
-      recall(agentId, entry, caretAt(0), { index, stash });
+      if (entry === undefined) return shown !== undefined;
+      recall(agentId, entry, caretAt(0), index);
       return true;
     }
-    if (!browse) return false;
-    const index = browse.index - 1;
+    if (shown === undefined) return false;
+    const index = shown - 1;
     const entry = index >= 0 ? history[index] : undefined;
-    if (entry === undefined) recall(agentId, browse.stash.text, browse.stash.selection, undefined);
-    else recall(agentId, entry, caretAt(entry.length), { ...browse, index });
+    if (entry === undefined) recall(agentId, "", caretAt(0), undefined);
+    else recall(agentId, entry, caretAt(entry.length), index);
     return true;
   }
 
