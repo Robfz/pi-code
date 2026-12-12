@@ -7,6 +7,7 @@ import {
   GitForkIcon,
   LoaderIcon,
   Trash2Icon,
+  XIcon,
 } from "lucide-react";
 import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -180,16 +181,18 @@ export function NewWorktreeButton({
   );
 }
 
-/** A worktree header's "Remove" button, off while a removal runs; icon-only when `compact`. */
+/** A worktree header's "Remove" button, off while a removal runs; an icon-only × when `compact`. */
 export function RemoveWorktreeButton({
   target,
   name,
   compact = false,
+  className,
 }: {
   target: WorktreeTarget;
   /** `repo/worktree`, for the accessible name. */
   name: string;
   compact?: boolean;
+  className?: string;
 }) {
   const { requestRemove, removing } = useWorktreeActions();
   return (
@@ -199,9 +202,16 @@ export function RemoveWorktreeButton({
       size={compact ? "icon-xs" : "xs"}
       aria-label={`Remove worktree ${name}`}
       disabled={removing !== undefined}
+      className={className}
       onClick={() => requestRemove(target)}
     >
-      {removing === target.path ? <LoaderIcon className="animate-spin" /> : <Trash2Icon />}
+      {removing === target.path ? (
+        <LoaderIcon className="animate-spin" />
+      ) : compact ? (
+        <XIcon />
+      ) : (
+        <Trash2Icon />
+      )}
       {!compact && "Remove"}
     </Button>
   );

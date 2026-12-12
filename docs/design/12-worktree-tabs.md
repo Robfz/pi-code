@@ -119,15 +119,16 @@ There is no `--rail-width` (`index.css`); the pane splits the width the sidebar 
 │   ◌ Fix flaky test       pi-code/wt  now  │  mark · title · folder label · last prompt
 │   ● Desktop design doc   pi-code/main 2m  │
 │                                           │
+│ 📂 Open folder                            │  project picker
 │ ▾ pi-code ●                    [⚲][⑂+]    │  repo with linked worktrees: collapsible header
 │ │ main  ⎇ main  ●                         │  main checkout row: branch (live only) · marks
-│ │ worktree-support  ⎇ wt  ◌          [🗑] │  linked worktree row: marks · Remove worktree
-│ │ old-spike  missing                 [🗑] │  missing worktree row
+│ │ worktree-support  ⎇ wt  ◌          [×] │  linked worktree row: marks · Remove worktree (on hover)
+│ │ old-spike  missing                 [×] │  missing worktree row
 │ ▾ atlas ●                      [⚲][⑂+]    │  no linked worktrees, legacy container conversations: selectable header
 │ │ main                                    │  its main checkout row, nested
 │ phoenix  ⎇ main  ●             [⚲][⑂+]    │  repo with neither: one row → main checkout
 │ Kepi/notes                                │  plain folder: one row
-│ ● Live                 [Open folder] [⚙]  │  footer: connection · project picker · Settings
+│ ● Live                               [⚙]  │  footer: connection · Settings
 └───────────────────────────────────────────┘
 ```
 
@@ -139,12 +140,13 @@ There is no `--rail-width` (`index.css`); the pane splits the width the sidebar 
 - **Row**: 28px, `ListingGroupIcon` (folder, repo, worktree), label (the group's label; `main` for a `.worktrees` layout's main checkout), branch (`liveBranch`, while the folder has a live agent), `MissingMark` for a missing folder, then the aggregate marks, then its actions. The path is the label's `title`.
 - **Aggregate marks**: `hiddenMarks(rows)` over the row's conversations: Working while one streams or starts, then the most urgent of Needs input, Failed and Finished, each read through `agentStatus`. A folder, main checkout or worktree row counts its own conversations; a repo's single row `allRows(group)`; a collapsed repo header `allRows(group)`; an expanded repo header only its container's `items` (legacy, below). While a row's restart or resume runs, it shows the Working spinner.
 - **Collapse**: only repo headers, through `registry.setSidebar({ collapsed })`, stored by the repo folder's path. The header's title toggles it, and its chevron turns as in [`05-desktop.md`](05-desktop.md). `sidebar.collapsed` entries for folder or worktree cwds, still accepted and pruned by the server, change nothing.
-- **Actions**: Pin and New worktree (`NewWorktreeButton`) on every repo row, with or without linked worktrees; Remove worktree (`RemoveWorktreeButton`) on linked and missing worktree rows. Folder and main checkout rows have none.
+- **Actions**: Pin and New worktree (`NewWorktreeButton`) on every repo row, with or without linked worktrees; Remove worktree (`RemoveWorktreeButton`, compact: an `XIcon`) on linked and missing worktree rows, shown on fine pointers only while the row is hovered or holds keyboard focus. Folder and main checkout rows have none.
 - **Selecting a row** (`useSelectFolder`, `features/sidebar/select-folder.ts`) opens the folder's latest-active conversation through `useOpenConversation`, by its kind: a live agent → navigate to `/agents/$agentId`; an exited agent → `POST /api/agents/:id/restart`, then navigate; a session → `POST /api/agents { sessionFile }` (`useOpenAgent`), then navigate (pi spawns, possibly into the trust prompt; F10). A folder on disk with no conversations → `POST /api/agents { cwd }` (`useOpenAgent`, the strip's "+" path), then navigate to the new agent, whose composer starts the conversation; a container is never selected without conversations, so this never meets `container_folder`. A missing folder opens its latest-active conversation only when that is a live agent, else `/folder?cwd=`. Selecting the current folder's row changes nothing. Rows are disabled while a restart or resume runs (`busy`); failures toast. In the sheet, `onSelect` closes it.
 - **Highlight**: the current folder's row (or, for a container, its repo header) is `aria-current="page"` on `sidebar-accent` with the foreground colour; a collapsed repo whose folders hold the current one highlights its header.
 - **Legacy container conversations**: a repo header in the container layout is selectable only while its container has conversations (`group.items`, sessions made before the ban); selecting it opens the latest of them, and the header's strip shows them as tabs, without "+". While selectable, the header's title selects and the chevron alone toggles the collapse. A repo without linked worktrees is such a header, its `main` row nested, while it has any. Once they are all deleted, the header is a plain collapsible header again, or, without linked worktrees, the single row that opens `main`.
 - **Missing folders**: their rows show `MissingMark` and stay selectable: the strip shows their tabs, disabled but deletable, and Remove worktree stays on a missing worktree's row.
-- **Footer** (40px, `px-4`, under the scroll area): `ConnectionIndicator` (`features/sidebar/connection-indicator.tsx`), then, at the right end, "Open folder" (ghost button, `FolderPlusIcon` and the text, opening `ProjectPicker` titled "Open folder") and Settings (icon link to `/settings`, "Settings"). The indicator reads the tab's one stream (`useLive((s) => s.connection)`, `live-registry.ts`; F8): role `status`, `data-testid="connection"`, `data-state` the connection; a `status-online` dot with the label visually hidden while live, a pulsing `status-idle` dot with "Connecting" or "Reconnecting", a `status-error` dot with "Offline".
+- **Open folder**: between the Active list and the tree, once the first baseline has loaded: a full-width ghost button, `FolderPlusIcon` and "Open folder", opening `ProjectPicker` titled "Open folder".
+- **Footer** (40px, `px-4`, under the scroll area): `ConnectionIndicator` (`features/sidebar/connection-indicator.tsx`), then, at the right end, Settings (icon link to `/settings`, "Settings"). The indicator reads the tab's one stream (`useLive((s) => s.connection)`, `live-registry.ts`; F8): role `status`, `data-testid="connection"`, `data-state` the connection; a `status-online` dot with the label visually hidden while live, a pulsing `status-idle` dot with "Connecting" or "Reconnecting", a `status-error` dot with "Offline".
 - "Loading…" shows until the first baseline; with no group at all, "No conversations yet."
 
 ### Collapsed strip
@@ -172,7 +174,7 @@ There is no `--rail-width` (`index.css`); the pane splits the width the sidebar 
 
 ### Phone
 
-`SidebarSheet` holds `Sidebar` with its close button in the titlebar row: the Active list, the tree and the footer (connection, Open folder, Settings), the same as docked; selecting a row, an Active row, a picked folder or Settings closes it. `HomeBackButton` stays at the header's far left, the phone's way back to Home (`/`), which the sidebar doesn't link.
+`SidebarSheet` holds `Sidebar` with its close button in the titlebar row: the Active list, Open folder, the tree and the footer (connection, Settings), the same as docked; selecting a row, an Active row, a picked folder or Settings closes it. `HomeBackButton` stays at the header's far left, the phone's way back to Home (`/`), which the sidebar doesn't link.
 
 ## Delete
 

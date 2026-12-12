@@ -449,6 +449,7 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
                     compact
                     target={{ path: worktree.cwd, label: worktree.label }}
                     name={name}
+                    className="pointer-fine:not-group-hover/row:not-group-has-focus-visible/row:opacity-0"
                   />
                 )
               }
@@ -505,8 +506,18 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
             </ul>
           </div>
         )}
+        {loaded && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-5 w-full justify-start px-2 font-normal text-subtle-foreground"
+            onClick={() => setPickerOpen(true)}
+          >
+            <FolderPlusIcon /> Open folder
+          </Button>
+        )}
         {groups.length > 0 && (
-          <ul aria-label="Folders" className="flex flex-col gap-0.5 pt-5">
+          <ul aria-label="Folders" className="flex flex-col gap-0.5 pt-1">
             {groups.map((group) =>
               group.kind === "folder" ? (
                 <FolderRow
@@ -535,10 +546,7 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
 
       <div className="box-content flex h-10 shrink-0 items-center gap-1 px-4 pb-[env(safe-area-inset-bottom)]">
         <ConnectionIndicator />
-        <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setPickerOpen(true)}>
-          <FolderPlusIcon /> Open folder
-        </Button>
-        <Button variant="ghost" size="icon" asChild>
+        <Button variant="ghost" size="icon" className="ml-auto" asChild>
           <Link to="/settings" aria-label="Settings" title="Settings" onClick={picked}>
             <SettingsIcon />
           </Link>
