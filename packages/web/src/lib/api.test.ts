@@ -8,6 +8,7 @@ import {
   getFileContent,
   getGitDiff,
   isNetworkError,
+  openAgent,
 } from "./api";
 
 describe("errorMessage", () => {
@@ -24,6 +25,25 @@ describe("errorMessage", () => {
     }
     expect(isNetworkError(new TypeError("x is not a function"))).toBe(false);
     expect(errorMessage("plain")).toBe("plain");
+  });
+});
+
+describe("error envelopes", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps the fields beside code and message as details", async () => {
+    const error = { code: "container_folder", message: "a container", main: "/r/main" };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error }), { status: 400 }));
+    const thrown = await openAgent({ cwd: "/r" }).catch((e: unknown) => e);
+    expect(thrown).toBeInstanceOf(ApiRequestError);
+    expect(thrown).toMatchObject({
+      status: 400,
+      code: "container_folder",
+      message: "a container",
+      details: { main: "/r/main" },
+    });
   });
 });
 

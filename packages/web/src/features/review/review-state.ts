@@ -8,6 +8,9 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
+/** The desktop pane's element id, which the conversation header's side-pane toggle controls. */
+export const REVIEW_PANE_ID = "review-pane";
+
 export const REVIEW_TABS = ["guide", "changes", "files", "tree"] as const;
 export type ReviewTab = (typeof REVIEW_TABS)[number];
 

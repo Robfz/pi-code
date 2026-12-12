@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ReviewPane } from "@/features/review/review-pane";
-import { ReviewRail } from "@/features/review/review-rail";
 import { useReviewStore } from "@/features/review/review-state";
 import { useIsDesktop } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
@@ -41,9 +40,9 @@ function useBranchSwitch(onSwitch: () => void) {
 
 /**
  * `/agents/$agentId`: header, transcript + live part, composer area, dialogs; on desktop, the
- * conversation outline in the transcript's right margin when it fits, the review pane beside
- * them when open and the rail at the right edge. Files dropped on the conversation column
- * (not the pane or the rail) are attached to the draft while the composer takes input.
+ * conversation outline in the transcript's right margin when it fits and the review pane beside
+ * them when open (the header's side-pane toggle). Files dropped on the conversation column (not
+ * the pane) are attached to the draft while the composer takes input.
  */
 export function ConversationScreen() {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -68,19 +67,20 @@ export function ConversationScreen() {
   const column = "mx-auto flex w-full max-w-[46rem] flex-col px-4 lg:px-6";
 
   return (
-    // Under Window Controls Overlay, a header's distance from the window's right edge: the rail's
-    // width, plus the pane's beside it.
-    <div className={cn("flex h-dvh", desktop && "[--titlebar-right:var(--rail-width)]")}>
+    <div className="flex h-dvh">
       <div
         ref={setRoot}
         data-testid="conversation-column"
         {...drop.handlers}
         className={cn(
           "relative flex h-dvh min-w-0 flex-1 flex-col",
-          // Beside the pane, half of what the open sidebar and the rail leave, whether the sidebar
-          // is open or not: collapsing it widens the pane only.
+          // Beside the pane, half of what the open sidebar leaves, whether the sidebar is open or
+          // collapsed: collapsing it widens the pane only. Under Window Controls Overlay, the
+          // header's distance from the window's right edge is the pane's width, the rest of what
+          // the sidebar leaves. With the pane closed the header reaches the edge and its own
+          // padding clears the controls.
           pane &&
-            "flex-none [--conversation-width:calc((100vw-var(--sidebar-width)-var(--rail-width))/2)] w-(--conversation-width) [--titlebar-right:calc(100vw-var(--titlebar-left,0px)-var(--conversation-width))]",
+            "flex-none [--conversation-width:calc((100vw-var(--sidebar-width))/2)] w-(--conversation-width) [--titlebar-right:calc(100vw-var(--titlebar-left,0px)-var(--conversation-width))]",
         )}
       >
         <ConversationHeader inert={inert} />
@@ -131,14 +131,12 @@ export function ConversationScreen() {
         )}
       </div>
       {pane && (
-        // Roughly where the pane starts: mid-window, give or take the sidebar's and the rail's
-        // widths. Close enough: it only matters for window controls on the left, which never
-        // reach that far.
+        // Roughly where the pane starts: mid-window, give or take the sidebar's width. Close
+        // enough: it only matters for window controls on the left, which never reach that far.
         <div className="contents [--titlebar-left:50vw]">
           <ReviewPane agentId={agentId} />
         </div>
       )}
-      {desktop && <ReviewRail agentId={agentId} />}
     </div>
   );
 }

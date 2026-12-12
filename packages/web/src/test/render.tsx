@@ -11,7 +11,7 @@ import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { StopOrDeleteProvider } from "@/features/sessions/stop-or-delete";
+import { DeleteConversationProvider } from "@/features/sessions/delete-conversation";
 import { createQueryClient } from "@/lib/query-client";
 import { ConversationStoreProvider, LiveRegistryProvider } from "@/store/context";
 import { type ConversationStore, createConversationStore } from "@/store/conversation-store";
@@ -28,7 +28,7 @@ export function hydratedStore(patch: Partial<Snapshot> = {}): ConversationStore 
 }
 
 /**
- * Render inside a store provider, a live registry (never started), the Stop-or-Delete and
+ * Render inside a store provider, a live registry (never started), the Delete and
  * tooltip providers and a minimal router (for `Link` / `useNavigate`).
  */
 export async function renderWithStore(ui: ReactNode, store: ConversationStore) {
@@ -39,11 +39,11 @@ export async function renderWithStore(ui: ReactNode, store: ConversationStore) {
     component: () => (
       <QueryClientProvider client={queryClient}>
         <LiveRegistryProvider registry={registry}>
-          <StopOrDeleteProvider>
+          <DeleteConversationProvider>
             <TooltipProvider>
               <ConversationStoreProvider store={store}>{ui}</ConversationStoreProvider>
             </TooltipProvider>
-          </StopOrDeleteProvider>
+          </DeleteConversationProvider>
         </LiveRegistryProvider>
       </QueryClientProvider>
     ),

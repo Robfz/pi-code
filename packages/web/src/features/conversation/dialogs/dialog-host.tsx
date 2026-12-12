@@ -104,7 +104,7 @@ function DialogSheet({
         data-testid={`dialog-${request.method}`}
         onInteractOutside={(event) => event.preventDefault()}
         onEscapeKeyDown={(event) => {
-          // Scoped: Escape typed outside the sheet (e.g. in the sidebar search) isn't for it.
+          // Scoped: Escape typed outside the sheet (e.g. in the sidebar) isn't for it.
           const target = event.target;
           if (
             container &&

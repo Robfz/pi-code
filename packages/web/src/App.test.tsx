@@ -74,7 +74,12 @@ describe("App", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/new1"));
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ cwd: "/home/me/gamma" });
     expect(await screen.findByRole("heading", { name: "New conversation" })).toBeInTheDocument();
-    expect(screen.getByTestId("breadcrumb-folder")).toHaveTextContent("gamma");
+    // The strip follows the overview, which lists the agent from the stream.
+    expect(screen.queryByRole("button", { name: /^New conversation in/ })).toBeNull();
+    sendBaseline([makeAgent({ id: "new1", status: "starting", cwd: "/home/me/gamma" })]);
+    expect(
+      await screen.findByRole("button", { name: "New conversation in gamma" }),
+    ).toBeInTheDocument();
     expect(await screen.findByRole("textbox", { name: "Message" })).toBeEnabled();
   });
 

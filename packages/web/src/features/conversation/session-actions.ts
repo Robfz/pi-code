@@ -18,9 +18,9 @@ async function attempt<T>(run: () => Promise<T>): Promise<T | undefined> {
 }
 
 /**
- * Session-level commands shared by the header menu, slash commands, status bar and tree
- * screen. Each resolves to `true` when it took effect; failures surface as toasts. New
- * transcripts / state arrive over SSE (`transcript_reset`, `state`).
+ * Session-level commands shared by slash commands, the status bar and the tree screen. Each
+ * resolves to `true` when it took effect; failures surface as toasts. New transcripts / state
+ * arrive over SSE (`transcript_reset`, `state`).
  */
 export function useSessionActions() {
   const agentId = useConversation((s) => s.agentId);

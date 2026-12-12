@@ -63,6 +63,7 @@ describe("API errors", () => {
       "command_not_allowed",
       "streaming_behavior_required",
       "not_in_layout",
+      "container_folder",
       "not_a_worktree",
       "session_not_listed",
       "forbidden_origin",
@@ -95,6 +96,7 @@ describe("API errors", () => {
     expect(API_ERROR_STATUS.pi_error).toBe(502);
     expect(API_ERROR_STATUS.pi_timeout).toBe(504);
     expect(API_ERROR_STATUS.not_a_worktree).toBe(400);
+    expect(API_ERROR_STATUS.container_folder).toBe(400);
     expect(API_ERROR_STATUS.session_not_listed).toBe(400);
     expect(API_ERROR_STATUS.worktree_dirty).toBe(409);
     expect(API_ERROR_STATUS.git_failed).toBe(502);

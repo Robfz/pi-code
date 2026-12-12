@@ -458,7 +458,7 @@ const SHEETS: Record<ActionSheet, (props: { onClose(): void }) => ReactNode> = {
   stats: StatsSheet,
 };
 
-/** Renders the action sheet opened from the header, status bar or a slash command. */
+/** Renders the action sheet opened from the status bar, the composer or a slash command. */
 export function ActionSheets() {
   const agentId = useConversation((s) => s.agentId);
   const sheet = useConversationUi((s) => s.sheet);

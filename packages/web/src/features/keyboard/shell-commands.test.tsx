@@ -1,6 +1,6 @@
 import type { AgentInfo, ProjectSummary } from "@pi-code/protocol";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
@@ -10,7 +10,7 @@ import { createAppRouter } from "@/router";
 import { stubMatchMedia } from "@/test/dom-stubs";
 import { sendFrame } from "@/test/fake-event-source";
 import { makeAgent, makeSnapshot } from "@/test/fixtures";
-import { stubFetch } from "@/test/render";
+import { type FetchCall, stubFetch } from "@/test/render";
 import { stubUserAgent, USER_AGENTS } from "@/test/user-agents";
 import { APP_QUERY } from "./keymap";
 
@@ -43,6 +43,27 @@ const exited = makeAgent({
 });
 const everyAgent = [alpha, beta, gamma, exited];
 
+/** One folder's conversations, by creation: p1, p2 (exited), s3 (a session), p4, s5 (missing). */
+const PROJ = "/home/me/proj";
+const p1 = makeAgent({ id: "p1", cwd: PROJ, sessionName: "One", startedAt: hour(8) });
+const p2 = makeAgent({
+  id: "p2",
+  cwd: PROJ,
+  sessionName: "Two",
+  status: "exited",
+  startedAt: hour(9),
+});
+const p4 = makeAgent({ id: "p4", cwd: PROJ, sessionName: "Four", startedAt: hour(11) });
+const folderAgents = [p1, p2, p4, beta];
+const folderSessions = [
+  { file: "/s/s3.jsonl", id: "s3", cwd: PROJ, createdAt: hour(10), firstMessage: "Three" },
+  { file: "/s/s5.jsonl", id: "s5", cwd: PROJ, createdAt: hour(12), missing: true as const },
+];
+
+function hour(hour: number): string {
+  return `2026-01-01T${String(hour).padStart(2, "0")}:00:00.000Z`;
+}
+
 const repoProject: ProjectSummary = {
   cwd: "/home/me/repo/main",
   sessionCount: 2,
@@ -56,12 +77,32 @@ const repoProject: ProjectSummary = {
   },
 };
 
-function renderApp(path: string, { desktop = true }: { desktop?: boolean } = {}) {
+function renderApp(
+  path: string,
+  {
+    desktop = true,
+    resumed,
+  }: {
+    desktop?: boolean;
+    /** Answers `POST /api/agents` in place of an immediate p3. */
+    resumed?: Promise<[number, unknown]>;
+  } = {},
+) {
   stubMatchMedia((query) => (desktop && query === DESKTOP_QUERY) || app(query));
-  stubFetch((call) => {
-    const match = /^\/api\/agents\/(a\d)\/snapshot$/.exec(call.url);
-    const agent = everyAgent.find((a) => a.id === match?.[1]);
+  const stub = stubFetch((call) => {
+    const match = /^\/api\/agents\/(\w\d)\/snapshot$/.exec(call.url);
+    const agent = [...everyAgent, ...folderAgents].find((a) => a.id === match?.[1]);
     if (agent) return [200, makeSnapshot({ agent })];
+    if (call.url === "/api/agents/gone/snapshot") {
+      return [404, { error: { code: "agent_not_found", message: "no agent gone" } }];
+    }
+    if (call.url === "/api/agents/p2/restart") {
+      return [200, { agent: { ...p2, status: "starting" } }];
+    }
+    if (call.url === "/api/agents" && call.method === "POST") {
+      if (resumed) return resumed as never;
+      return [201, { agent: makeAgent({ id: "p3", cwd: PROJ, sessionFile: "/s/s3.jsonl" }) }];
+    }
     if (/^\/api\/agents\/a\d\/git\/diff$/.test(call.url)) return [200, { files: [] }];
     if (call.url === "/api/projects") return [200, { projects: [repoProject] }];
     if (call.url === "/api/fs/dirs") return [200, { dirs: [] }];
@@ -70,10 +111,28 @@ function renderApp(path: string, { desktop = true }: { desktop?: boolean } = {})
   });
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: [path] }) });
   render(<App router={router} queryClient={createQueryClient()} />);
+  calls = stub.calls;
   return router;
 }
 
+let calls: FetchCall[] = [];
+const tabs = () => screen.findByRole("navigation", { name: "Conversation tabs" });
+/** Restarts and opens. */
+const posts = () =>
+  calls.filter((c) => c.method === "POST" && !c.url.endsWith("/ack")).map((c) => [c.url, c.body]);
+
 let app = (_query: string) => false;
+
+function folderBaseline() {
+  sendFrame({
+    type: "baseline",
+    agents: folderAgents,
+    sessions: folderSessions,
+    branches: {},
+    sidebar: { pinned: [], collapsed: [], mains: {} },
+    prs: {},
+  });
+}
 
 function baseline(agents: AgentInfo[] = everyAgent) {
   sendFrame({
@@ -140,60 +199,139 @@ describe("go to conversation", () => {
     await at(router, "/agents/a3");
   });
 
-  it("ignores the sidebar search", async () => {
-    const router = renderApp("/");
-    const nav = await screen.findByRole("navigation", { name: "Conversations" });
+  it("opens the same positions with the sidebar collapsed, the strip's numbers", async () => {
+    const router = renderApp("/settings");
+    await screen.findByRole("navigation", { name: "Conversations" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Toggle sidebar" }));
     baseline();
-    const user = userEvent.setup();
-    await user.type(within(nav).getByRole("searchbox", { name: "Search conversations" }), "Gamma");
-    await waitFor(() =>
-      expect(
-        within(within(nav).getByRole("group", { name: "Active" })).getAllByRole("link"),
-      ).toHaveLength(1),
+    const strip = await screen.findByRole("navigation", { name: "Active conversations" });
+    await waitFor(() => expect(within(strip).getAllByRole("link")).toHaveLength(3));
+    digit(2);
+    await at(router, "/agents/a2");
+    expect(within(strip).getByRole("link", { name: /^2 / })).toHaveAttribute(
+      "aria-current",
+      "page",
     );
-    digit(1);
-    await at(router, "/agents/a1");
+    digit(3);
+    await at(router, "/agents/a3");
   });
 });
 
 describe("previous and next", () => {
-  it("step through the Active list, wrapping at both ends", async () => {
-    const router = renderApp("/agents/a3");
-    await screen.findByRole("heading", { name: "Gamma work" });
-    baseline();
+  it("step through the current folder's tabs, wrapping, skipping disabled ones", async () => {
+    const live = folderAgents.filter((agent) => agent.status !== "exited");
+    const router = renderApp("/agents/p1");
+    await screen.findByRole("heading", { name: "One" });
+    sendFrame({
+      type: "baseline",
+      agents: live,
+      sessions: folderSessions.filter((session) => session.missing),
+      branches: {},
+      sidebar: { pinned: [], collapsed: [], mains: {} },
+      prs: {},
+    });
+    await within(await tabs()).findByRole("link", { name: /Four/ });
     leader("n");
-    await at(router, "/agents/a1");
+    await at(router, "/agents/p4");
+    // s5 is in a missing folder: skipped, wrapping to the first.
     leader("n");
-    await at(router, "/agents/a2");
+    await at(router, "/agents/p1");
     leader("p");
-    await at(router, "/agents/a1");
+    await at(router, "/agents/p4");
     leader("p");
-    await at(router, "/agents/a3");
+    await at(router, "/agents/p1");
+    expect(posts()).toEqual([]);
   });
 
-  it.each(["tree", "diff"])("step from the %s route's conversation", async (page) => {
-    // At phone sizes, where the route has a page rather than opening the desktop review pane.
-    const router = renderApp(`/agents/a2/${page}`, { desktop: false });
-    await screen.findByRole("link", { name: "Back to conversation" });
-    expect(router.state.location.pathname).toBe(`/agents/a2/${page}`);
-    baseline();
+  it("restart an exited agent and resume a session they step onto", async () => {
+    const router = renderApp("/agents/p1");
+    await screen.findByRole("heading", { name: "One" });
+    folderBaseline();
+    await within(await tabs()).findByRole("link", { name: /Four/ });
     leader("n");
-    await at(router, "/agents/a3");
+    await at(router, "/agents/p2");
+    expect(posts()).toEqual([["/api/agents/p2/restart", {}]]);
+    leader("n");
+    await at(router, "/agents/p3");
+    expect(posts().at(-1)).toEqual(["/api/agents", { sessionFile: "/s/s3.jsonl" }]);
+  });
+
+  it("spin the session tab they resume, stepping no further until it opens", async () => {
+    let release: () => void = () => {};
+    const resumed = new Promise<[number, unknown]>((resolve) => {
+      release = () =>
+        resolve([201, { agent: makeAgent({ id: "p3", cwd: PROJ, sessionFile: "/s/s3.jsonl" }) }]);
+    });
+    const router = renderApp("/agents/p1", { resumed });
+    await screen.findByRole("heading", { name: "One" });
+    folderBaseline();
+    await within(await tabs()).findByRole("link", { name: /Four/ });
+    leader("n");
+    await at(router, "/agents/p2");
+    leader("n");
+    const three = within(await tabs())
+      .getAllByTestId("conversation-tab")
+      .find((tab) => tab.textContent === "Three") as HTMLElement;
+    await waitFor(() => expect(within(three).getByRole("img", { name: "Working" })).toBeVisible());
+    leader("n");
+    expect(router.history.location.pathname).toBe("/agents/p2");
+    release();
+    await at(router, "/agents/p3");
+    expect(posts()).toEqual([
+      ["/api/agents/p2/restart", {}],
+      ["/api/agents", { sessionFile: "/s/s3.jsonl" }],
+    ]);
+  });
+
+  it("step in from /folder: next opens the first tab, previous the last", async () => {
+    const router = renderApp(`/folder?cwd=${encodeURIComponent(PROJ)}`);
+    await screen.findByText("No conversation open in proj");
+    folderBaseline();
+    await within(await tabs()).findByRole("link", { name: /Four/ });
+    leader("n");
+    await at(router, "/agents/p1");
+    await router.navigate({ to: "/folder", search: { cwd: PROJ } });
+    leader("p");
+    await at(router, "/agents/p4");
+    expect(posts()).toEqual([]);
+  });
+
+  it("do nothing on an exited conversation that is its folder's only tab that opens", async () => {
+    const router = renderApp("/agents/p2");
+    await screen.findByRole("heading", { name: "Two" });
+    sendFrame({
+      type: "baseline",
+      agents: [p2],
+      sessions: folderSessions.filter((session) => session.missing),
+      branches: {},
+      sidebar: { pinned: [], collapsed: [], mains: {} },
+      prs: {},
+    });
+    await within(await tabs()).findByRole("button", { name: "Two" });
+    leader("n");
+    leader("p");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(router.history.location.pathname).toBe("/agents/p2");
+    expect(posts()).toEqual([]);
   });
 
   it.each([
     ["Home", "/"],
     ["Settings", "/settings"],
-    ["an exited conversation", "/agents/a4"],
-  ])("step in from %s: next opens the first row, previous the last", async (_, path) => {
+    ["Sessions", "/sessions"],
+    ["a closed conversation", "/agents/gone"],
+  ])("do nothing from %s, without a current folder", async (_, path) => {
     const router = renderApp(path);
     await screen.findByRole("navigation", { name: "Conversations" });
-    baseline();
+    folderBaseline();
+    await screen.findAllByText("One");
     leader("n");
-    await at(router, "/agents/a1");
-    await router.navigate({ to: path });
     leader("p");
-    await at(router, "/agents/a3");
+    // With no blocker, a navigation reaches the history synchronously; the router state lags.
+    expect(router.history.location.pathname).toBe(path);
+    // A restart or resume is a mutation, which reaches fetch only after a few microtasks.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(posts()).toEqual([]);
   });
 
   it("do nothing with no live agent", async () => {
@@ -203,49 +341,7 @@ describe("previous and next", () => {
     leader("n");
     leader("p");
     digit(1);
-    // With no blocker, a navigation reaches the history synchronously; the router state lags.
     expect(router.history.location.pathname).toBe("/settings");
-  });
-});
-
-describe("with the sidebar collapsed", () => {
-  // Tab order: by start, so a1, a3, a2.
-  async function collapsed(path: string) {
-    const router = renderApp(path);
-    await screen.findByRole("navigation", { name: "Conversations" });
-    await userEvent.setup().click(screen.getByRole("button", { name: "Toggle sidebar" }));
-    baseline();
-    return router;
-  }
-
-  it("go to follows the tabs", async () => {
-    const router = await collapsed("/settings");
-    digit(2);
-    await at(router, "/agents/a3");
-    digit(3);
-    await at(router, "/agents/a2");
-    const tabs = within(
-      await screen.findByRole("navigation", { name: "Conversation tabs" }),
-    ).getAllByRole("link");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Alpha work", "Gamma work", "Beta work"]);
-    digit(1);
-    await at(router, "/agents/a1");
-  });
-
-  it("previous and next step through the tabs, an exited current one last", async () => {
-    const router = await collapsed("/agents/a1");
-    leader("n");
-    await at(router, "/agents/a3");
-    leader("n");
-    await at(router, "/agents/a2");
-    leader("n");
-    await at(router, "/agents/a1");
-    await router.navigate({ to: "/agents/$agentId", params: { agentId: "a4" } });
-    leader("p");
-    await at(router, "/agents/a2");
-    await router.navigate({ to: "/agents/$agentId", params: { agentId: "a4" } });
-    leader("n");
-    await at(router, "/agents/a1");
   });
 });
 

@@ -84,8 +84,6 @@
 
 :root {
   --radius: 0.625rem;
-  /* The desktop activity rail's width (`review-rail.tsx`). */
-  --rail-width: 2.75rem;
   /* The desktop sidebar's width while open (`app-shell.tsx`). */
   --sidebar-width: 280px;
 }

@@ -1,6 +1,6 @@
 import { LONG_STREAM } from "../harness/fixtures/generate.ts";
 import { expect, test } from "../harness/test.ts";
-import { replyBlocks, sendPrompt, transcriptDigest } from "../harness/ui.ts";
+import { connectionIndicator, replyBlocks, sendPrompt, transcriptDigest } from "../harness/ui.ts";
 
 /** Same prompt for both conversations, so their transcripts are comparable as a whole. */
 const prompt = "Walk me through the project";
@@ -35,18 +35,19 @@ test("dropping and restoring the stream mid-run ends with the uninterrupted tran
   const liveTurn = page.getByTestId("live-turn");
   await expect(liveTurn.locator('[data-streamdown="code-block"]').first()).toBeVisible();
 
+  const connection = await connectionIndicator(page);
   const stream = "**/api/stream*";
   await page.route(stream, (route) => route.abort());
   const { seq } = await app.snapshot(conversation);
   await page.evaluate(() => window.__e2e.dropStream());
-  await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "reconnecting");
+  await expect(connection).toHaveAttribute("data-state", "reconnecting");
   await expect
     .poll(async () => (await app.snapshot(conversation)).seq)
     .toBeGreaterThanOrEqual(seq + MISSED_EVENTS);
   expect(await app.runEnded(conversation)).toBe(false);
 
   await page.unroute(stream);
-  await expect(page.getByTestId("connection")).toHaveAttribute("data-state", "live");
+  await expect(connection).toHaveAttribute("data-state", "live");
 
   // Mid-run, the reply rebuilt from the catch-up: once the page has finished every block the
   // server had streamed when the page came back, those blocks match the uninterrupted reply. A

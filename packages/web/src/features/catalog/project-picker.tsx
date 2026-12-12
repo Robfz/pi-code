@@ -4,7 +4,7 @@ import {
   type ProjectSummary,
   recencyOf,
 } from "@pi-code/protocol";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRightIcon,
   FolderGit2Icon,
@@ -15,6 +15,7 @@ import {
   PlusIcon,
 } from "lucide-react";
 import { type ReactNode, useId, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,14 +32,14 @@ import {
   NewWorktreeButton,
   worktreeSubgroupGuideClass,
 } from "@/features/worktrees/worktree-actions";
-import { errorMessage, listDirs, listProjects } from "@/lib/api";
+import { errorMessage, isApiRequestError, listDirs, listProjects, openAgent } from "@/lib/api";
 import { baseName } from "@/lib/content";
 import { queryKeys } from "@/lib/query-client";
 import { formatRelative } from "@/lib/time";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { cn } from "@/lib/utils";
 import { groupListing } from "./listing-groups";
-import { useOpenAgent } from "./use-open-agent";
+import { useShowOpenedAgent } from "./use-open-agent";
 
 /** Delay before the path field queries `/api/fs/dirs`. */
 export const AUTOCOMPLETE_DEBOUNCE_MS = 250;
@@ -73,6 +74,21 @@ async function resolvePath(
   throw new Error(`Can't resolve ${path} — pick a folder from the suggestions.`);
 }
 
+/**
+ * `POST /api/agents { cwd }`; a repo's container folder, which the server refuses
+ * (`container_folder`), opens its main checkout instead, with a warning.
+ */
+async function openOutsideContainer({ cwd }: { cwd: string }): Promise<AgentInfo> {
+  try {
+    return await openAgent({ cwd });
+  } catch (error) {
+    const main = isApiRequestError(error, "container_folder") ? error.details.main : undefined;
+    if (typeof main !== "string") throw error;
+    toast.warning(`${cwd} is a repo's container folder; opening its main checkout, ${main}`);
+    return openAgent({ cwd: main });
+  }
+}
+
 /** A layout repo in the recent projects: header with "New worktree", then its folders' rows. */
 function RepoGroup({
   label,
@@ -105,9 +121,10 @@ function RepoGroup({
 }
 
 /**
- * "New conversation": recent projects (in listing groups, with "New worktree" on layout repos)
- * plus a path field with debounced autocomplete under `$HOME`, then `POST /api/agents { cwd }`,
- * close and navigate to the new agent.
+ * The project picker, titled "New conversation" or "Open folder": recent projects (in listing
+ * groups, with "New worktree" on layout repos) plus a path field with debounced autocomplete under
+ * `$HOME`, then `POST /api/agents { cwd }` (a container's main checkout for a container), close
+ * and navigate to the new agent.
  */
 export function ProjectPicker({
   open,
@@ -126,7 +143,8 @@ export function ProjectPicker({
     onOpened?.(agent);
     onOpenChange(false);
   };
-  const openAgent = useOpenAgent({ toastErrors: false, onOpened: opened });
+  const show = useShowOpenedAgent(opened);
+  const opening = useMutation({ mutationFn: openOutsideContainer, onSuccess: show });
   const [path, setPath] = useState("");
   const [resolveError, setResolveError] = useState<string | null>(null);
   const prefix = useDebouncedValue(
@@ -161,13 +179,13 @@ export function ProjectPicker({
     setResolveError(null);
     try {
       const cwd = await resolvePath(normalized, fetchDirs);
-      openAgent.mutate({ cwd });
+      opening.mutate({ cwd });
     } catch (error) {
       setResolveError(errorMessage(error));
     }
   }
 
-  const busy = openAgent.isPending;
+  const busy = opening.isPending;
   const suggestions = dirs.data ?? [];
   const groups = useMemo(
     () =>
@@ -187,7 +205,7 @@ export function ProjectPicker({
       <button
         type="button"
         disabled={busy || missing}
-        onClick={() => openAgent.mutate({ cwd: project.cwd })}
+        onClick={() => opening.mutate({ cwd: project.cwd })}
         className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-muted/60 disabled:opacity-60"
       >
         {icon ??
@@ -236,7 +254,7 @@ export function ProjectPicker({
             onChange={(event) => {
               setPath(event.target.value);
               setResolveError(null);
-              openAgent.reset();
+              opening.reset();
             }}
             placeholder="~/code/project"
             autoCapitalize="off"
@@ -253,7 +271,7 @@ export function ProjectPicker({
         {(() => {
           const message =
             resolveError ??
-            (openAgent.error ? errorMessage(openAgent.error) : null) ??
+            (opening.error ? errorMessage(opening.error) : null) ??
             (dirs.isError ? errorMessage(dirs.error) : null);
           return message ? (
             <p role="alert" className="px-4 text-sm text-destructive">
@@ -297,7 +315,7 @@ export function ProjectPicker({
                     size="icon"
                     disabled={busy}
                     aria-label={`Start in ${baseName(dir.path)}`}
-                    onClick={() => openAgent.mutate({ cwd: normalize(dir.path) })}
+                    onClick={() => opening.mutate({ cwd: normalize(dir.path) })}
                   >
                     <ArrowRightIcon />
                   </Button>

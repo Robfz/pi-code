@@ -241,10 +241,12 @@ describe("ConversationScreen width", () => {
     );
     await renderWithStore(<ConversationScreen />, hydratedStore());
     expectCapped();
-    // Under Window Controls Overlay the header clears the rail, then the rail and the pane.
+    // Under Window Controls Overlay the header reaches the window's edge, then clears the pane.
     const column = screen.getByRole("banner").parentElement;
-    expect(column?.parentElement).toHaveClass("[--titlebar-right:var(--rail-width)]");
-    await userEvent.setup().click(screen.getByRole("button", { name: "Changes panel" }));
+    expect(column?.className).not.toMatch(/--titlebar-right/);
+    expect(column?.parentElement?.className).not.toMatch(/--titlebar-right/);
+    expect(document.querySelector('[data-testid="review-rail"], [data-rail-tab]')).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Toggle side pane" }));
     expect(await screen.findByRole("complementary", { name: "Review" })).toBeInTheDocument();
     expectCapped();
     expect(column).toHaveClass(
@@ -354,24 +356,24 @@ function tabStop(from: Element, shift = false): Element | undefined {
 }
 
 describe("ConversationScreen desktop scoped sheets", () => {
-  // A sidebar stand-in, before the conversation in document order.
+  // Stand-ins for the sidebar, before the conversation in document order, and for what follows.
   let before: HTMLButtonElement;
+  let after: HTMLButtonElement;
   const render = async (store: ReturnType<typeof hydratedStore>) => {
     stubMatchMedia((query) => query === DESKTOP_QUERY);
     await renderWithStore(<ConversationScreen />, store);
     before = document.createElement("button");
     before.textContent = "Before";
     document.body.prepend(before);
+    after = document.createElement("button");
+    after.textContent = "After";
+    document.body.append(after);
   };
   afterEach(() => {
     before.remove();
+    after.remove();
     vi.unstubAllGlobals();
   });
-
-  const railChanges = () =>
-    within(screen.getByRole("toolbar", { name: "Side panel" })).getByRole("button", {
-      name: "Changes panel",
-    });
 
   /** The first and last focusable elements of `sheet`. */
   const edges = (sheet: HTMLElement) => {
@@ -413,9 +415,9 @@ describe("ConversationScreen desktop scoped sheets", () => {
     }
     expect(sheet.closest("[inert]")).toBeNull();
 
-    // Focus leaving the sheet skips the covered controls, either way; the rail isn't covered.
+    // Focus leaving the sheet skips the covered controls, either way.
     const [first, last] = edges(sheet);
-    expect(tabStop(last)).toBe(railChanges());
+    expect(tabStop(last)).toBe(after);
     expect(tabStop(first, true)).toBe(before);
 
     // Escape where focus can't be in a browser (the inert composer), or outside, isn't for it.
@@ -442,7 +444,7 @@ describe("ConversationScreen desktop scoped sheets", () => {
     const sheet = await screen.findByTestId("trust-sheet");
     expect(screen.getByTestId("composer-column")).toHaveAttribute("inert");
     const [first, last] = edges(sheet);
-    expect(tabStop(last)).toBe(railChanges());
+    expect(tabStop(last)).toBe(after);
     expect(tabStop(first, true)).toBe(before);
     act(() =>
       store.getState().apply({ type: "agent_status", agent: makeAgent({ status: "ready" }) }, 1),

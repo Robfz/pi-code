@@ -10,9 +10,10 @@ import {
 } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PrReviewProvider } from "@/features/pr-review/pr-review-dialog";
-import { StopOrDeleteProvider } from "@/features/sessions/stop-or-delete";
+import { DeleteConversationProvider } from "@/features/sessions/delete-conversation";
 import { WorktreeActionsProvider } from "@/features/worktrees/worktree-actions";
 import { createQueryClient } from "@/lib/query-client";
 import { HomeScreen } from "@/routes/home";
@@ -58,11 +59,11 @@ async function renderRoutes(ui: React.ReactNode, path = "/", live: Partial<LiveO
       <QueryClientProvider client={queryClient}>
         <LiveRegistryProvider registry={registry}>
           <WorktreeActionsProvider>
-            <StopOrDeleteProvider>
+            <DeleteConversationProvider>
               <PrReviewProvider>
                 <Outlet />
               </PrReviewProvider>
-            </StopOrDeleteProvider>
+            </DeleteConversationProvider>
           </WorktreeActionsProvider>
         </LiveRegistryProvider>
       </QueryClientProvider>
@@ -182,6 +183,79 @@ describe("ProjectPicker", () => {
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({
       cwd: "/home/me/code/pi-code",
     });
+  });
+
+  it("opens a container's main checkout instead, with a warning", async () => {
+    const container = "/home/me/Dev/pi-code";
+    const main = `${container}/main`;
+    const { calls } = stubFetch((call) => {
+      if (call.url === "/api/projects") {
+        return [
+          200,
+          {
+            projects: [
+              {
+                cwd: container,
+                sessionCount: 1,
+                createdAt: "2026-01-01T00:00:00.000Z",
+                isGitRepo: false,
+                layout: { repo: container, role: "container", main, worktrees: container },
+              },
+            ],
+          },
+        ];
+      }
+      if (call.url === "/api/agents" && call.method === "POST") {
+        const { cwd } = call.body as { cwd: string };
+        return cwd === container
+          ? [
+              400,
+              {
+                error: {
+                  code: "container_folder",
+                  message: `${container} is a repo's container folder; start conversations in its main checkout, ${main}`,
+                  main,
+                },
+              },
+            ]
+          : [201, { agent: makeAgent({ id: "n2", cwd }) }];
+      }
+      return undefined;
+    });
+    const warning = vi.spyOn(toast, "warning").mockImplementation(() => "");
+    const onOpenChange = vi.fn();
+    const router = await renderRoutes(<ProjectPicker open onOpenChange={onOpenChange} />);
+    const user = userEvent.setup();
+    const recent = await screen.findByRole("list", { name: "Recent projects" });
+    await user.click(within(recent).getByText(container).closest("button") as HTMLElement);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/n2"));
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.body)).toEqual([
+      { cwd: container },
+      { cwd: main },
+    ]);
+    expect(warning).toHaveBeenCalledWith(
+      `${container} is a repo's container folder; opening its main checkout, ${main}`,
+    );
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(screen.queryByRole("alert")).toBeNull();
+    warning.mockRestore();
+  });
+
+  it("shows a container_folder without main inline", async () => {
+    stubFetch((call) =>
+      call.url === "/api/agents" && call.method === "POST"
+        ? [400, { error: { code: "container_folder", message: "a container" } }]
+        : call.url === "/api/projects"
+          ? [200, { projects: [] }]
+          : call.url === "/api/fs/dirs"
+            ? [200, { dirs: [] }]
+            : undefined,
+    );
+    await renderRoutes(<ProjectPicker open onOpenChange={() => {}} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Folder path"), "/home/me/repo");
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("a container");
   });
 
   it("resolves a typed ~ path to an absolute cwd before opening", async () => {
@@ -380,13 +454,20 @@ describe("Sessions", () => {
   });
 });
 
-describe("Stop or delete from Home and /sessions", () => {
+describe("Delete from Home and /sessions", () => {
   const deletes = (calls: FetchCall[]) =>
     calls.filter((c) => c.method === "DELETE").map((c) => ({ url: c.url, body: c.body }));
   const listings = (calls: FetchCall[]) =>
     calls.filter((c) => c.method === "GET" && c.url === "/api/sessions").length;
+  /** Confirms the open "Delete {title}?" dialog. */
+  async function confirm(user: ReturnType<typeof userEvent.setup>, title: string) {
+    const dialog = await screen.findByRole("dialog", { name: `Delete ${title}?` });
+    expect(dialog).toHaveTextContent("It moves to the Trash, and pi stops if it's running.");
+    expect(within(dialog).queryByRole("button", { name: "Stop" })).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+  }
 
-  it("deletes a recent session at once and refetches the list", async () => {
+  it("deletes a recent session once confirmed and refetches the list; Cancel does nothing", async () => {
     const { calls } = stubFetch((call) => {
       if (call.url === "/api/sessions" && call.method === "GET") {
         return [200, { sessions: [session({ file: "/s/a.jsonl", firstMessage: "first" })] }];
@@ -395,18 +476,23 @@ describe("Stop or delete from Home and /sessions", () => {
       return undefined;
     });
     await renderRoutes(<HomeScreen />, "/", { loaded: true, agents: {}, connection: "live" });
+    const user = userEvent.setup();
     const recent = await screen.findByRole("list", { name: "Recent sessions" });
-    await userEvent
-      .setup()
-      .click(within(recent).getByRole("button", { name: "Delete first (alpha)" }));
+    await user.click(within(recent).getByRole("button", { name: "Delete first (alpha)" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete first?" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(deletes(calls)).toEqual([]);
+
+    await user.click(within(recent).getByRole("button", { name: "Delete first (alpha)" }));
+    await confirm(user, "first");
     await waitFor(() =>
       expect(deletes(calls)).toEqual([{ url: "/api/sessions", body: { file: "/s/a.jsonl" } }]),
     );
-    expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(listings(calls)).toBe(2));
   });
 
-  it("follows the holding agent's rule on an Open session, and on its open conversation row", async () => {
+  it("deletes the holding agent's conversation from an Open session and its open conversation row", async () => {
     const { calls } = stubFetch((call) => {
       if (call.url === "/api/sessions" && call.method === "GET") {
         return [
@@ -433,22 +519,22 @@ describe("Stop or delete from Home and /sessions", () => {
           status: "exited",
           sessionFile: "/s/exited.jsonl",
         }),
+        a3: makeAgent({ id: "a3", cwd: "/home/me/gamma", sessionName: "Fresh" }),
       },
       connection: "live",
     });
     const user = userEvent.setup();
     const recent = await screen.findByRole("list", { name: "Recent sessions" });
 
-    await user.click(
-      within(recent).getByRole("button", { name: "Stop or delete Held live (alpha)" }),
-    );
-    const dialog = await screen.findByRole("dialog", { name: "Stop or delete Held live?" });
-    await user.click(within(dialog).getByRole("button", { name: "Stop" }));
+    await user.click(within(recent).getByRole("button", { name: "Delete Held live (alpha)" }));
+    await confirm(user, "Held live");
     await waitFor(() =>
-      expect(deletes(calls)).toEqual([{ url: "/api/agents/a1", body: undefined }]),
+      expect(deletes(calls)).toEqual([{ url: "/api/sessions", body: { file: "/s/live.jsonl" } }]),
     );
 
-    await user.click(within(recent).getByRole("button", { name: "Delete Held exited (alpha)" }));
+    const open = screen.getByRole("list", { name: "Open conversations" });
+    await user.click(within(open).getByRole("button", { name: "Delete Exited agent (beta)" }));
+    await confirm(user, "Exited agent");
     await waitFor(() =>
       expect(deletes(calls)).toContainEqual({
         url: "/api/sessions",
@@ -456,12 +542,12 @@ describe("Stop or delete from Home and /sessions", () => {
       }),
     );
 
-    const open = screen.getByRole("list", { name: "Open conversations" });
-    expect(within(open).getByRole("button", { name: "Delete Exited agent (beta)" })).toBeEnabled();
-    await user.click(
-      within(open).getByRole("button", { name: "Stop or delete Live agent (project)" }),
+    // Nothing on disk yet: the agent is closed.
+    await user.click(within(open).getByRole("button", { name: "Delete Fresh (gamma)" }));
+    await confirm(user, "Fresh");
+    await waitFor(() =>
+      expect(deletes(calls)).toContainEqual({ url: "/api/agents/a3", body: undefined }),
     );
-    expect(await screen.findByRole("dialog", { name: "Stop or delete Live agent?" })).toBeVisible();
   });
 
   it("/sessions deletes a session held by an agent this tab doesn't know through its file", async () => {
@@ -475,35 +561,11 @@ describe("Stop or delete from Home and /sessions", () => {
     });
     await renderRoutes(null, "/sessions");
     const list = await screen.findByRole("list", { name: "Sessions" });
-    await userEvent
-      .setup()
-      .click(within(list).getByRole("button", { name: "Delete Held (alpha)" }));
+    const user = userEvent.setup();
+    await user.click(within(list).getByRole("button", { name: "Delete Held (alpha)" }));
+    await confirm(user, "Held");
     await waitFor(() =>
       expect(deletes(calls)).toEqual([{ url: "/api/sessions", body: { file: "/s/h.jsonl" } }]),
-    );
-  });
-
-  it("/sessions follows a live agent holding a session the listing doesn't mark Open", async () => {
-    const { calls } = stubFetch((call) => {
-      if (call.url === "/api/projects") return [200, { projects: [] }];
-      if (call.url === "/api/sessions" && call.method === "GET") {
-        return [200, { sessions: [session({ file: "/s/h.jsonl", name: "Held" })] }];
-      }
-      if (call.method === "DELETE") return [204, null];
-      return undefined;
-    });
-    await renderRoutes(null, "/sessions", {
-      loaded: true,
-      agents: { a1: makeAgent({ id: "a1", sessionFile: "/s/h.jsonl" }) },
-      connection: "live",
-    });
-    const list = await screen.findByRole("list", { name: "Sessions" });
-    const user = userEvent.setup();
-    await user.click(within(list).getByRole("button", { name: "Stop or delete Held (alpha)" }));
-    const dialog = await screen.findByRole("dialog", { name: "Stop or delete Held?" });
-    await user.click(within(dialog).getByRole("button", { name: "Stop" }));
-    await waitFor(() =>
-      expect(deletes(calls)).toEqual([{ url: "/api/agents/a1", body: undefined }]),
     );
   });
 
@@ -529,8 +591,8 @@ describe("Stop or delete from Home and /sessions", () => {
     const first = within(recent).getByRole("button", { name: "Delete first (alpha)" });
     const user = userEvent.setup();
     await user.click(first);
+    await confirm(user, "first");
     await waitFor(() => expect(first).toBeDisabled());
-    await user.click(first);
     expect(within(recent).getByRole("button", { name: "Delete second (alpha)" })).toBeEnabled();
     expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(1);
   });

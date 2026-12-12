@@ -88,13 +88,7 @@ async function renderApp(
 const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
 const pane = () => screen.queryByRole("complementary", { name: "Review" });
 const paneOpen = () => useReviewStore.getState().reviews.a1?.paneOpen ?? false;
-const rail = () => screen.getByRole("toolbar", { name: "Side panel" });
-const railButton = (name: string) => within(rail()).getByRole("button", { name });
-const pressed = () =>
-  within(rail())
-    .getAllByRole("button")
-    .filter((button) => button.getAttribute("aria-pressed") === "true")
-    .map((button) => button.textContent);
+const toggle = () => screen.getByRole("button", { name: /^Toggle side pane/ });
 const selectedTab = (root: HTMLElement) =>
   within(root)
     .getAllByRole("tab")
@@ -120,16 +114,20 @@ async function tap(root: HTMLElement, line: number) {
 }
 
 describe("review pane on desktop", () => {
-  it("the rail opens the pane on each tab and closes it from the tab showing", async () => {
+  it("the header's toggle opens the pane on its tab, the pane's tabs switch it, Close focuses the toggle", async () => {
     await renderApp("/agents/a1", { desktop: true });
     await waitFor(() => expect(box()).toBeEnabled());
     const user = userEvent.setup();
     expect(pane()).toBeNull();
-    expect(pressed()).toEqual([]);
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(toggle()).toHaveAttribute("aria-controls", "review-pane");
+    expect(screen.queryByRole("toolbar", { name: "Side panel" })).toBeNull();
     expect(screen.getByTestId("transcript-column")).toHaveClass("max-w-[46rem]");
 
-    await user.click(railButton("Changes panel"));
+    await user.click(toggle());
     const shown = await screen.findByRole("complementary", { name: "Review" });
+    expect(shown).toHaveAttribute("id", "review-pane");
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
     expect(selectedTab(shown)).toBe("Changes");
     expect(
       within(shown)
@@ -137,42 +135,30 @@ describe("review pane on desktop", () => {
         .map((tab) => tab.textContent),
     ).toEqual(["Changes", "Files", "Tree"]);
     expect(await within(shown).findByTestId("diff-file")).toHaveTextContent("notes.txt");
-    expect(pressed()).toEqual(["Changes panel"]);
     expect(within(shown).getByRole("group", { name: /^Diff text size/ })).toBeInTheDocument();
     for (const column of ["transcript-column", "composer-column"]) {
       expect(screen.getByTestId(column)).toHaveClass("max-w-[46rem]", "lg:px-6");
     }
 
-    await user.click(railButton("Files panel"));
-    expect(selectedTab(shown)).toBe("Files");
-    expect(pressed()).toEqual(["Files panel"]);
-    await user.click(railButton("Files panel"));
-    expect(pane()).toBeNull();
-    expect(pressed()).toEqual([]);
+    await user.click(within(shown).getByRole("tab", { name: "Tree" }));
+    expect(selectedTab(shown)).toBe("Tree");
+    expect(within(shown).getByText("No messages yet.")).toBeInTheDocument();
+    expect(within(shown).queryByRole("group", { name: /^Diff text size/ })).toBeNull();
 
-    await user.click(railButton("Tree panel"));
-    const tree = await screen.findByRole("complementary", { name: "Review" });
-    expect(selectedTab(tree)).toBe("Tree");
-    expect(within(tree).getByText("No messages yet.")).toBeInTheDocument();
-    expect(within(tree).queryByRole("button", { name: "Refresh" })).toBeNull();
-    expect(within(tree).queryByRole("group", { name: /^Diff text size/ })).toBeNull();
-    // The pane's tabs and the rail agree.
-    await user.click(within(tree).getByRole("tab", { name: "Changes" }));
-    expect(pressed()).toEqual(["Changes panel"]);
+    // The toggle closes it and reopens it on the tab last shown.
+    await user.click(toggle());
+    expect(pane()).toBeNull();
+    await user.click(toggle());
+    expect(selectedTab(await screen.findByRole("complementary", { name: "Review" }))).toBe("Tree");
 
     await user.click(screen.getByRole("button", { name: "Close pane" }));
     expect(pane()).toBeNull();
-    // Focus lands on the rail button that reopens the closed tab.
-    expect(railButton("Changes panel")).toHaveFocus();
+    expect(toggle()).toHaveFocus();
 
-    // Neither Tree nor the changes toggle in the header; no Diff item in the menu.
+    // The header has no Tree link, menu, Fork or Compact.
     const header = screen.getByRole("banner");
     expect(within(header).queryByRole("link", { name: "Tree" })).toBeNull();
-    expect(within(header).queryByRole("button", { name: /changes/i })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "More" }));
-    await screen.findByRole("menuitem", { name: /Clone/ });
-    expect(screen.queryByRole("menuitem", { name: /Diff/ })).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: /Tree/ })).toBeNull();
+    expect(within(header).queryByRole("button", { name: "More" })).toBeNull();
   });
 
   it("an attached conversation's pane offers Guide first and opens on it over a persisted tab", async () => {
@@ -189,31 +175,26 @@ describe("review pane on desktop", () => {
     ).toEqual(["Guide", "Changes", "Files", "Tree"]);
     expect(await within(shown).findByText("Writing the review guide…")).toBeInTheDocument();
     expect(within(shown).queryByRole("button", { name: "Refresh" })).toBeNull();
-    expect(
-      within(rail())
-        .getAllByRole("button")
-        .map((button) => button.textContent),
-    ).toEqual(["Guide panel", "Changes panel", "Files panel", "Tree panel"]);
-    expect(pressed()).toEqual(["Guide panel"]);
 
-    // The rail switches from the default Guide, then closes the pane from the tab showing.
+    // Picking a tab sticks through closing and reopening from the toggle.
     const user = userEvent.setup();
-    await user.click(railButton("Changes panel"));
-    expect(selectedTab(shown)).toBe("Changes");
-    await user.click(railButton("Guide panel"));
-    expect(selectedTab(shown)).toBe("Guide");
-    await user.click(railButton("Guide panel"));
+    await user.click(within(shown).getByRole("tab", { name: "Changes" }));
+    await user.click(toggle());
     expect(pane()).toBeNull();
+    await user.click(toggle());
+    expect(selectedTab(await screen.findByRole("complementary", { name: "Review" }))).toBe(
+      "Changes",
+    );
   });
 
-  it("marks Changes while the working tree is dirty", async () => {
+  it("dots the toggle while the working tree is dirty", async () => {
     await renderApp("/agents/a1", {
       desktop: true,
       snapshot: { gitStatus: { branch: "main", dirty: true } },
     });
     await waitFor(() => expect(box()).toBeEnabled());
-    const changes = railButton("Changes panel, uncommitted changes");
-    expect(within(changes).getByTestId("rail-dirty")).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Toggle side pane, uncommitted changes" });
+    expect(within(button).getByTestId("pane-dirty")).toBeInTheDocument();
   });
 
   it("/diff toggles the pane on Changes", async () => {
@@ -256,7 +237,7 @@ describe("review pane on desktop", () => {
     await renderApp("/agents/a1", { desktop: true });
     await waitFor(() => expect(box()).toBeEnabled());
     const user = userEvent.setup();
-    await user.click(railButton("Changes panel"));
+    await user.click(toggle());
     await user.click(await screen.findByRole("tab", { name: "Files" }));
     cleanup();
     await reloadReviewState();
@@ -319,16 +300,20 @@ describe("review pane on desktop", () => {
 });
 
 describe("review page on phones", () => {
-  it("shows no pane; the menu's Diff opens the page with its tabs", async () => {
+  it("shows no pane; the header's side-pane link opens the page with its tabs", async () => {
     useReviewStore.getState().openPane("a1");
-    const { router, calls } = await renderApp("/agents/a1", { desktop: false });
+    const { router, calls } = await renderApp("/agents/a1", {
+      desktop: false,
+      snapshot: { gitStatus: { branch: "main", dirty: true } },
+    });
     await waitFor(() => expect(box()).toBeEnabled());
     expect(pane()).toBeNull();
-    expect(screen.queryByRole("toolbar", { name: "Side panel" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Toggle side pane/ })).toBeNull();
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "More" }));
-    await user.click(await screen.findByRole("menuitem", { name: /Diff/ }));
+    const link = screen.getByRole("link", { name: "Side pane, uncommitted changes" });
+    expect(within(link).getByTestId("pane-dirty")).toBeInTheDocument();
+    await user.click(link);
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1/diff"));
     expect(await screen.findByTestId("diff-file")).toHaveTextContent("notes.txt");
 

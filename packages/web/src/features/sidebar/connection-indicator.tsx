@@ -1,7 +1,6 @@
 import { cn } from "@/lib/utils";
-import { useConversation } from "@/store/context";
+import { useLive } from "@/store/context";
 import type { ConnectionState } from "@/store/conversation-store";
-import { selectConnection } from "@/store/selectors";
 
 const LABELS: Record<ConnectionState, string> = {
   connecting: "Connecting",
@@ -10,9 +9,12 @@ const LABELS: Record<ConnectionState, string> = {
   offline: "Offline",
 };
 
-/** Dot + label for the SSE connection (label hidden while live). */
-export function ConnectionIndicator() {
-  const connection = useConversation(selectConnection);
+/**
+ * Dot + label for the tab's one event stream: the label is visually hidden while live, and
+ * always when `compact` (the collapsed strip), which leaves it as the dot's tooltip.
+ */
+export function ConnectionIndicator({ compact = false }: { compact?: boolean }) {
+  const connection = useLive((s) => s.connection);
   return (
     <span
       role="status"
@@ -30,7 +32,9 @@ export function ConnectionIndicator() {
           connection === "offline" && "bg-status-error",
         )}
       />
-      <span className={cn(connection === "live" && "sr-only")}>{LABELS[connection]}</span>
+      <span className={cn((compact || connection === "live") && "sr-only")}>
+        {LABELS[connection]}
+      </span>
     </span>
   );
 }
