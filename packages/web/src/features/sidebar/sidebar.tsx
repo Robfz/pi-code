@@ -507,17 +507,20 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
           </div>
         )}
         {loaded && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="mt-5 w-full justify-start px-2 font-normal text-subtle-foreground"
+          <button
+            type="button"
+            className={cn(
+              rowClass,
+              "mt-5 w-full text-subtle-foreground hover:bg-accent hover:text-foreground",
+            )}
             onClick={() => setPickerOpen(true)}
           >
-            <FolderPlusIcon /> Open folder
-          </Button>
+            <FolderPlusIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            Open folder
+          </button>
         )}
         {groups.length > 0 && (
-          <ul aria-label="Folders" className="flex flex-col gap-0.5 pt-1">
+          <ul aria-label="Folders" className="flex flex-col gap-0.5 pt-5">
             {groups.map((group) =>
               group.kind === "folder" ? (
                 <FolderRow
