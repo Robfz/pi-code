@@ -23,7 +23,7 @@ export function ReviewPane({ agentId }: { agentId: string }) {
     <aside
       aria-label="Review"
       data-region="side"
-      className="flex h-dvh min-w-0 flex-[var(--pane-share)_1_0%] flex-col border-l bg-surface-side"
+      className="flex h-dvh min-w-0 flex-1 flex-col border-l bg-surface-side"
     >
       <ReviewPanel
         agentId={agentId}
