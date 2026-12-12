@@ -237,7 +237,9 @@ export const TurnView = memo(function TurnView({
       data-testid={live.active ? "live-turn" : "turn"}
       data-turn-id={turn.id}
       className={cn(
-        "group/turn min-w-0",
+        // `content-visibility` clips painting to this box; the margin it bleeds into keeps rows'
+        // hover backgrounds and focus rings, which reach past the column, whole.
+        "group/turn -mx-3 min-w-0 px-3",
         !live.active && "[contain-intrinsic-size:auto_400px] [content-visibility:auto]",
       )}
     >

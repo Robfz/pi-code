@@ -19,11 +19,11 @@ import type { LineSelection } from "./diff-viewer";
 /** Frames to wait for the view's rows before giving up on a selection or scroll target. */
 const MAX_WAIT_FRAMES = 60;
 
-/** Line number cells of either layout (unified spans, split cells). */
-const ROWS_SELECTOR = "[data-line-new-num], [data-line-num]";
+/** New-side line number spans of the view's rows. */
+const ROWS_SELECTOR = "[data-line-new-num]";
 
 function newLineSelector(line: number): string {
-  return `[data-line-new-num="${line}"], .diff-line-new-num [data-line-num="${line}"]`;
+  return `[data-line-new-num="${line}"]`;
 }
 
 /**
@@ -47,16 +47,13 @@ function whenRendered(
 }
 
 // A new key per parsed patch remounts the selectable view, so its selection manager follows
-// the patch's `DiffFile` (it keeps the one it was created with). The view also remounts on a
-// layout change: switching to split swaps the library's row elements one render late, dropping
-// the marks applied in between.
+// the patch's `DiffFile` (it keeps the one it was created with).
 let nextViewKey = 0;
 
 export interface DiffViewImplProps {
   oldName: string | null;
   newName: string | null;
   hunks: string[];
-  split: boolean;
   dark: boolean;
   onSelectLines?: (selection: LineSelection) => void;
   selection?: LineSelection | null;
@@ -73,7 +70,6 @@ export default function DiffViewImpl({
   oldName,
   newName,
   hunks,
-  split,
   dark,
   onSelectLines,
   selection,
@@ -104,7 +100,7 @@ export default function DiffViewImpl({
   const selectionStart = selection?.start;
   const selectionEnd = selection?.end;
   const clearsSelection = selection === null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-applied when the view remounts on a new patch or changes layout
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-applied when the view remounts on a new patch
   useEffect(() => {
     const root = rootRef.current;
     if (!root || (selectionSide === undefined && !clearsSelection)) return;
@@ -121,7 +117,7 @@ export default function DiffViewImpl({
         new: selectionSide === "new" ? range : [],
       });
     });
-  }, [view, split, selectionSide, selectionStart, selectionEnd, clearsSelection]);
+  }, [view, selectionSide, selectionStart, selectionEnd, clearsSelection]);
 
   const scrollLine = scrollTo?.line;
   const scrollNonce = scrollTo?.nonce;
@@ -136,9 +132,9 @@ export default function DiffViewImpl({
 
   const props = {
     data: view.data,
-    diffViewMode: split ? DiffModeEnum.Split : DiffModeEnum.Unified,
+    diffViewMode: DiffModeEnum.Unified,
     diffViewTheme: dark ? ("dark" as const) : ("light" as const),
-    diffViewWrap: !split,
+    diffViewWrap: true,
     diffViewFontSize: fontSize,
     diffViewHighlight: true,
   };
@@ -146,7 +142,7 @@ export default function DiffViewImpl({
     <div ref={rootRef}>
       {onSelectLines ? (
         <DiffViewWithMultiSelect
-          key={`${view.key}-${split}`}
+          key={view.key}
           ref={viewRef}
           {...props}
           onMultiSelectComplete={({ range }: MultiSelectResult) =>

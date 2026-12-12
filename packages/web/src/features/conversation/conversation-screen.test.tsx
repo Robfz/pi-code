@@ -250,7 +250,7 @@ describe("ConversationScreen width", () => {
     expect(await screen.findByRole("complementary", { name: "Review" })).toBeInTheDocument();
     expectCapped();
     expect(column).toHaveClass(
-      "[--titlebar-right:calc((100vw-var(--titlebar-left,0px))*var(--pane-share))]",
+      "[--titlebar-right:calc(100vw-var(--titlebar-left,0px)-var(--conversation-width))]",
     );
   });
 });

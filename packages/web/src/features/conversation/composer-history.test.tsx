@@ -113,10 +113,10 @@ describe("promptHistory", () => {
 });
 
 describe("Composer prompt history", () => {
-  it("walks back with ArrowUp and returns to the draft with ArrowDown", async () => {
+  it("walks back with ArrowUp and returns to the empty composer with ArrowDown", async () => {
     const u = await setup(THREE);
-    await u.type(box(), "my draft");
-    await u.keyboard("{Home}{ArrowUp}");
+    await u.click(box());
+    await u.keyboard("{ArrowUp}");
     expect(box()).toHaveValue("third");
     expect(caret()).toEqual([0, 0]);
     await u.keyboard("{ArrowUp}{ArrowUp}");
@@ -133,13 +133,22 @@ describe("Composer prompt history", () => {
     await u.keyboard("{ArrowDown}");
     expect(box()).toHaveValue("third");
     await u.keyboard("{ArrowDown}");
-    expect(box()).toHaveValue("my draft");
-    expect(caret()).toEqual([0, 0]);
-    expect(useDrafts.getState().drafts.a1?.browse).toBeUndefined();
+    expect(box()).toHaveValue("");
+    expect(useDrafts.getState().drafts.a1?.historyIndex).toBeUndefined();
 
     // Not browsing: ArrowDown is native.
+    await u.keyboard("{ArrowDown}");
+    expect(box()).toHaveValue("");
+  });
+
+  it("leaves ArrowUp and ArrowDown native while the composer holds a draft", async () => {
+    const u = await setup(THREE);
+    await u.type(box(), "my draft");
+    await u.keyboard("{Home}{ArrowUp}");
+    expect(box()).toHaveValue("my draft");
     await u.keyboard("{End}{ArrowDown}");
     expect(box()).toHaveValue("my draft");
+    expect(useDrafts.getState().drafts.a1?.historyIndex).toBeUndefined();
   });
 
   it("drops edits to a recalled prompt on the next step", async () => {
@@ -156,18 +165,18 @@ describe("Composer prompt history", () => {
 
   it("steps only from offset 0 with a collapsed selection, and not with modifiers", async () => {
     const u = await setup(THREE);
-    await u.type(box(), "hello");
-    await u.keyboard("{ArrowUp}");
-    expect(box()).toHaveValue("hello");
+    await u.click(box());
+    await u.keyboard("{ArrowUp}{End}{ArrowUp}");
+    expect(box()).toHaveValue("third");
     await u.keyboard("{ArrowLeft>3/}{ArrowUp}");
-    expect(box()).toHaveValue("hello");
+    expect(box()).toHaveValue("third");
     box().setSelectionRange(0, 2);
     await u.keyboard("{ArrowUp}");
-    expect(box()).toHaveValue("hello");
-    await u.keyboard("{Home}{Shift>}{ArrowUp}{/Shift}{Alt>}{ArrowUp}{/Alt}");
-    expect(box()).toHaveValue("hello");
-    await u.keyboard("{ArrowUp}");
     expect(box()).toHaveValue("third");
+    await u.keyboard("{Home}{Shift>}{ArrowUp}{/Shift}{Alt>}{ArrowUp}{/Alt}");
+    expect(box()).toHaveValue("third");
+    await u.keyboard("{ArrowUp}");
+    expect(box()).toHaveValue("second");
   });
 
   it("leaves ArrowUp and ArrowDown to the slash menu while it is open", async () => {
@@ -195,7 +204,7 @@ describe("Composer prompt history", () => {
     expect(box()).toHaveValue("review this");
   });
 
-  it("keeps the stashed draft across a remount and ends browsing on send", async () => {
+  it("keeps browsing across a remount and ends browsing on send", async () => {
     function Toggle() {
       const [shown, setShown] = useState(true);
       return (
@@ -208,17 +217,17 @@ describe("Composer prompt history", () => {
       );
     }
     const u = await setup(THREE, <Toggle />);
-    await u.type(box(), "keep me");
-    await u.keyboard("{Home}{ArrowUp}{ArrowUp}");
+    await u.click(box());
+    await u.keyboard("{ArrowUp}{ArrowUp}");
     await u.click(screen.getByRole("button", { name: "Toggle composer" }));
     await u.click(screen.getByRole("button", { name: "Toggle composer" }));
     expect(box()).toHaveValue("second");
     await u.click(box());
     await u.keyboard("{End}{ArrowDown}{ArrowDown}");
-    expect(box()).toHaveValue("keep me");
-
-    await u.keyboard("{Home}{ArrowUp}{Enter}");
     expect(box()).toHaveValue("");
-    expect(useDrafts.getState().drafts.a1?.browse).toBeUndefined();
+
+    await u.keyboard("{ArrowUp}{Enter}");
+    expect(box()).toHaveValue("");
+    expect(useDrafts.getState().drafts.a1?.historyIndex).toBeUndefined();
   });
 });

@@ -84,10 +84,10 @@ The other ways in stay: `/diff` toggles the pane on Changes, `/tree` opens it on
 
 ### Title bar spacing
 
-There is no `--rail-width` (`index.css`); the pane splits the width the sidebar leaves (`--pane-share`, 0.5 with the sidebar open, 0.6 collapsed). Under Window Controls Overlay:
+There is no `--rail-width` (`index.css`). With the pane open, the conversation column is half of what the open sidebar (`--sidebar-width`, 280px) leaves, `--conversation-width: calc((100vw - var(--sidebar-width)) / 2)`, whether the sidebar is open or collapsed to its strip; the pane takes the rest, so collapsing the sidebar widens only the pane. Under Window Controls Overlay:
 
 - the conversation screen's root sets no `--titlebar-right`: with the pane closed the conversation header reaches the window's right edge and its `titlebar` padding clears the browser's controls itself;
-- with the pane open, the conversation column sets `--titlebar-right: calc((100vw - var(--titlebar-left, 0px)) * var(--pane-share))`, the pane's width, and the pane header, at the right edge, pads clear of the controls with the default `0`.
+- with the pane open, the conversation column sets `--titlebar-right: calc(100vw - var(--titlebar-left, 0px) - var(--conversation-width))`, the pane's width, and the pane header, at the right edge, pads clear of the controls with the default `0`.
 
 ## Folder screen
 

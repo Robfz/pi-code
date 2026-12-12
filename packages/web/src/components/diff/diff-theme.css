@@ -34,8 +34,8 @@
 }
 
 /*
- * Changed lines: a 2px bar at the gutter's left edge, per side in split view. The number cell is
- * the one before a content cell holding the `+` / `-` operator.
+ * Changed lines: a 2px bar at the gutter's left edge. The number cell is the one before a content
+ * cell holding the `+` / `-` operator.
  */
 .diff-tailwindcss-wrapper[data-theme] td:has(+ td [data-operator="+"]) {
   box-shadow: inset 2px 0 0 var(--diff-add);
@@ -47,13 +47,11 @@
 /*
  * Hunk rows: the cells keep the row's base and each paints its part of one strip, 4px in from
  * the row's top and bottom and 8px from its sides, with a 6px radius (cells can't take margins or,
- * in a collapsed table, a radius). The gutter cell holds the left end and its expand buttons; in
- * split view the new side's placeholder is a whole strip of its own. The cells are stacking
- * contexts, so the strip paints over their background and under their content, and the sticky
- * gutter cell stays above the content cell scrolling under it.
+ * in a collapsed table, a radius). The gutter cell holds the left end and its expand buttons. The
+ * cells are stacking contexts, so the strip paints over their background and under their
+ * content, and the sticky gutter cell stays above the content cell scrolling under it.
  */
-.diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-content,
-.diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-placeholder {
+.diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-content {
   position: relative;
   z-index: 0;
 }
@@ -66,8 +64,8 @@
 }
 /*
  * The header text stays on one line, cut with an ellipsis at the strip's end. It adds no width to
- * the table (`width: 0`) and fills its cell (`min-width: 100%`), so it truncates in the unified
- * view's fixed table and the split view's auto-width ones alike.
+ * the table (`width: 0`) and fills its cell (`min-width: 100%`), so it truncates within the
+ * view's fixed table.
  */
 .diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-content > div {
   width: 0;
@@ -77,12 +75,8 @@
   /* biome-ignore lint/complexity/noImportantStyles: only !important beats the inline style */
   white-space: pre !important;
 }
-.diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-placeholder {
-  padding: 4px 8px;
-}
 .diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-action::before,
-.diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-content::before,
-.diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-placeholder::before {
+.diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-content::before {
   content: "";
   position: absolute;
   z-index: -1;
@@ -211,19 +205,15 @@
 @media (hover: hover) and (pointer: fine) {
   .diff-multiselect-wrapper:not(.diff-multi-selecting)
     tr.diff-line:hover
-    > :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num):not(.diff-multi-select-active) {
+    > .diff-line-num:not(.diff-multi-select-active) {
     z-index: 2;
   }
   .diff-multiselect-wrapper:not(.diff-multi-selecting)
     tr.diff-line:hover
-    > :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num):not(
-      .diff-multi-select-active
-    )::before,
+    > .diff-line-num:not(.diff-multi-select-active)::before,
   .diff-multiselect-wrapper:not(.diff-multi-selecting)
     tr.diff-line:hover
-    > :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num):not(
-      .diff-multi-select-active
-    )::after {
+    > .diff-line-num:not(.diff-multi-select-active)::after {
     content: "";
     position: absolute;
     top: calc(0.5lh - 9px);
@@ -233,25 +223,19 @@
   }
   .diff-multiselect-wrapper:not(.diff-multi-selecting)
     tr.diff-line:hover
-    > :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num):not(
-      .diff-multi-select-active
-    )::before {
+    > .diff-line-num:not(.diff-multi-select-active)::before {
     border-radius: 5px;
     background-color: var(--link);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
   }
   .diff-multiselect-wrapper:not(.diff-multi-selecting)
     tr.diff-line:hover
-    > :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num):not(
-      .diff-multi-select-active
-    ):hover::before {
+    > .diff-line-num:not(.diff-multi-select-active):hover::before {
     background-color: color-mix(in oklab, var(--link) 85%, var(--foreground));
   }
   .diff-multiselect-wrapper:not(.diff-multi-selecting)
     tr.diff-line:hover
-    > :is(.diff-line-num, .diff-line-old-num, .diff-line-new-num):not(
-      .diff-multi-select-active
-    )::after {
+    > .diff-line-num:not(.diff-multi-select-active)::after {
     background-color: white;
     mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z'/%3E%3Cpath d='M12 8v6'/%3E%3Cpath d='M9 11h6'/%3E%3C/svg%3E");
     mask-position: center;

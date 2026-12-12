@@ -19,15 +19,8 @@ export interface Draft {
   attachments: Attachment[];
   /** Bumped by changes made outside the composer; the composer then focuses and applies `selection`. */
   external: number;
-  /** Set while browsing prompt history. */
-  browse?: DraftBrowse;
-}
-
-export interface DraftBrowse {
-  /** The history entry shown (0 is the newest). */
-  index: number;
-  /** The draft from before browsing, restored when browsing past the newest entry. */
-  stash: { text: string; selection: DraftSelection };
+  /** While browsing prompt history, the entry shown (0 is the newest). */
+  historyIndex?: number;
 }
 
 interface Drafts {
@@ -37,12 +30,12 @@ interface Drafts {
   setAttachments(agentId: string, attachments: Attachment[]): void;
   /** Fork, share, `set_editor_text`, Stop & edit: the caret goes to the end; ends browsing. */
   replace(agentId: string, text: string): void;
-  /** Prompt history: shows `text` at `selection`, with `browse` (none ends browsing). */
+  /** Prompt history: shows `text` at `selection`, entry `historyIndex` (none ends browsing). */
   recall(
     agentId: string,
     text: string,
     selection: DraftSelection,
-    browse: DraftBrowse | undefined,
+    historyIndex: number | undefined,
   ): void;
   /** Replace the selection with `ref`, spaced from its neighbours; the caret goes after it. */
   insertReference(agentId: string, ref: string): void;
@@ -82,10 +75,10 @@ export const useDrafts = create<Drafts>()((set, get) => {
         text,
         selection: caretAt(text.length),
         external: draft.external + 1,
-        browse: undefined,
+        historyIndex: undefined,
       })),
-    recall: (agentId, text, selection, browse) =>
-      update(agentId, (draft) => ({ text, selection, external: draft.external + 1, browse })),
+    recall: (agentId, text, selection, historyIndex) =>
+      update(agentId, (draft) => ({ text, selection, external: draft.external + 1, historyIndex })),
     insertReference: (agentId, ref) =>
       update(agentId, (draft) => {
         const { text } = draft;
@@ -105,7 +98,7 @@ export const useDrafts = create<Drafts>()((set, get) => {
         text: "",
         selection: caretAt(0),
         attachments: [],
-        browse: undefined,
+        historyIndex: undefined,
       })),
   };
 });

@@ -4,7 +4,6 @@ import { ThemeProvider } from "next-themes";
 import { useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useUiPrefs } from "@/store/ui-prefs";
-import { stubElementWidth, stubMatchMedia } from "@/test/dom-stubs";
 import { fixtureEditPatch } from "@/tools/testing";
 import { DiffViewer, type LineSelection } from "./diff-viewer";
 import { fileAsPatch } from "./parse-patch";
@@ -19,10 +18,9 @@ afterEach(() => {
 });
 
 describe("DiffViewer", () => {
-  it("renders the fixture patch unified on narrow screens", async () => {
-    stubMatchMedia(() => false);
+  it("renders the fixture patch unified", async () => {
     const { container } = render(<DiffViewer patch={patch()} fileName="notes.txt" />);
-    expect(await loadedDiff()).toHaveAttribute("data-mode", "unified");
+    await loadedDiff();
     expect(container.querySelector(".unified-diff-view")).not.toBeNull();
     expect(container.textContent).toContain("I like apple pie.");
     expect(container.textContent).toContain("I like banana bread.");
@@ -32,40 +30,13 @@ describe("DiffViewer", () => {
   it("renders a whole file from an all-context patch and its content", async () => {
     const content = "one\ntwo\nthree\n";
     const { container } = render(
-      <DiffViewer patch={fileAsPatch("a.ts", content)} content={content} unified />,
+      <DiffViewer patch={fileAsPatch("a.ts", content)} content={content} />,
     );
     await waitFor(() => expect(container.querySelectorAll("[data-line-new-num]")).toHaveLength(3));
     expect(container.textContent).toContain("three");
   });
 
-  it("splits from 1024px of its own width, even on a narrow viewport", async () => {
-    stubMatchMedia(() => false);
-    stubElementWidth(1024);
-    const { container } = render(<DiffViewer patch={patch()} />);
-    expect(await loadedDiff()).toHaveAttribute("data-mode", "split");
-    expect(container.querySelector(".split-diff-view")).not.toBeNull();
-  });
-
-  it("stays unified at 1023px of its own width, even on a wide viewport", async () => {
-    stubMatchMedia(() => true);
-    stubElementWidth(1023);
-    const { container } = render(<DiffViewer patch={patch()} />);
-    expect(await loadedDiff()).toHaveAttribute("data-mode", "unified");
-    expect(container.querySelector(".unified-diff-view")).not.toBeNull();
-  });
-
-  it("follows its width as it resizes", async () => {
-    const width = stubElementWidth(800);
-    render(<DiffViewer patch={patch()} />);
-    expect(await loadedDiff()).toHaveAttribute("data-mode", "unified");
-    act(() => width.resize(1200));
-    expect(await loadedDiff()).toHaveAttribute("data-mode", "split");
-    act(() => width.resize(1000));
-    expect(await loadedDiff()).toHaveAttribute("data-mode", "unified");
-  });
-
   it("follows the dark theme", async () => {
-    stubMatchMedia(() => false);
     const { container } = render(
       <ThemeProvider attribute="class" forcedTheme="dark">
         <DiffViewer patch={patch()} />
@@ -76,7 +47,6 @@ describe("DiffViewer", () => {
   });
 
   it("follows the diff font size pref", async () => {
-    stubMatchMedia(() => false);
     useUiPrefs.setState({ diffFontSize: 12 });
     const { container } = render(<DiffViewer patch={patch()} />);
     await loadedDiff();
@@ -90,7 +60,6 @@ describe("DiffViewer", () => {
   });
 
   it("guards large patches behind 'Show anyway'", async () => {
-    stubMatchMedia(() => false);
     const lines = Array.from({ length: 30 }, (_, i) => `+line ${i}`);
     const big = `--- /dev/null\n+++ big.txt\n@@ -0,0 +1,30 @@\n${lines.join("\n")}\n`;
     render(<DiffViewer patch={big} maxLines={10} />);
@@ -101,7 +70,6 @@ describe("DiffViewer", () => {
   });
 
   it("handles binary and empty patches", () => {
-    stubMatchMedia(() => false);
     const { rerender } = render(
       <DiffViewer patch={"diff --git a/x b/x\nBinary files a/x and b/x differ\n"} />,
     );
@@ -150,17 +118,6 @@ function marked(): string[] {
         `old:${cell.querySelector("[data-line-old-num]")?.getAttribute("data-line-old-num")}`
       );
     },
-  );
-}
-
-/** New-side numbers of the marked rows, in either layout. */
-function markedNew(): string[] {
-  return Array.from(
-    document.querySelectorAll(
-      ".diff-line-num.diff-multi-select-active [data-line-new-num], .diff-line-new-num.diff-multi-select-active [data-line-num]",
-    ),
-  ).map(
-    (span) => span.getAttribute("data-line-new-num") ?? span.getAttribute("data-line-num") ?? "",
   );
 }
 
@@ -242,25 +199,6 @@ describe("DiffViewer line selection", () => {
     await waitFor(() => expect(marked()).toEqual(["1", "old:2"]));
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(marked()).toEqual([]));
-  });
-
-  it("re-applies the selection after a layout switch", async () => {
-    const width = stubElementWidth(800);
-    render(
-      <DiffViewer
-        patch={editPatch}
-        selection={{ side: "new", start: 2, end: 3 }}
-        onSelectLines={() => {}}
-      />,
-    );
-    await waitFor(() => expect(markedNew()).toEqual(["2", "3"]));
-    act(() => width.resize(1200));
-    // The split view's final (non-wrapping) rows.
-    await waitFor(() => expect(document.querySelector(".split-diff-view-normal")).not.toBeNull());
-    await waitFor(() => expect(markedNew()).toEqual(["2", "3"]));
-    act(() => width.resize(800));
-    expect(await loadedDiff()).toHaveAttribute("data-mode", "unified");
-    await waitFor(() => expect(markedNew()).toEqual(["2", "3"]));
   });
 });
 

@@ -167,10 +167,7 @@ interface Draft {
   selection: { start: number; end: number };  // the textarea's, updated on select/input/blur
   attachments: Attachment[];                  // features/conversation/attachments.ts
   external: number;                           // bumped by changes made outside the composer
-  browse?: {                                  // while browsing prompt history
-    index: number;                            // the entry shown, 0 the newest
-    stash: { text: string; selection: { start: number; end: number } }; // the draft from before
-  };
+  historyIndex?: number;                      // while browsing prompt history, the entry shown, 0 the newest
 }
 
 interface Drafts {
@@ -178,7 +175,7 @@ interface Drafts {
   edit(agentId, text, selection): void;       // typing
   setAttachments(agentId, attachments): void;
   replace(agentId, text): void;               // fork, share, set_editor_text, Stop & edit; caret at the end; bumps `external`; ends browsing
-  recall(agentId, text, selection, browse): void; // prompt history; bumps `external`
+  recall(agentId, text, selection, historyIndex): void; // prompt history; bumps `external`
   insertReference(agentId, ref: string): void; // at the selection; bumps `external`
   clear(agentId): void;                       // on send; ends browsing
 }
@@ -188,7 +185,7 @@ interface Drafts {
 
 - `insertReference` replaces the selection with the reference. It adds a space before it unless it lands at the start or after whitespace, and a space after it unless whitespace follows. The caret goes after the inserted text.
 - When `external` changes, the mounted composer focuses the textarea and applies the stored selection. A composer mounting later (phone, back from the diff page) does the same if `external` changed since its last mount.
-- Prompt history (`docs/design/09-ui-overhaul.md`, "Composer") keeps its position and the stashed draft in `browse`, so leaving the conversation mid-browse loses neither. Typing and `insertReference` keep `browse`; attachments are untouched.
+- Prompt history (`docs/design/09-ui-overhaul.md`, "Composer") keeps its position in `historyIndex`, so leaving the conversation mid-browse doesn't lose it. Typing and `insertReference` keep `historyIndex`; attachments are untouched.
 - Fork (`session-actions.ts`) and share (`share-screen.tsx`) hand text over with `replace`; `useConversationUi` holds only the action-sheet state.
 
 ### Highlight overlay
@@ -220,7 +217,6 @@ interface DiffViewerProps {
   onSelectLines?: (selection: LineSelection) => void;
   selection?: LineSelection | null;            // lines to mark; null clears; undefined leaves the library's own mark
   scrollTo?: { line: number; nonce: number };  // new-side line to center
-  unified?: boolean;                           // force unified (file viewer)
   content?: string;                            // the full text of both sides (file viewer)
   flush?: boolean;                             // no border or rounding of its own (Changes tab)
 }
@@ -229,9 +225,9 @@ interface DiffViewerProps {
 With `onSelectLines`, `diff-view-impl.tsx` renders `DiffViewWithMultiSelect` (F3) and reports `onMultiSelectComplete`'s range. Without it, it renders `DiffView`. Without `selection`, a finished selection stays marked through the library's preselected lines until the next one.
 
 - **One `DiffFile` per patch.** The view's `data` is memoized on the parsed patch, and `DiffViewWithMultiSelect` is keyed on it. The library builds a new `DiffFile` whenever `data` is a new object and clears the old one, while its selection manager keeps the `DiffFile` it was created with; an inline `data` would leave the manager with a cleared file after any re-render (new props, theme, a refetch), so selections would report no lines and mark nothing. A new patch remounts the view with a new manager.
-- **`selection`** is applied through the view's ref: `clearSelection` (dropping the library's own just-finished selection), then `setPreselectedLines` with the range, or `{ old: [], new: [] }` for `null`. It is applied in an effect, after the library's own mouseup handling: the library clears the preselection on mousedown and marks only the line just tapped after calling `onMultiSelectComplete`, so a range set from inside that callback would be overwritten. The library also drops its preselection when the layout switches between split and unified, so `selection` is applied again then.
+- **`selection`** is applied through the view's ref: `clearSelection` (dropping the library's own just-finished selection), then `setPreselectedLines` with the range, or `{ old: [], new: [] }` for `null`. It is applied in an effect, after the library's own mouseup handling: the library clears the preselection on mousedown and marks only the line just tapped after calling `onMultiSelectComplete`, so a range set from inside that callback would be overwritten.
 - **Font size**: the persisted `diffFontSize` preference (`store/ui-prefs.ts`, 11, 12, 13, 14 or 16px, default 13) goes to the library's `diffViewFontSize`, which sizes the code and the line-number column, and to the plain-text fallback. Settings has a "Diff text size" section; the review panel header steps it with smaller/larger buttons.
-- **When it applies**: `selection` and `scrollTo` are applied on the view's mount and on each change (of value, or of `nonce`), once the rows exist. The view is lazy-loaded and builds its rows in its own effects, and behind the large-patch guard it mounts only after "Show anyway"; so the impl waits for the line-number cells (`[data-line-new-num]` unified, `[data-line-num]` split; for `scrollTo`, the new side's cell of that line) with `requestAnimationFrame`, giving up after 60 frames. `scrollTo` scrolls that row into view, centered.
+- **When it applies**: `selection` and `scrollTo` are applied on the view's mount and on each change (of value, or of `nonce`), once the rows exist. The view is lazy-loaded and builds its rows in its own effects, and behind the large-patch guard it mounts only after "Show anyway"; so the impl waits for the new-side line-number cells (`[data-line-new-num]`; for `scrollTo`, that line's cell) with `requestAnimationFrame`, giving up after 60 frames. `scrollTo` scrolls that row into view, centered.
 
 ### Selectable diff
 
@@ -239,7 +235,7 @@ With `onSelectLines`, `diff-view-impl.tsx` renders `DiffViewWithMultiSelect` (F3
 
 - **Desktop** (≥1024px): a click on a line number selects one line, a drag across line numbers selects a range on one side (no shift-click). Releasing the mouse inserts the reference and focuses the composer. Hovering a line shows a small `link`-coloured button with a message-plus icon on the right edge of its line-number cell, level with the line's first row. It is CSS-drawn on the cell itself (`components/diff/diff-theme.css`), so a click or drag on it is the same action as on the line number; it has no tooltip. It shows on fine pointers that hover only, never on a selected line or during a drag.
 - **Phone** (<1024px): taps on the line-number column reach the library as the browser's compatibility mouse events, each completing a one-line selection. A bar fixed at the bottom of the screen (`AddToChatBar`, rendered by the `SelectableDiff` that owns the pending selection) follows the selection. The first tap marks the start line and the bar reads "Tap the last line" with **Cancel**. The second tap on the same side marks the range from the first to the second line (either order); tapping the same line twice gives one line. The bar then shows the reference text, **Add to chat** and **Cancel**. A tap on the other side, or a third tap, starts over. A completion spanning several lines (a mouse drag in a narrow desktop window) becomes the range directly. A new patch for the diff (an auto-refresh can shift its lines) clears its pending selection. One pending selection exists at a time across the screen (`features/review/line-selection.ts`, a small Zustand store keyed by the diff instance); other diffs clear theirs. **Add to chat** inserts the reference, clears the selection and runs `onAdded`. The review page passes navigation back to `/agents/$agentId`, so each trip adds one reference; in the transcript the selection just clears.
-- Phone screens are always unified (the viewport is below 1024px), so a context line selects the new side and a deleted line the old side, as the library decides.
+- Diffs are always unified, so a context line selects the new side and a deleted line the old side, as the library decides.
 
 Transcript renderers (`tools/file-edits.tsx`) render `SelectableDiff` with the tool's path, made relative to `agent.cwd` from the conversation store.
 
@@ -296,7 +292,7 @@ R  docs/old.md → docs/new.md
 `FilesView` (`features/review/files-view.tsx`) shows the search, or the viewer once a file is open:
 
 - **Search**: the cmdk `Command` with `shouldFilter={false}`. The input is debounced 250 ms (`useDebouncedValue`), as the project picker's path field, and queries `GET files?q=` (`["agent", id, "files", q]`). It shows up to 10 results, the basename in front and the directory muted, picked with the arrow keys and Enter or a tap. An empty query shows "Type to search files". The query is kept in the review state.
-- **Viewer** (`features/review/file-viewer.tsx`): a header with the path and a back button to the search, then `GET files/content` (`["agent", id, "review", "file", path]`). Text renders through `SelectableDiff` with `unified` and a synthetic all-context patch, `fileAsPatch(path, content)` (`parse-patch.ts`): `--- path` / `+++ path` / `@@ -1,N +1,N @@` and every line prefixed with a space. The content also goes to `DiffViewer` as `content`, the library's file text for both sides: from a patch without changes alone, the library composes no lines. The old-number column is hidden by the viewer's wrapper class, `diff-single-number` (rules in `diff-theme.css`, unlayered like the library's stylesheet so they win over it). `DiffViewer`'s existing guard ("Show anyway" past 1500 lines or 400k characters) applies. `binary`, `tooLarge` (1 MB), an empty file, `file_not_found` ("This file no longer exists") and `not_a_git_repo` get messages. A `target` passes as `highlight` (marked and scrolled to once the rows render, after "Show anyway" included); a target past the file's last line opens the file without a highlight and a toast "<path> has only N lines".
+- **Viewer** (`features/review/file-viewer.tsx`): a header with the path and a back button to the search, then `GET files/content` (`["agent", id, "review", "file", path]`). Text renders through `SelectableDiff` with a synthetic all-context patch, `fileAsPatch(path, content)` (`parse-patch.ts`): `--- path` / `+++ path` / `@@ -1,N +1,N @@` and every line prefixed with a space. The content also goes to `DiffViewer` as `content`, the library's file text for both sides: from a patch without changes alone, the library composes no lines. The old-number column is hidden by the viewer's wrapper class, `diff-single-number` (rules in `diff-theme.css`, unlayered like the library's stylesheet so they win over it). `DiffViewer`'s existing guard ("Show anyway" past 1500 lines or 400k characters) applies. `binary`, `tooLarge` (1 MB), an empty file, `file_not_found` ("This file no longer exists") and `not_a_git_repo` get messages. A `target` passes as `highlight` (marked and scrolled to once the rows render, after "Show anyway" included); a target past the file's last line opens the file without a highlight and a toast "<path> has only N lines".
 - References from the viewer are `@path:N-M` (always the new side).
 
 Outside a git work tree both tabs show "This project isn't a git repository."
@@ -310,14 +306,14 @@ When `LiveRegistry` applies a `git_status` event to an opened store, or hydrates
 At ≥1024px (`useIsDesktop`), the conversation route renders the activity rail at its right edge and, when `paneOpen`, the review panel as a pane beside it:
 
 ```
-┌ sidebar ┬ conversation (50/40%)          ┬ [Changes][Files][Tree] ⟳ × (50/60%)┬──────┐
+┌ sidebar ┬ conversation                   ┬ [Changes][Files][Tree]  ⟳ ×        ┬──────┐
 │         │ header · transcript · composer │ toolbar / search · diffs, viewer   │ Chg  │
 │         │                                │ / session tree                     │ File │
 │         │                                │                                    │ Tree │
 └─────────┴────────────────────────────────┴────────────────────────────────────┴──────┘
 ```
 
-- `ConversationScreen` becomes a row: the conversation column and `ReviewPane` (`features/review/review-pane.tsx`) split the width left by the sidebar and the rail, each `h-dvh` with its own scroll: in halves with the sidebar open, 40/60 with it collapsed, so the pane takes the room the sidebar gives up (`--pane-share`, 0.5 or 0.6, set by `AppShell`). The pane can't be resized. The transcript and composer column keeps its `max-w-[46rem]` cap and padding and fits the share left to it ([`09-ui-overhaul.md`](09-ui-overhaul.md), "Layout"). The conversation outline in the transcript's right margin needs 78rem of transcript width, so the pane hides it ([`09-ui-overhaul.md`](09-ui-overhaul.md), "Conversation outline"). Scoped dialog sheets stay in the conversation column; the rail and the pane stay usable while one is open.
+- `ConversationScreen` becomes a row: the conversation column and `ReviewPane` (`features/review/review-pane.tsx`) sit side by side, each `h-dvh` with its own scroll. The conversation is half of what the open sidebar (`--sidebar-width`, 280px) and the rail leave, whether the sidebar is open or collapsed; the pane takes the rest, so collapsing the sidebar widens only the pane. The pane can't be resized. The transcript and composer column keeps its `max-w-[46rem]` cap and padding and fits the width left to it ([`09-ui-overhaul.md`](09-ui-overhaul.md), "Layout"). The conversation outline in the transcript's right margin needs 78rem of transcript width, so the pane hides it ([`09-ui-overhaul.md`](09-ui-overhaul.md), "Conversation outline"). Scoped dialog sheets stay in the conversation column; the rail and the pane stay usable while one is open.
 - **Activity rail** (`ReviewRail`, `features/review/review-rail.tsx`): a 44px column (`--rail-width`, `bg-surface-chrome`, a `border-l` hairline below its top cell), a vertical `toolbar` named "Side panel", always shown on desktop, pane open or closed. Its top cell lines up with the header row (the title bar under Window Controls Overlay) and stays empty; below it, ghost icon buttons with tooltips on the left: Guide (`BookOpenIcon`, for a conversation attached to a PR), Changes (`FileDiffIcon`), Files (`FolderTreeIcon`) and Tree (`ListTreeIcon`), named "Changes panel" and so on to tell them from the pane's tabs. A button calls `toggleTab`: it opens the pane on its tab, and the button of the tab showing closes the pane. That button is `aria-pressed`, on `sidebar-accent` with the foreground colour; the others are muted. While `gitStatus.dirty` (already in the conversation store), a `status-input` dot marks Changes, and its name ends in ", uncommitted changes".
 - The pane header holds the tabs (Guide when attached, Changes, Files, Tree), the diff text size buttons and Refresh (not on Tree) and a Close (×, "Close pane") button, which moves focus to the rail button of the tab it closes.
 - **Tree tab**: the tree view the phone's tree page shows (`TreeView`, [`03-web-client.md`](03-web-client.md), "Tree screen"), without a header of its own. Go here and Fork from here end on `/agents/$agentId`, where the pane already is, so it stays open on Tree.
@@ -380,7 +376,7 @@ Coverage per task is in [`../plan/07-code-review.md`](../plan/07-code-review.md)
 ## Limitations
 
 - References from transcript edit/write diffs are inserted as shown; later edits can shift their lines, and no commit names that version (F14).
-- The pane is usually below 1024px wide, so it shows unified diffs (F18). It can't be resized.
+- The pane can't be resized.
 - Nothing watches the working tree. Edits from an editor or a TUI pi show after the next agent turn, `!` command or Refresh (F12).
 - In agent replies, only `@path:N` is linked; bare `src/foo.ts:42` isn't (F17). References in fenced code blocks aren't linked. Each Markdown text node is scanned on its own, so a reference split by Markdown syntax outside inline code (`@pkg/__init__.py:3`, whose `__init__` becomes bold) isn't linked.
 - A conversation in a subfolder of a repo sees only that subtree's changes and files, while the header's dirty marker covers the whole repo.

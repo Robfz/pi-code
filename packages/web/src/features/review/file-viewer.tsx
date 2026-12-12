@@ -80,7 +80,6 @@ export function FileViewer({
             patch={patch}
             fileName={shown}
             content={content}
-            unified
             toReference={({ start, end }) => ({
               path: shown,
               start,

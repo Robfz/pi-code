@@ -1,8 +1,7 @@
 /**
- * Diff viewer (`docs/design/03-web-client.md`, "Diffs"): `@git-diff-view/react`, split once the
- * viewer itself is at least 1024px wide (unified below, whatever the viewport), following the
- * app theme. Large patches are guarded behind a "Show anyway" button; patches the library can't
- * render fall back to plain text. With `onSelectLines`, line numbers are selectable
+ * Diff viewer (`docs/design/03-web-client.md`, "Diffs"): `@git-diff-view/react`, always unified,
+ * following the app theme. Large patches are guarded behind a "Show anyway" button; patches the
+ * library can't render fall back to plain text. With `onSelectLines`, line numbers are selectable
  * (`docs/design/07-code-review.md`, "Diff viewer"); with `fullText`, unchanged lines expand.
  */
 
@@ -12,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useUiPrefs } from "@/store/ui-prefs";
 import { type ParsedPatch, parsePatch } from "./parse-patch";
-import { useWidthAtLeast } from "./use-width-at-least";
 
 /** Diff body lines above which rendering waits for an explicit "Show anyway". */
 export const LARGE_DIFF_LINES = 1500;
@@ -26,9 +24,6 @@ function isLarge(parsed: ParsedPatch, patch: string, maxLines: number): boolean 
 export function isLargePatch(patch: string): boolean {
   return isLarge(parsePatch(patch), patch, LARGE_DIFF_LINES);
 }
-
-/** Viewer width (px) from which the diff is split. */
-const SPLIT_MIN_WIDTH = 1024;
 
 const DiffViewImpl = lazy(() => import("./diff-view-impl"));
 
@@ -89,8 +84,6 @@ export interface DiffViewerProps {
   selection?: LineSelection | null;
   /** New-side line to center; a new `nonce` scrolls to it again. */
   scrollTo?: { line: number; nonce: number };
-  /** Unified whatever the width. */
-  unified?: boolean;
   /**
    * The file's full text, the same on both sides: the library composes no lines from a patch
    * without changes, so an all-context patch (`fileAsPatch`) needs it.
@@ -114,13 +107,11 @@ export const DiffViewer = memo(function DiffViewer({
   onSelectLines,
   selection,
   scrollTo,
-  unified = false,
   content,
   fullText,
   flush = false,
 }: DiffViewerProps) {
   const parsed = useMemo(() => parsePatch(patch, fileName), [patch, fileName]);
-  const [widthRef, wide] = useWidthAtLeast<HTMLDivElement>(SPLIT_MIN_WIDTH);
   const { resolvedTheme, forcedTheme } = useTheme();
   const [force, setForce] = useState(false);
 
@@ -149,12 +140,9 @@ export const DiffViewer = memo(function DiffViewer({
 
   const oldName = parsed.oldName ?? fileName ?? parsed.newName;
   const newName = parsed.newName ?? fileName ?? parsed.oldName;
-  const split = wide && !unified;
   return (
     <div
-      ref={widthRef}
       data-testid="diff-viewer"
-      data-mode={split ? "split" : "unified"}
       className={cn("min-w-0 overflow-hidden text-xs", !flush && "rounded-md border", className)}
     >
       <DiffErrorBoundary fallback={<PlainPatch patch={patch} />}>
@@ -163,7 +151,6 @@ export const DiffViewer = memo(function DiffViewer({
             oldName={oldName}
             newName={newName}
             hunks={parsed.hunks}
-            split={split}
             dark={(forcedTheme ?? resolvedTheme) === "dark"}
             onSelectLines={onSelectLines}
             selection={selection}
