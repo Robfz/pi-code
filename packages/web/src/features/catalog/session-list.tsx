@@ -2,7 +2,7 @@ import { type AgentInfo, recencyOf, type SessionSummary } from "@pi-code/protoco
 import { LoaderIcon, MessageSquareIcon } from "lucide-react";
 import { useMemo } from "react";
 import { StatusBadge } from "@/components/agent-status";
-import { StopOrDeleteButton } from "@/features/sessions/stop-or-delete";
+import { DeleteButton } from "@/features/sessions/delete-conversation";
 import { agentStatus } from "@/lib/agent-status";
 import { isLive } from "@/lib/agents";
 import { baseName } from "@/lib/content";
@@ -36,7 +36,7 @@ function HolderBadge({ session }: { session: SessionSummary }) {
  * Sessions as tappable rows: name (or first message), first message, project, last prompt (else
  * creation), the holding agent's status when an agent already has it. Tapping resumes it through
  * `open`; a session whose folder is missing can't be resumed unless an agent still has it. With
- * `folder`, each row gets a `×` (`StopOrDeleteButton`, following the holding agent's rule when one
+ * `folder`, each row gets a `×` (`DeleteButton`, deleting the holding agent's conversation when one
  * has it).
  */
 function SessionRows({
@@ -112,7 +112,7 @@ function SessionRows({
               <HolderBadge session={session} />
             </button>
             {folder !== undefined && (
-              <StopOrDeleteButton
+              <DeleteButton
                 title={title}
                 folder={folder}
                 file={session.file}

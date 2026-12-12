@@ -12,7 +12,7 @@ import { ProjectPicker } from "@/features/catalog/project-picker";
 import { GroupedSessionList } from "@/features/catalog/session-list";
 import { useNewConversationPicker } from "@/features/catalog/use-new-conversation-picker";
 import { ReviewPrButton } from "@/features/pr-review/pr-review-dialog";
-import { StopOrDeleteButton } from "@/features/sessions/stop-or-delete";
+import { DeleteButton } from "@/features/sessions/delete-conversation";
 import { agentStatus } from "@/lib/agent-status";
 import { errorMessage, listSessions } from "@/lib/api";
 import { baseName } from "@/lib/content";
@@ -60,7 +60,7 @@ function AgentRow({
           {content}
         </Link>
       )}
-      <StopOrDeleteButton title={title} folder={folder} agent={agent} className="mr-2" />
+      <DeleteButton title={title} folder={folder} agent={agent} className="mr-2" />
     </li>
   );
 }

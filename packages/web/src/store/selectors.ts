@@ -136,12 +136,8 @@ export const selectWorking = (s: ConversationState): boolean =>
   s.state?.isCompacting === true ||
   s.state?.isStreaming === true;
 
-/** When the active run started (`agent_start`); undefined between runs. */
-export const selectRunStartedAt = (s: ConversationState): number | undefined =>
-  s.live.run.active ? s.live.run.startedAt : undefined;
 export const selectBash = (s: ConversationState) => s.live.bash;
 export const selectAgent = (s: ConversationState) => s.agent;
-export const selectConnection = (s: ConversationState) => s.connection;
 
 const toolCallIdsOf = memoByIdentity((branch: SessionEntry[]) => {
   const ids = new Set<string>();

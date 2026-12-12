@@ -84,9 +84,7 @@
 
 :root {
   --radius: 0.625rem;
-  /* The desktop activity rail's width (`review-rail.tsx`). */
-  --rail-width: 2.75rem;
-  /* The review pane's share of the width the sidebar and the rail leave (`app-shell.tsx`). */
+  /* The review pane's share of the width the sidebar leaves (`app-shell.tsx`). */
   --pane-share: 0.5;
 }
 

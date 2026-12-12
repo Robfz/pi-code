@@ -20,21 +20,16 @@ export function useShowOpenedAgent(onOpened?: (agent: AgentInfo) => void) {
 
 /**
  * `POST /api/agents` (new conversation in a folder, or resume a session — the server returns
- * the existing agent when the session is already open), then `useShowOpenedAgent`.
+ * the existing agent when the session is already open), then `useShowOpenedAgent`; failures
+ * toast.
  */
-export function useOpenAgent({
-  toastErrors = true,
-  onOpened,
-}: {
-  toastErrors?: boolean;
-  onOpened?: (agent: AgentInfo) => void;
-} = {}) {
+export function useOpenAgent({ onOpened }: { onOpened?: (agent: AgentInfo) => void } = {}) {
   const show = useShowOpenedAgent(onOpened);
   return useMutation({
     mutationFn: (body: OpenAgentBody) => openAgent(body),
     onSuccess: show,
     onError: (error) => {
-      if (toastErrors) toast.error(errorMessage(error));
+      toast.error(errorMessage(error));
     },
   });
 }

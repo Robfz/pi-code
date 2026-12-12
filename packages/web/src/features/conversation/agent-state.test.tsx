@@ -51,7 +51,7 @@ describe("agent lifecycle states", () => {
     expect(screen.getByTestId("agent-starting")).toHaveTextContent("Starting pi…");
   });
 
-  it("exited: shows the stderr tail, restarts and stops", async () => {
+  it("exited: shows the stderr tail and restarts, with no Stop", async () => {
     const { calls } = stubFetch((call) =>
       call.url === "/api/agents/a1/restart"
         ? [200, { agent: makeAgent({ status: "starting" }) }]
@@ -66,9 +66,9 @@ describe("agent lifecycle states", () => {
     expect(panel).toHaveTextContent("pi exited with code 1");
     expect(panel).toHaveTextContent("boom");
     expect(panel).toHaveTextContent("stack line");
+    expect(screen.queryByRole("button", { name: /Stop/ })).toBeNull();
 
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /Restart/ }));
+    await userEvent.setup().click(screen.getByRole("button", { name: /Restart/ }));
     await waitFor(() =>
       expect(calls.map((c) => [c.method, c.url])).toContainEqual([
         "POST",
@@ -76,11 +76,6 @@ describe("agent lifecycle states", () => {
       ]),
     );
     expect(store.getState().agent.status).toBe("exited");
-
-    await user.click(await screen.findByRole("button", { name: /Stop/ }));
-    await waitFor(() =>
-      expect(calls.map((c) => [c.method, c.url])).toContainEqual(["DELETE", "/api/agents/a1"]),
-    );
-    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    expect(calls.some((c) => c.method === "DELETE")).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 /**
- * Client-only UI state of the conversation screen, shared by the header menu, the composer's
- * slash commands, the status bar and the tree screen: which action sheet is open.
+ * Client-only UI state of the conversation screen, shared by the composer and its slash
+ * commands, the status bar and the tree screen: which action sheet is open.
  * Keyed by agent id so state never leaks into another conversation. Composer drafts live in
  * `store/drafts.ts`.
  */

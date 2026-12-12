@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentInfo, AgentStatus } from "@pi-code/protocol";
@@ -12,6 +12,7 @@ import { PrService } from "../pr/pr-service.ts";
 import { RepoRegistry } from "../store/repo-registry.ts";
 import { SidebarStateStore } from "../store/sidebar-state.ts";
 import { testGuides } from "../testing/guides.ts";
+import { git, makeLayoutRepo } from "../testing/layout-repo.ts";
 import { fakePiCommand, isAlive } from "../testing/stub-process.ts";
 import {
   AgentManager,
@@ -219,6 +220,53 @@ describe("AgentManager + /api/agents (fake pi)", () => {
     await manager.closeAll();
     expect(pids.map(isAlive)).toEqual([false, false]);
     expect(manager.list()).toEqual([]);
+  });
+});
+
+describe("container folders", () => {
+  /** A session file in `$HOME` whose header cwd is `cwd`. */
+  function writeSession(name: string, cwd: string): string {
+    const file = join(home, `${name}.jsonl`);
+    const header = { type: "session", version: 3, id: name, timestamp: new Date(0), cwd };
+    writeFileSync(file, `${JSON.stringify(header)}\n`);
+    return file;
+  }
+
+  it("refuses a new conversation in a container, naming its main checkout", async () => {
+    const repos = [
+      makeLayoutRepo(home, "a"),
+      makeLayoutRepo(home, "b", { branches: ["master"], checkout: "master" }),
+    ];
+    for (const { repo, main } of repos) {
+      const res = await api("POST", "/api/agents", { cwd: repo });
+      expect(res.status, repo).toBe(400);
+      expect(await errorOf(res), repo).toEqual({
+        code: "container_folder",
+        message: `${repo} is a repo's container folder; start conversations in its main checkout, ${main}`,
+        main,
+      });
+    }
+    expect(manager.list()).toEqual([]);
+  });
+
+  it("opens the main checkout, a linked worktree and a plain folder", async () => {
+    const container = makeLayoutRepo(home, "a");
+    const dotted = makeLayoutRepo(home, "d", { dotWorktrees: true });
+    const linked = join(container.repo, "wt");
+    git(container.main, "worktree", "add", "-q", "-b", "wt", linked);
+    for (const cwd of [container.main, dotted.main, linked, project]) {
+      expect((await manager.open({ cwd })).cwd).toBe(cwd);
+    }
+  });
+
+  it("resumes and restarts a container's existing conversations", async () => {
+    makeManager(() => ({ bin: process.execPath, args: ["-e", "process.exit(1)"] }));
+    const { repo } = makeLayoutRepo(home, "a");
+    const { agent, existing } = await manager.openSession(writeSession("legacy", repo));
+    expect(existing).toBe(false);
+    expect(agent.cwd).toBe(repo);
+    await waitForStatus(agent.id, "exited");
+    expect((await manager.restart(agent.id)).status).toBe("starting");
   });
 });
 

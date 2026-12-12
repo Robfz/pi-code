@@ -37,23 +37,61 @@ export function isPinned(page: Page): Promise<boolean> {
   }, PINNED_SLACK_PX);
 }
 
-/** Desktop: opens the review pane (Changes) from the side panel toolbar; returns the pane. */
+/**
+ * Desktop: opens the review pane from the conversation header's side-pane toggle, on its stored
+ * tab (Changes by default); returns the pane.
+ */
 export async function openReviewPane(page: Page): Promise<Locator> {
-  await page
-    .getByRole("toolbar", { name: "Side panel" })
-    .getByRole("button", { name: /^Changes panel/ })
-    .click();
+  await page.getByRole("button", { name: /^Toggle side pane/ }).click();
   const pane = page.getByRole("complementary", { name: "Review" });
   await expect(pane).toBeVisible();
   return pane;
 }
 
-/** Desktop: the sidebar row of a project's conversation (each test project has one). */
-export function sidebarRow(page: Page, project: { name: string }): Locator {
-  return page
-    .getByRole("navigation", { name: "Conversations" })
-    .getByRole("group", { name: project.name, exact: true })
-    .getByTestId("sidebar-row");
+/** The sidebar: docked on desktop, in the conversations sheet on phones. */
+export function sidebar(page: Page): Locator {
+  return page.getByRole("navigation", { name: "Conversations" });
+}
+
+/** The sidebar tree's row of a project's folder (each test project has a unique basename). */
+export function folderRow(page: Page, project: { name: string }): Locator {
+  return sidebar(page)
+    .getByRole("list", { name: "Folders" })
+    .getByTestId("sidebar-folder")
+    .filter({
+      has: page
+        .getByTestId("sidebar-folder-label")
+        .and(page.getByText(project.name, { exact: true })),
+    });
+}
+
+/** The sidebar's Active row of a live agent. */
+export function activeRow(page: Page, agentId: string): Locator {
+  return sidebar(page)
+    .getByRole("group", { name: "Active" })
+    .getByTestId("sidebar-row")
+    .filter({ has: page.locator(`a[href="/agents/${agentId}"]`) });
+}
+
+/** The conversation header's tab strip. */
+export function conversationTabs(page: Page): Locator {
+  return page.getByRole("navigation", { name: "Conversation tabs" });
+}
+
+/** The header's tab of the conversation titled `title`. */
+export function conversationTab(page: Page, title: string): Locator {
+  return conversationTabs(page).getByTestId("conversation-tab").filter({ hasText: title });
+}
+
+/**
+ * The connection indicator in the sidebar's footer; on phones, opens the conversations sheet
+ * first (close it with Escape).
+ */
+export async function connectionIndicator(page: Page): Promise<Locator> {
+  if ((await sidebar(page).count()) === 0) {
+    await page.getByRole("button", { name: "Conversations", exact: true }).click();
+  }
+  return sidebar(page).getByTestId("connection");
 }
 
 /**
