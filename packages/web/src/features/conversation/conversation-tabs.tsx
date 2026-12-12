@@ -121,11 +121,14 @@ export function ConversationTabs({
       >
         {tabs.map((row) => {
           const current = row.agent !== undefined && row.agent.id === agentId;
+          const status = tabStatus(row, conversation.pending?.key === row.key);
           const content = (
             <>
-              <span className="flex size-4 shrink-0 items-center justify-center">
-                <StatusMark status={tabStatus(row, conversation.pending?.key === row.key)} />
-              </span>
+              {status !== "closed" && (
+                <span className="flex size-4 shrink-0 items-center justify-center">
+                  <StatusMark status={status} />
+                </span>
+              )}
               <span className="min-w-0 truncate">{row.title}</span>
             </>
           );
