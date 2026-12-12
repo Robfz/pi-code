@@ -94,7 +94,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     className={cn(
                       "sticky top-0 flex h-dvh shrink-0 flex-col border-r bg-sidebar",
                       sidebarOpen
-                        ? "w-[280px] pt-[env(safe-area-inset-top)] [--titlebar-right:calc(100vw-280px)]"
+                        ? "w-(--sidebar-width) pt-[env(safe-area-inset-top)] [--titlebar-right:calc(100vw-var(--sidebar-width))]"
                         : "w-10 items-center pt-[max(0.25rem,env(safe-area-inset-top),env(titlebar-area-height,0px))]",
                     )}
                   >
@@ -119,10 +119,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   className={cn(
                     "min-w-0 flex-1",
                     desktop &&
-                      (sidebarOpen
-                        ? "[--titlebar-left:280px]"
-                        : // The review pane takes the room the sidebar gives up.
-                          "[--pane-share:0.6] [--titlebar-left:2.5rem]"),
+                      (sidebarOpen ? "[--titlebar-left:var(--sidebar-width)]" : "[--titlebar-left:2.5rem]"),
                   )}
                 >
                   <OfflineBanner />
