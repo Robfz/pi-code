@@ -33,7 +33,6 @@ function renderApp(
 }
 
 const sidebar = () => screen.queryByRole("navigation", { name: "Conversations" });
-const tabsNav = () => screen.queryByRole("navigation", { name: "Conversation tabs" });
 const toggle = () => screen.getByRole("button", { name: "Toggle sidebar" });
 /** The sidebar's Active section (live rows also show in their project groups). */
 const active = (container: HTMLElement) =>
@@ -106,41 +105,33 @@ describe("desktop shell (≥1024px)", () => {
     expect(sidebar()).toBeInTheDocument();
   });
 
-  it("shows the live conversations as tabs in the header while the sidebar is collapsed", async () => {
-    const newer = makeAgent({ ...beta, startedAt: "2026-01-02T00:00:00.000Z" });
-    const router = renderApp("/agents/a2", { desktop: true, agents: [alpha, newer] });
-    sendBaseline([newer, alpha]);
-    const header = (await screen.findByRole("heading", { name: "Beta work" })).closest(
-      "header",
-    ) as HTMLElement;
-    expect(tabsNav()).toBeNull();
-
+  it("collapses to the strip: Active entries by position, connection, Open folder, Settings", async () => {
+    const router = renderApp("/agents/a2", { desktop: true });
+    sendBaseline([alpha, beta]);
+    await screen.findByRole("heading", { name: "Beta work" });
     const user = userEvent.setup();
     await user.click(toggle());
-    const tabs = within(header).getByRole("navigation", { name: "Conversation tabs" });
+    const aside = document.getElementById("app-sidebar") as HTMLElement;
+    const strip = within(aside).getByRole("navigation", { name: "Active conversations" });
     expect(
-      within(tabs)
+      within(strip)
         .getAllByRole("link")
-        .map((tab) => tab.textContent),
-    ).toEqual(["Alpha work", "Beta work"]);
-    expect(within(tabs).getByRole("link", { name: /Beta work/ })).toHaveAttribute(
+        .map((link) => link.getAttribute("aria-label")),
+    ).toEqual(["1 Alpha work (alpha), Idle", "2 Beta work (beta), Idle"]);
+    expect(within(strip).getByRole("link", { name: /Beta work/ })).toHaveAttribute(
       "aria-current",
       "page",
     );
-    expect(screen.getByRole("heading", { level: 1, name: "Beta work" })).toBeInTheDocument();
-
-    await user.click(within(tabs).getByRole("link", { name: /Alpha work/ }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1"));
-    await waitFor(() =>
-      expect(within(tabs).getByRole("link", { name: /Alpha work/ })).toHaveAttribute(
-        "aria-current",
-        "page",
-      ),
+    expect(within(aside).getByTestId("connection")).toBeInTheDocument();
+    expect(within(aside).getByRole("link", { name: "Settings" })).toHaveAttribute(
+      "href",
+      "/settings",
     );
-
-    await user.click(toggle());
-    expect(tabsNav()).toBeNull();
-    expect(screen.getByRole("heading", { level: 1, name: "Alpha work" })).toBeInTheDocument();
+    await user.click(within(strip).getByRole("link", { name: /Alpha work/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1"));
+    await user.click(within(aside).getByRole("button", { name: "Open folder" }));
+    const picker = await screen.findByTestId("project-picker");
+    expect(within(picker).getByRole("heading", { name: "Open folder" })).toBeInTheDocument();
   });
 
   it("scrolls the current conversation's tab into view", async () => {
@@ -149,15 +140,14 @@ describe("desktop shell (≥1024px)", () => {
       scrolled.push(this.textContent ?? "");
     });
     try {
-      const newer = makeAgent({ ...beta, startedAt: "2026-01-02T00:00:00.000Z" });
-      renderApp("/agents/a2", { desktop: true, agents: [alpha, newer] });
-      sendBaseline([newer, alpha]);
+      const sibling = makeAgent({ ...beta, cwd: alpha.cwd, startedAt: "2026-01-02T00:00:00.000Z" });
+      renderApp("/agents/a2", { desktop: true, agents: [alpha, sibling] });
+      sendBaseline([sibling, alpha]);
       await screen.findByRole("heading", { name: "Beta work" });
-      const user = userEvent.setup();
-      await user.click(toggle());
+      const tabs = screen.getByRole("navigation", { name: "Conversation tabs" });
       await waitFor(() => expect(scrolled).toEqual(["Beta work"]));
 
-      await user.click(screen.getByRole("link", { name: /Alpha work/ }));
+      await userEvent.setup().click(within(tabs).getByRole("link", { name: /Alpha work/ }));
       await waitFor(() => expect(scrolled.at(-1)).toBe("Alpha work"));
     } finally {
       delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
@@ -193,20 +183,21 @@ describe("desktop shell (≥1024px)", () => {
     expect(toggle()).toHaveFocus();
   });
 
-  it("has the keyboard shortcuts button beside the toggle, docked and in the rail", async () => {
+  it("has the keyboard shortcuts button beside the toggle in the docked sidebar only", async () => {
     renderApp("/settings", { desktop: true });
     await screen.findByRole("heading", { name: "Settings" });
-    const shortcuts = () => screen.getByRole("button", { name: "Keyboard shortcuts" });
+    const shortcuts = () => screen.queryByRole("button", { name: "Keyboard shortcuts" });
     expect(shortcuts()).toHaveAttribute("title", "Keyboard shortcuts");
-    expect(shortcuts().parentElement).toBe(toggle().parentElement);
+    expect(shortcuts()?.parentElement).toBe(toggle().parentElement);
     expect(toggle().nextElementSibling).toBe(shortcuts());
     expect(shortcuts()).toHaveClass("ml-auto");
 
     const user = userEvent.setup();
-    await user.click(toggle());
-    expect(toggle().nextElementSibling).toBe(shortcuts());
-    await user.click(shortcuts());
+    await user.click(shortcuts() as HTMLElement);
     expect(await screen.findByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(toggle());
+    expect(shortcuts()).toBeNull();
   });
 
   describe("sidebar shortcut", () => {

@@ -5,6 +5,7 @@ export const API_ERROR_STATUS = {
   command_not_allowed: 400,
   streaming_behavior_required: 400,
   not_in_layout: 400,
+  container_folder: 400,
   not_a_worktree: 400,
   session_not_listed: 400,
   not_a_github_repo: 400,
@@ -32,9 +33,20 @@ export const API_ERROR_STATUS = {
 
 export type ApiErrorCode = keyof typeof API_ERROR_STATUS;
 
-/** Error response body: `{ error: { code, message } }`. */
+/** The extra fields a code's errors carry beside `code` and `message`; most codes have none. */
+export interface ApiErrorDetails {
+  /** `main`: the container's main checkout, where its conversations start. */
+  container_folder: { main: string };
+}
+
+/** The extra fields of `code`'s errors (`ApiErrorDetails`); none for the other codes. */
+export type ApiErrorDetailsOf<C extends string> = C extends keyof ApiErrorDetails
+  ? ApiErrorDetails[C]
+  : Record<never, never>;
+
+/** Error response body: `{ error: { code, message } }`, plus the code's `ApiErrorDetails`. */
 export interface ApiError {
-  error: { code: ApiErrorCode; message: string };
+  error: { code: ApiErrorCode; message: string } & Readonly<Record<string, unknown>>;
 }
 
 export function isApiError(value: unknown): value is ApiError {

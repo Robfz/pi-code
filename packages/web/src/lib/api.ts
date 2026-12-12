@@ -41,26 +41,43 @@ import type {
   UiResponseBody,
   VapidKeyResponse,
 } from "@pi-code/protocol";
-import { isApiError } from "@pi-code/protocol";
+import { type ApiErrorDetailsOf, isApiError } from "@pi-code/protocol";
 
 function origin(): string {
   return typeof window === "undefined" ? "http://localhost" : window.location.origin;
 }
 
-/** Non-2xx response. `code` is the contract error code (or `http_<status>` when absent). */
+/**
+ * Non-2xx response. `code` is the contract error code (or `http_<status>` when absent);
+ * `details` the envelope's other fields (`ApiErrorDetails`).
+ */
 export class ApiRequestError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly details: Readonly<Record<string, unknown>>;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details: Readonly<Record<string, unknown>> = {},
+  ) {
     super(message);
     this.name = "ApiRequestError";
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
-export function isApiRequestError(error: unknown, code?: string): error is ApiRequestError {
+/**
+ * `error` is an `ApiRequestError`, with `code` when given, and so with that code's details, each
+ * of which a response may still leave out.
+ */
+export function isApiRequestError<C extends string>(
+  error: unknown,
+  code?: C,
+): error is ApiRequestError & { code: C; details: Partial<ApiErrorDetailsOf<C>> } {
   return error instanceof ApiRequestError && (code === undefined || error.code === code);
 }
 
@@ -83,7 +100,10 @@ async function toError(res: Response): Promise<ApiRequestError> {
   } catch {
     body = undefined;
   }
-  if (isApiError(body)) return new ApiRequestError(res.status, body.error.code, body.error.message);
+  if (isApiError(body)) {
+    const { code, message, ...details } = body.error;
+    return new ApiRequestError(res.status, code, message, details);
+  }
   // Error codes outside the protocol's list (e.g. the server's `not_found`, `internal`).
   const error = (body as { error?: { code?: unknown; message?: unknown } } | undefined)?.error;
   if (typeof error?.code === "string") {

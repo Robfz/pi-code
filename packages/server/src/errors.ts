@@ -1,4 +1,4 @@
-import { API_ERROR_STATUS, type ApiErrorCode } from "@pi-code/protocol";
+import { API_ERROR_STATUS, type ApiErrorCode, type ApiErrorDetails } from "@pi-code/protocol";
 
 /**
  * Contract error codes plus two server-internal ones: `not_found` (no such route) and
@@ -7,8 +7,13 @@ import { API_ERROR_STATUS, type ApiErrorCode } from "@pi-code/protocol";
 type ErrorCode = ApiErrorCode | "not_found" | "internal";
 
 export interface ErrorEnvelope {
-  error: { code: ErrorCode; message: string };
+  error: { code: ErrorCode; message: string } & Partial<ApiErrorDetails[keyof ApiErrorDetails]>;
 }
+
+/** The details argument a code takes: its `ApiErrorDetails`, none for the other codes. */
+type DetailsArgs<C extends ErrorCode> = C extends keyof ApiErrorDetails
+  ? [details: ApiErrorDetails[C]]
+  : [];
 
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
   ...API_ERROR_STATUS,
@@ -17,13 +22,15 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
 };
 
 /** An error with a contract error code; the HTTP layer renders it as the error envelope. */
-export class ApiError extends Error {
-  readonly code: ErrorCode;
+export class ApiError<C extends ErrorCode = ErrorCode> extends Error {
+  readonly code: C;
+  private readonly details: DetailsArgs<C>;
 
-  constructor(code: ErrorCode, message: string) {
+  constructor(code: C, message: string, ...details: DetailsArgs<C>) {
     super(message);
     this.name = "ApiError";
     this.code = code;
+    this.details = details;
   }
 
   get status(): number {
@@ -31,7 +38,7 @@ export class ApiError extends Error {
   }
 
   toJSON(): ErrorEnvelope {
-    return errorEnvelope(this.code, this.message);
+    return { error: { ...this.details[0], code: this.code, message: this.message } };
   }
 }
 

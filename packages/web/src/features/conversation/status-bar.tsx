@@ -47,8 +47,8 @@ function ContextBar({ percent }: { percent: number | null | undefined }) {
 }
 
 /**
- * "Working" while the run is active, compacting or retrying; below 640px only, where the header
- * hides its own timed run state.
+ * "Working" while the run is active, compacting or retrying; below 640px only, where the current
+ * tab's spinner is hard to spot.
  */
 export function RunIndicator() {
   const working = useConversation(selectWorking);

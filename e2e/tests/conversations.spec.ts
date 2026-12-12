@@ -2,7 +2,15 @@ import { existsSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { HISTORY, SHORT_ANSWER } from "../harness/fixtures/generate.ts";
 import { expect, test } from "../harness/test.ts";
-import { composer, sendPrompt, sidebarRow } from "../harness/ui.ts";
+import {
+  activeRow,
+  composer,
+  conversationTab,
+  conversationTabs,
+  folderRow,
+  sendPrompt,
+  sidebar,
+} from "../harness/ui.ts";
 
 /** The conversation id in the page's URL (`/agents/<id>`). */
 function agentIdOf(page: Page): string {
@@ -21,15 +29,15 @@ async function expectTranscript(page: Page, prompt: string, reply: string): Prom
   await expect(page.getByTestId("assistant-text")).toContainText(reply);
 }
 
-/** Starts a conversation in `cwd` from the open New conversation sheet. */
-async function startIn(page: Page, cwd: string): Promise<void> {
-  const sheet = page.getByRole("dialog", { name: "New conversation" });
+/** Starts a conversation in `cwd` from the open project picker, titled `title`. */
+async function startIn(page: Page, cwd: string, title = "New conversation"): Promise<void> {
+  const sheet = page.getByRole("dialog", { name: title });
   await sheet.getByRole("textbox", { name: "Folder path" }).fill(cwd);
   await sheet.getByRole("button", { name: "Start", exact: true }).click();
   await expect(sheet).toBeHidden();
 }
 
-test("desktop: the sidebar opens, switches and follows conversations", async ({
+test("desktop: folder rows and tabs open, switch, follow and delete conversations", async ({
   app,
   page,
 }, testInfo) => {
@@ -40,53 +48,72 @@ test("desktop: the sidebar opens, switches and follows conversations", async ({
   const fresh = app.project({ kind: "short-answer", speed: 0.5 });
 
   await page.goto("/");
-  const sidebar = page.getByRole("navigation", { name: "Conversations" });
-  const row = (project: { name: string }) => sidebarRow(page, project);
-  await expect(row(first).getByTestId("sidebar-row-title")).toHaveText(first.prompt);
-  await expect(row(second).getByTestId("sidebar-row-title")).toHaveText(second.prompt);
+  const row = (project: { name: string }) => folderRow(page, project);
+  const select = (project: { name: string }) => row(project).getByRole("button").first();
+  await expect(row(first)).toBeVisible();
+  await expect(row(second)).toBeVisible();
+  // The tree lists folders, not their conversations.
+  await expect(sidebar(page).getByText(first.prompt)).toHaveCount(0);
 
-  await row(first).getByTestId("sidebar-row-title").click();
+  // Selecting a folder resumes its latest conversation, the current tab of its strip.
+  await select(first).click();
   await expectTranscript(page, first.prompt, HISTORY_END);
   const firstId = agentIdOf(page);
+  await expect(conversationTab(page, first.prompt).getByRole("link")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(select(first)).toHaveAttribute("aria-current", "page");
 
-  await row(second).getByTestId("sidebar-row-title").click();
+  await select(second).click();
   await expectTranscript(page, second.prompt, HISTORY_END);
   const secondId = agentIdOf(page);
   expect(secondId).not.toBe(firstId);
+  await expect(select(second)).toHaveAttribute("aria-current", "page");
+  await expect(select(first)).not.toHaveAttribute("aria-current", "page");
 
-  // The first is now an open conversation: its row links to it.
-  await row(first).getByRole("link").click();
+  // Both run now: an Active row jumps to its folder with its tab selected.
+  await activeRow(page, firstId).getByRole("link").click();
   await expect(page).toHaveURL(`/agents/${firstId}`);
   await expectTranscript(page, first.prompt, HISTORY_END);
-  await expect(row(first).getByRole("link")).toHaveAttribute("aria-current", "page");
-  await expect(row(second).getByRole("link")).not.toHaveAttribute("aria-current", "page");
+  await expect(select(first)).toHaveAttribute("aria-current", "page");
+  await expect(activeRow(page, firstId).getByRole("button")).toHaveCount(0);
 
-  await sidebar.getByRole("button", { name: "New conversation", exact: true }).click();
-  await startIn(page, fresh.cwd);
+  // Open folder: the project picker starts a conversation there.
+  await sidebar(page).getByRole("button", { name: "Open folder", exact: true }).click();
+  await startIn(page, fresh.cwd, "Open folder");
   await expect(page).toHaveURL(/\/agents\/[^/]+$/);
-  expect(agentIdOf(page)).not.toBe(firstId);
+  const freshId = agentIdOf(page);
+  expect(freshId).not.toBe(firstId);
   await expect(composer(page)).toBeEnabled();
   await sendPrompt(page, fresh.prompt);
-  await expect(row(fresh).getByRole("img", { name: "Working" })).toBeVisible();
+  const freshTab = conversationTabs(page).getByTestId("conversation-tab");
+  await expect(freshTab.getByRole("img", { name: "Working" })).toBeVisible();
+  await expect(activeRow(page, freshId).getByRole("img", { name: "Working" })).toBeVisible();
   await expectTranscript(page, fresh.prompt, SHORT_ANSWER.text);
   // Seen while it finished: Idle, not Finished.
-  await expect(row(fresh).getByRole("img", { name: "Idle" })).toBeVisible();
+  await expect(freshTab.getByRole("img", { name: "Idle" })).toBeVisible();
 
   // A session written by another pi shows up through the catalog watcher.
   const added = app.seedSession();
-  await expect(row(added).getByTestId("sidebar-row-title")).toHaveText(added.prompt);
+  await expect(row(added)).toBeVisible();
 
-  await row(second)
-    .getByRole("button", { name: `Stop or delete ${second.prompt} (${second.name})`, exact: true })
+  // A tab's × deletes after confirming; the folder stays on screen with no tab selected.
+  await activeRow(page, secondId).getByRole("link").click();
+  await expect(page).toHaveURL(`/agents/${secondId}`);
+  await conversationTab(page, second.prompt)
+    .getByRole("button", { name: `Delete ${second.prompt}`, exact: true })
     .click();
-  const confirm = page.getByRole("dialog", { name: `Stop or delete ${second.prompt}?` });
+  const confirm = page.getByRole("dialog", { name: `Delete ${second.prompt}?` });
   await confirm.getByRole("button", { name: "Delete", exact: true }).click();
   await expect.poll(() => existsSync(second.sessionFile)).toBe(false);
+  await expect(page).toHaveURL(/\/folder\?cwd=/);
+  await expect(page.getByText(`No conversation open in ${second.name}`)).toBeVisible();
   await expect(row(second)).toHaveCount(0);
   await expect(row(first)).toHaveCount(1);
 });
 
-test("mobile: Home and the sessions list open, switch and follow conversations", async ({
+test("mobile: Home, the sessions list, the sheet and tabs open, switch and follow conversations", async ({
   app,
   page,
 }, testInfo) => {
@@ -111,12 +138,28 @@ test("mobile: Home and the sessions list open, switch and follow conversations",
   await openFromSessions(first);
   await expectTranscript(page, first.prompt, HISTORY_END);
   const firstId = agentIdOf(page);
+  // The header's strip: the folder's one tab, current, its × the only one.
+  const tab = conversationTab(page, first.prompt);
+  await expect(tab.getByRole("link")).toHaveAttribute("aria-current", "page");
+  await expect(
+    tab.getByRole("button", { name: `Delete ${first.prompt}`, exact: true }),
+  ).toBeVisible();
 
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await openFromSessions(second);
   await expectTranscript(page, second.prompt, HISTORY_END);
   const secondId = agentIdOf(page);
   expect(secondId).not.toBe(firstId);
+
+  // The conversations sheet: Active rows and folder rows; selecting one closes it.
+  await page.getByRole("button", { name: "Conversations", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Conversations" });
+  await expect(activeRow(page, firstId)).toBeVisible();
+  await expect(activeRow(page, secondId).getByRole("link")).toHaveAttribute("aria-current", "page");
+  await folderRow(page, first).getByRole("button").first().click();
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL(`/agents/${firstId}`);
+  await expectTranscript(page, first.prompt, HISTORY_END);
 
   await page.getByRole("link", { name: "Home", exact: true }).click();
   const open = page.getByRole("list", { name: "Open conversations" });
@@ -147,9 +190,13 @@ test("mobile: Home and the sessions list open, switch and follow conversations",
   await expect(folder(added).getByTestId("session-row")).toContainText(added.prompt);
   await expect(folder(first).getByTestId("session-row")).toContainText("Idle");
 
-  // A session no agent holds is deleted at once.
+  // Every × asks first.
   await folder(added)
     .getByRole("button", { name: `Delete ${added.prompt} (${added.name})`, exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: `Delete ${added.prompt}?` })
+    .getByRole("button", { name: "Delete", exact: true })
     .click();
   await expect.poll(() => existsSync(added.sessionFile)).toBe(false);
   await expect(folder(added)).toHaveCount(0);

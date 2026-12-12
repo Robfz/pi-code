@@ -7,9 +7,11 @@ import {
   agentMatches,
   allRows,
   buildSidebarGroups,
+  folderOf,
+  folderTabs,
   hiddenMarks,
   liveBranch,
-  tabRows,
+  rowOpenable,
 } from "./sidebar-model";
 
 function session(patch: Partial<SessionSummary> & { file: string }): SessionSummary {
@@ -519,47 +521,164 @@ describe("activeRows", () => {
   });
 });
 
-describe("tabRows", () => {
-  const tabs = (agents: AgentInfo[], currentId?: string, sessions: SessionSummary[] = []) =>
-    tabRows(buildSidebarGroups({ agents, sessions }), currentId).map((r) => r.key);
+describe("folderTabs", () => {
+  const repo = "/home/me/pi-code";
+  const main = `${repo}/main`;
+  const layout = (role: "container" | "main" | "worktree", missing = false) => ({
+    repo,
+    role,
+    main,
+    worktrees: repo,
+    ...(missing ? { missing: true as const } : {}),
+  });
+  const tabs = (args: Parameters<typeof buildSidebarGroups>[0], cwd: string) =>
+    folderTabs(buildSidebarGroups(args), cwd).map((r) => r.key);
 
-  it("orders live agents by start, then id, whatever their prompts", () => {
-    const agents = [
-      makeAgent({ id: "b", cwd: "/home/me/beta", startedAt: at(2), sessionFile: "f-b" }),
-      makeAgent({ id: "late", cwd: "/home/me/alpha", startedAt: at(3) }),
-      makeAgent({ id: "a", cwd: "/home/me/gamma", startedAt: at(2) }),
-      makeAgent({ id: "first", cwd: "/home/me/beta", startedAt: at(1), sessionFile: "f-first" }),
-      makeAgent({ id: "gone", status: "exited", startedAt: at(1) }),
-    ];
-    expect(tabs(agents)).toEqual(["first", "a", "b", "late"]);
-    // Prompting reorders the Active section, not the tabs.
-    const prompted = [
-      session({ file: "f-b", cwd: "/home/me/beta", lastPromptAt: at(9) }),
-      session({ file: "f-first", cwd: "/home/me/beta", lastPromptAt: at(5) }),
-    ];
-    expect(
-      activeRows(buildSidebarGroups({ agents, sessions: prompted })).map((r) => r.key),
-    ).toEqual(["b", "first", "late", "a"]);
-    expect(tabs(agents, undefined, prompted)).toEqual(["first", "a", "b", "late"]);
+  it("lists the rows of each folder kind: plain folder, main checkout, worktree, container", () => {
+    const args = {
+      agents: [
+        makeAgent({ id: "plain", cwd: "/home/me/notes" }),
+        makeAgent({ id: "main", cwd: main, layout: layout("main") }),
+        makeAgent({ id: "wt", cwd: `${repo}/spike`, layout: layout("worktree") }),
+        makeAgent({ id: "legacy", cwd: repo, layout: layout("container") }),
+      ],
+      sessions: [
+        session({ file: "s-main", cwd: main, layout: layout("main") }),
+        session({ file: "s-legacy", cwd: repo, layout: layout("container") }),
+      ],
+    };
+    expect(tabs(args, "/home/me/notes")).toEqual(["plain"]);
+    expect(tabs(args, main)).toEqual(["main", "s-main"]);
+    expect(tabs(args, `${repo}/spike`)).toEqual(["wt"]);
+    expect(tabs(args, repo)).toEqual(["legacy", "s-legacy"]);
+    expect(tabs(args, "/home/me/elsewhere")).toEqual([]);
   });
 
-  it("appends a new conversation", () => {
+  it("orders by creation, an agent's from its session, else its start; ties by key", () => {
     const agents = [
-      makeAgent({ id: "z", startedAt: at(1) }),
-      makeAgent({ id: "y", startedAt: at(2) }),
+      // Restarted on day 9 into a session created on day 1.
+      makeAgent({ id: "restarted", startedAt: at(9), sessionFile: "f-old" }),
+      // No session file listed yet: its start counts.
+      makeAgent({ id: "fresh", startedAt: at(5) }),
+      makeAgent({ id: "b-tie", startedAt: at(3) }),
     ];
-    expect(tabs(agents)).toEqual(["z", "y"]);
-    expect(tabs([...agents, makeAgent({ id: "a", startedAt: at(3) })])).toEqual(["z", "y", "a"]);
+    const sessions = [
+      session({ file: "f-old", createdAt: at(1), lastPromptAt: at(10) }),
+      session({ file: "a-tie", createdAt: at(3) }),
+      session({ file: "free", createdAt: at(4), lastPromptAt: at(11) }),
+    ];
+    const cwd = "/home/me/project";
+    expect(tabs({ agents, sessions }, cwd)).toEqual([
+      "restarted",
+      "a-tie",
+      "b-tie",
+      "free",
+      "fresh",
+    ]);
+    // Prompting and restarting again move nothing; a new conversation comes last.
+    const later = [
+      { ...agents[0], startedAt: at(12) } as AgentInfo,
+      ...agents.slice(1),
+      makeAgent({ id: "new", startedAt: at(13) }),
+    ];
+    const prompted = sessions.map((s) => ({ ...s, lastPromptAt: at(14) }));
+    expect(tabs({ agents: later, sessions: prompted }, cwd)).toEqual([
+      "restarted",
+      "a-tie",
+      "b-tie",
+      "free",
+      "fresh",
+      "new",
+    ]);
+  });
+});
+
+describe("folderOf", () => {
+  const repo = "/home/me/pi-code";
+  const layout = (role: "container" | "main" | "worktree", missing = false) => ({
+    repo,
+    role,
+    main: `${repo}/main`,
+    worktrees: repo,
+    ...(missing ? { missing: true as const } : {}),
   });
 
-  it("puts the current conversation last when it has exited, and only it", () => {
-    const agents = [
-      makeAgent({ id: "old", status: "exited", startedAt: at(1) }),
-      makeAgent({ id: "other", status: "exited", startedAt: at(1) }),
-      makeAgent({ id: "live", startedAt: at(2) }),
-    ];
-    expect(tabs(agents, "old")).toEqual(["live", "old"]);
-    expect(tabs(agents, "live")).toEqual(["live"]);
-    expect(tabs(agents, "unknown")).toEqual(["live"]);
+  it("names each folder kind with its label, its missing state and its rows", () => {
+    const groups = buildSidebarGroups({
+      agents: [makeAgent({ id: "plain", cwd: "/home/me/notes" })],
+      sessions: [
+        session({ file: "s-main", cwd: `${repo}/main`, layout: layout("main") }),
+        session({ file: "s-gone", cwd: `${repo}/old`, layout: layout("worktree", true) }),
+        session({ file: "s-legacy", cwd: repo, layout: layout("container") }),
+      ],
+    });
+    const summary = (cwd: string) => {
+      const folder = folderOf(groups, cwd);
+      return folder && [folder.kind, folder.label, folder.missing, folder.rows.map((r) => r.key)];
+    };
+    expect(summary("/home/me/notes")).toEqual(["folder", "notes", false, ["plain"]]);
+    expect(summary(`${repo}/main`)).toEqual(["main", "pi-code/main", false, ["s-main"]]);
+    expect(summary(`${repo}/old`)).toEqual(["worktree", "pi-code/old", true, ["s-gone"]]);
+    expect(summary(repo)).toEqual(["container", "pi-code", false, ["s-legacy"]]);
+    expect(summary("/home/me/elsewhere")).toBeUndefined();
+  });
+
+  it("finds a `.worktrees` layout's main checkout, the repo folder itself, as a checkout", () => {
+    const dotted = { repo, role: "main" as const, main: repo, worktrees: `${repo}.worktrees` };
+    const groups = buildSidebarGroups({
+      agents: [],
+      sessions: [session({ file: "s", cwd: repo, layout: dotted })],
+    });
+    expect(folderOf(groups, repo)?.kind).toBe("main");
+  });
+
+  it("lists the rows latest-active first: last prompt, else newest creation", () => {
+    const groups = buildSidebarGroups({
+      agents: [
+        makeAgent({ id: "never", startedAt: at(9) }),
+        makeAgent({ id: "prompted", sessionFile: "f-p", startedAt: at(1) }),
+      ],
+      sessions: [
+        session({ file: "f-p", createdAt: at(1), lastPromptAt: at(3) }),
+        session({ file: "older", createdAt: at(1), lastPromptAt: at(2) }),
+      ],
+    });
+    expect(folderOf(groups, "/home/me/project")?.rows[0]?.key).toBe("prompted");
+    const unprompted = buildSidebarGroups({
+      agents: [makeAgent({ id: "never", startedAt: at(9) })],
+      sessions: [session({ file: "old", createdAt: at(2) })],
+    });
+    expect(folderOf(unprompted, "/home/me/project")?.rows[0]?.key).toBe("never");
+  });
+});
+
+describe("rowOpenable", () => {
+  const gone = { repo: "/r", role: "worktree" as const, main: "/r/main", worktrees: "/r" };
+  const rows = (agents: AgentInfo[], sessions: SessionSummary[]) =>
+    buildSidebarGroups({ agents, sessions }).flatMap(allRows);
+
+  it("opens live agents always, exited agents and sessions only on disk", () => {
+    const missingLayout = { ...gone, missing: true as const };
+    const all = rows(
+      [
+        makeAgent({ id: "live", cwd: "/r/wt", layout: missingLayout }),
+        makeAgent({ id: "exited", cwd: "/r/wt", status: "exited", layout: missingLayout }),
+        makeAgent({ id: "here", status: "exited" }),
+      ],
+      [
+        session({ file: "free", cwd: "/r/wt", layout: missingLayout }),
+        session({ file: "gone-folder", cwd: "/home/me/gone", missing: true }),
+        session({ file: "fine" }),
+      ],
+    );
+    const open = Object.fromEntries(all.map((row) => [row.key, rowOpenable(row)]));
+    expect(open).toEqual({
+      live: true,
+      exited: false,
+      here: true,
+      free: false,
+      "gone-folder": false,
+      fine: true,
+    });
   });
 });

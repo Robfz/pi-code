@@ -106,12 +106,13 @@ export class Agent {
   constructor(
     id: AgentId,
     cwd: string,
+    layout: RepoLayout | undefined,
     host: AgentHost | null,
     pipelineOptions: PipelineOptions = {},
   ) {
     this.id = id;
     this.cwd = cwd;
-    this.layout = layoutOf(cwd);
+    this.layout = layout;
     this.currentHost = host;
     this.startedAt = new Date().toISOString();
     this.pipeline = new AgentPipeline(this, pipelineOptions);
@@ -228,11 +229,21 @@ export class AgentManager extends EventEmitter<AgentManagerEvents> {
   /**
    * Opens a new agent with a new session in `cwd` (must resolve inside `$HOME`). Returns right
    * away with `status: "starting"` (or `"awaiting_trust"`); the pipeline makes it `ready` once
-   * state and transcript are loaded.
+   * state and transcript are loaded. A repo's container folder takes no new conversations
+   * (`container_folder`, naming its main checkout); its existing sessions still resume through
+   * `openSession`.
    */
   async open(req: { cwd: string }): Promise<Agent> {
     const cwd = await this.resolveCwd(req.cwd);
-    return this.create(cwd, undefined);
+    const layout = layoutOf(cwd);
+    if (layout?.role === "container") {
+      throw new ApiError(
+        "container_folder",
+        `${cwd} is a repo's container folder; start conversations in its main checkout, ${layout.main}`,
+        { main: layout.main },
+      );
+    }
+    return this.create(cwd, undefined, layout);
   }
 
   /**
@@ -256,7 +267,7 @@ export class AgentManager extends EventEmitter<AgentManagerEvents> {
         throw new ApiError("session_not_found", `not a pi session file: ${sessionFile}`);
       }
       const cwd = await this.resolveCwd(header.cwd);
-      return { agent: await this.create(cwd, file), existing: false };
+      return { agent: await this.create(cwd, file, layoutOf(cwd)), existing: false };
     })();
     this.opening.set(file, run);
     try {
@@ -345,10 +356,14 @@ export class AgentManager extends EventEmitter<AgentManagerEvents> {
     await Promise.all([...this.agents.keys()].map((id) => this.close(id).catch(() => {})));
   }
 
-  private async create(cwd: string, sessionFile: string | undefined): Promise<Agent> {
+  private async create(
+    cwd: string,
+    sessionFile: string | undefined,
+    layout: RepoLayout | undefined,
+  ): Promise<Agent> {
     const awaitTrust = await this.needsTrust(cwd);
     const id = this.deps.newId?.() ?? randomBytes(9).toString("base64url");
-    const agent: Agent = new Agent(id, cwd, null, {
+    const agent: Agent = new Agent(id, cwd, layout, null, {
       ...this.deps.pipeline,
       ...(this.deps.eventLogCapacity ? { eventLogCapacity: this.deps.eventLogCapacity } : {}),
       onAgentInfo: (info) => {

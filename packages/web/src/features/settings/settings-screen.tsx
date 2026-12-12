@@ -135,7 +135,7 @@ function DensitySection() {
   const setDensity = useUiPrefs((s) => s.setDensity);
   return (
     <Section title="Transcript density">
-      <p>How much of each turn conversations show (the header menu changes it too).</p>
+      <p>How much of each turn conversations show.</p>
       <div className="flex flex-wrap gap-2">
         {DENSITIES.map((level) => (
           <Button

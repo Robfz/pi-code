@@ -4,8 +4,9 @@
  * `/agents/$agentId` is a layout providing the agent's store from the live registry; the
  * conversation, tree and diff screens are its children.
  *
- * Home and the conversation, the screens a cold start opens, are in the entry chunk; the other
- * screens load on first visit (or on hovering a link to them, `defaultPreload: "intent"`).
+ * Home and the conversation, the screens a cold start opens, and the folder screen a deleted
+ * conversation leaves for are in the entry chunk; the other screens load on first visit (or on
+ * hovering a link to them, `defaultPreload: "intent"`).
  */
 
 import {
@@ -15,11 +16,14 @@ import {
   lazyRouteComponent,
   Outlet,
   type RouterHistory,
+  redirect,
 } from "@tanstack/react-router";
 import { LoaderIcon } from "lucide-react";
 import { ConversationRoot } from "@/features/conversation/conversation-root";
 import { ConversationScreen } from "@/features/conversation/conversation-screen";
+import { FolderScreen } from "@/features/folder/folder-screen";
 import { AppShell } from "@/features/pwa/app-shell";
+import type { FolderInfo } from "@/features/sidebar/sidebar-model";
 import { IndexScreen } from "@/routes/index";
 import { PlaceholderScreen } from "@/routes/placeholder";
 
@@ -65,6 +69,22 @@ const sessionsRoute = createRoute({
       },
     };
   }),
+});
+
+/** A folder with no conversation selected; without a `cwd`, Home. */
+const folderRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/folder",
+  validateSearch: (search: Record<string, unknown>): { cwd: string } => ({
+    cwd: typeof search.cwd === "string" ? search.cwd : "",
+  }),
+  beforeLoad: ({ search }) => {
+    if (search.cwd === "") throw redirect({ to: "/" });
+  },
+  component: function FolderRoute() {
+    const { cwd } = folderRoute.useSearch();
+    return <FolderScreen cwd={cwd} />;
+  },
 });
 
 const agentRoute = createRoute({
@@ -117,6 +137,7 @@ const settingsRoute = createRoute({
 export const routeTree = rootRoute.addChildren([
   indexRoute,
   sessionsRoute,
+  folderRoute,
   agentRoute.addChildren([conversationRoute, treeRoute, diffRoute]),
   shareRoute,
   settingsRoute,
@@ -135,5 +156,9 @@ export function createAppRouter(options: { history?: RouterHistory } = {}) {
 declare module "@tanstack/react-router" {
   interface Register {
     router: ReturnType<typeof createAppRouter>;
+  }
+  interface HistoryState {
+    /** On `/folder`: the folder a deleted conversation left, as the overview held it before. */
+    folder?: FolderInfo;
   }
 }

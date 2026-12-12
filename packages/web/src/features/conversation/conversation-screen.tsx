@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { ReviewPane } from "@/features/review/review-pane";
-import { ReviewRail } from "@/features/review/review-rail";
 import { useReviewStore } from "@/features/review/review-state";
 import { useIsDesktop } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
@@ -41,9 +40,9 @@ function useBranchSwitch(onSwitch: () => void) {
 
 /**
  * `/agents/$agentId`: header, transcript + live part, composer area, dialogs; on desktop, the
- * conversation outline in the transcript's right margin when it fits, the review pane beside
- * them when open and the rail at the right edge. Files dropped on the conversation column
- * (not the pane or the rail) are attached to the draft while the composer takes input.
+ * conversation outline in the transcript's right margin when it fits and the review pane beside
+ * them when open (the header's side-pane toggle). Files dropped on the conversation column (not
+ * the pane) are attached to the draft while the composer takes input.
  */
 export function ConversationScreen() {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -68,17 +67,18 @@ export function ConversationScreen() {
   const column = "mx-auto flex w-full max-w-[46rem] flex-col px-4 lg:px-6";
 
   return (
-    // Under Window Controls Overlay, a header's distance from the window's right edge: the rail's
-    // width, plus the pane's beside it, its `--pane-share` of what the sidebar and the rail leave.
-    <div className={cn("flex h-dvh", desktop && "[--titlebar-right:var(--rail-width)]")}>
+    <div className="flex h-dvh">
       <div
         ref={setRoot}
         data-testid="conversation-column"
         {...drop.handlers}
         className={cn(
           "relative flex h-dvh min-w-0 flex-1 flex-col",
+          // Under Window Controls Overlay, the header's distance from the window's right edge: the
+          // pane's width, its `--pane-share` of what the sidebar leaves. With the pane closed the
+          // header reaches the edge and its own padding clears the controls.
           pane &&
-            "flex-[calc(1-var(--pane-share))_1_0%] [--titlebar-right:calc((100vw-var(--titlebar-left,0px)-var(--rail-width))*var(--pane-share)+var(--rail-width))]",
+            "flex-[calc(1-var(--pane-share))_1_0%] [--titlebar-right:calc((100vw-var(--titlebar-left,0px))*var(--pane-share))]",
         )}
       >
         <ConversationHeader inert={inert} />
@@ -129,13 +129,12 @@ export function ConversationScreen() {
         )}
       </div>
       {pane && (
-        // Roughly where the pane starts, ignoring the sidebar's and the rail's widths. Close
+        // Roughly where the pane starts, ignoring the sidebar's width. Close
         // enough: it only matters for window controls on the left, which never reach that far.
         <div className="contents [--titlebar-left:calc((1-var(--pane-share))*100vw)]">
           <ReviewPane agentId={agentId} />
         </div>
       )}
-      {desktop && <ReviewRail agentId={agentId} />}
     </div>
   );
 }

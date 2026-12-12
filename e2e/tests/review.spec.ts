@@ -42,14 +42,16 @@ test("desktop: the review pane updates after a turn and adds selected lines to t
   const file = changedApp(page);
   await expect(file).toBeVisible(GIT_REFRESH);
   await expect(pane).toBeVisible();
-  await expect(page.getByTestId("rail-dirty")).toBeVisible();
+  const toggle = page.getByRole("button", { name: "Toggle side pane, uncommitted changes" });
+  await expect(toggle.getByTestId("pane-dirty")).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
 
   await newLine(file, 13).click();
   // One line, not a range.
   await expect(composer(page)).toHaveValue(/@src\/app\.ts:13(?![-\d])/);
 });
 
-test("mobile: the Diff page shows the turn's changes and adds a line range to the composer", async ({
+test("mobile: the side-pane link opens the Diff page, which adds a line range to the composer", async ({
   app,
   page,
 }, testInfo) => {
@@ -60,8 +62,9 @@ test("mobile: the Diff page shows the turn's changes and adds a line range to th
   await sendPrompt(page, conversation.prompt);
   await app.waitForRunEnd(conversation);
 
-  await page.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Diff" }).click();
+  const link = page.getByRole("link", { name: "Side pane, uncommitted changes" });
+  await expect(link.getByTestId("pane-dirty")).toBeVisible(GIT_REFRESH);
+  await link.click();
   await expect(page).toHaveURL(`/agents/${conversation.id}/diff`);
   const file = changedApp(page);
   await expect(file).toBeVisible(GIT_REFRESH);

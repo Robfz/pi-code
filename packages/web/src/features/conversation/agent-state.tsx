@@ -1,4 +1,4 @@
-import { LoaderIcon, PowerIcon, RotateCcwIcon, ShieldQuestionIcon } from "lucide-react";
+import { LoaderIcon, RotateCcwIcon, ShieldQuestionIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,6 @@ import {
   SheetTitle,
   sheetCenteredOnDesktop,
 } from "@/components/ui/sheet";
-import { useStopOrDelete } from "@/features/sessions/stop-or-delete";
 import { errorMessage, restartAgent, trustAgent } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useConversation } from "@/store/context";
@@ -94,8 +93,6 @@ export function AgentStatePanel() {
   const agent = useConversation(selectAgent);
   const hydrated = useConversation((s) => s.hydrated);
   const [restarting, setRestarting] = useState(false);
-  const stopOrDelete = useStopOrDelete();
-  const busy = restarting || stopOrDelete.pending({ agent });
 
   if (!hydrated || agent.status === "starting") {
     return (
@@ -136,15 +133,7 @@ export function AgentStatePanel() {
         </pre>
       )}
       <div className="flex justify-end gap-2">
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => stopOrDelete.stop(agent)}
-        >
-          <PowerIcon /> Stop
-        </Button>
-        <Button size="sm" disabled={busy} onClick={() => void restart()}>
+        <Button size="sm" disabled={restarting} onClick={() => void restart()}>
           <RotateCcwIcon /> Restart
         </Button>
       </div>

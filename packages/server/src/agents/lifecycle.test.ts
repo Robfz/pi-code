@@ -14,6 +14,7 @@ import {
 import { afterEach, describe, expect, it } from "vitest";
 import type { ErrorEnvelope } from "../errors.ts";
 import { type Harness, type HarnessOptions, seqOf, startHarness } from "../testing/http-harness.ts";
+import { makeLayoutRepo } from "../testing/layout-repo.ts";
 import type { SpawnRequest } from "./agent-manager.ts";
 
 const MINI_PI = fileURLToPath(new URL("../testing/mini-pi.ts", import.meta.url));
@@ -218,6 +219,16 @@ describe("open { sessionFile }", () => {
     const snap = await h.snapshot(a.id);
     expect(snap.agent.sessionId).not.toBe(first);
     expect(Object.keys(snap.live.statuses)).toEqual([`mini:${snap.agent.sessionId}`]);
+  });
+});
+
+describe("open { cwd }", () => {
+  it("refuses a repo's container folder with its main checkout in the envelope", async () => {
+    const h = await start();
+    const { repo, main } = makeLayoutRepo(h.home, "repo");
+    const res = await open(h, { cwd: repo });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatchObject({ code: "container_folder", main });
   });
 });
 

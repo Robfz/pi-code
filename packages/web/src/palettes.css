@@ -320,7 +320,7 @@
 
 /* Cursor: the Cursor app's light / dark appearance. Hue-free greys: the sidebar is its sidebar
  * (darker than the page in light, lighter in dark); the side surface, `--card` and the shared
- * chrome (window title bar, activity rail) are its review pane (white / darkest), so the window
+ * chrome (the window's title bar) are its review pane (white / darkest), so the window
  * controls at the top right sit on the pane; each region's title bar takes that region's surface.
  * Primary is the foreground, as on its send button; ring and link blue,
  * ultraspawn GitHub's merged purple, done and errors GitHub's green and red. Diff lines take

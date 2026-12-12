@@ -14,14 +14,17 @@ import {
 import {
   agentLayout,
   agentRecency,
+  type FolderGroup,
   groupListing,
   type ListingGroup,
+  type RepoGroup,
+  type WorktreeGroup,
 } from "@/features/catalog/listing-groups";
 import { type AgentStatusKind, agentStatus } from "@/lib/agent-status";
 import { isLive, isWorking } from "@/lib/agents";
 import type { LiveOverview } from "@/store/live-registry";
 
-export interface SidebarRow {
+interface RowBase {
   /** Agent id, or the session file for session rows. */
   key: string;
   title: string;
@@ -31,11 +34,28 @@ export interface SidebarRow {
   missing?: true;
   /** The session's last prompt, else its creation (an agent's start before its file exists). */
   recency: Recency;
-  /** Set on agent rows (exited agents included). */
-  agent?: AgentInfo;
-  /** The session file to resume from this row. */
+  /**
+   * The conversation's creation (epoch ms): its session's, else, before an agent's session file
+   * is listed, the agent's start. The tabs' order.
+   */
+  createdAt: number;
+}
+
+/** An agent's row, exited agents included. */
+export interface AgentRow extends RowBase {
+  agent: AgentInfo;
+  /** The agent's session file, once pi has written one. */
   sessionFile?: string;
 }
+
+/** A session no agent holds. */
+export interface SessionRow extends RowBase {
+  agent?: undefined;
+  /** The session file to resume from this row. */
+  sessionFile: string;
+}
+
+export type SidebarRow = AgentRow | SessionRow;
 
 export type SidebarGroup = ListingGroup<SidebarRow>;
 
@@ -68,9 +88,9 @@ export function liveBranch(
 const URGENCY: readonly AgentStatusKind[] = ["input", "failed", "finished"];
 
 /**
- * What a collapsed header shows of the rows it hides, as status marks: Working while one of them
- * is streaming or starting, then the most urgent status among Needs input, Failed and Finished
- * (each row's as `agentStatus` reads it).
+ * The aggregate status marks of `rows`, as a folder, checkout or repo row shows them: Working
+ * while one of them is streaming or starting, then the most urgent status among Needs input,
+ * Failed and Finished (each row's as `agentStatus` reads it).
  */
 export function hiddenMarks(rows: readonly SidebarRow[]): AgentStatusKind[] {
   const agents = rows.flatMap((row) => (row.agent ? [row.agent] : []));
@@ -84,28 +104,13 @@ export function checkoutLabel(repo: string, checkout: string): string {
   return `${repo}/${checkout}`;
 }
 
-/** A group's row lists with their labels: its own, then each checkout's (`checkoutLabel`). */
-function labelledRows(group: SidebarGroup): { label: string; rows: SidebarRow[] }[] {
-  const own = { label: group.label, rows: group.items };
-  return group.kind === "folder"
-    ? [own]
-    : [
-        own,
-        ...group.worktrees.map((worktree) => ({
-          label: checkoutLabel(group.label, worktree.label),
-          rows: worktree.items,
-        })),
-      ];
-}
-
 /** Every row of a group, its checkouts' included. */
 export function allRows(group: SidebarGroup): SidebarRow[] {
-  return labelledRows(group).flatMap(({ rows }) => rows);
+  return groupFolders(group).flatMap(({ rows }) => rows);
 }
 
-/** An agent's row outside its group (the Active section, the tabs), with that group's label. */
-export interface ActiveRow extends SidebarRow {
-  agent: AgentInfo;
+/** An agent's row outside its group (the Active section), with that group's label. */
+export interface ActiveRow extends AgentRow {
   /** The group label, `repo/checkout` for a checkout's rows. */
   project: string;
 }
@@ -113,7 +118,7 @@ export interface ActiveRow extends SidebarRow {
 /** Every agent row of `groups`, in group order. */
 function agentRows(groups: readonly SidebarGroup[]): ActiveRow[] {
   return groups
-    .flatMap(labelledRows)
+    .flatMap(groupFolders)
     .flatMap(({ label, rows }) =>
       rows.flatMap((row) =>
         row.agent !== undefined ? [{ ...row, agent: row.agent, project: label }] : [],
@@ -131,45 +136,145 @@ export function activeRows(groups: readonly SidebarGroup[]): ActiveRow[] {
     .sort((a, b) => compareRecency(a.recency, b.recency));
 }
 
-/** Oldest start first, then by id. */
-function compareStart(a: AgentInfo, b: AgentInfo): number {
-  const byStart = Date.parse(a.startedAt) - Date.parse(b.startedAt);
-  if (byStart !== 0) return byStart;
-  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+/** A folder of the sidebar tree with its conversations, in row order (the latest-active first). */
+export interface SidebarFolder {
+  cwd: string;
+  /** The group's label; a checkout's as `repo/checkout`. */
+  label: string;
+  kind: "folder" | "main" | "worktree" | "container";
+  missing: boolean;
+  rows: SidebarRow[];
+}
+
+/** A folder without its rows, as `/folder`'s history state carries it. */
+export type FolderInfo = Omit<SidebarFolder, "rows">;
+
+export function folderInfo({ rows: _rows, ...info }: SidebarFolder): FolderInfo {
+  return info;
+}
+
+/** Whether two folders agree on everything but their rows. */
+export function sameFolderInfo(a: FolderInfo, b: FolderInfo): boolean {
+  const keys = Object.keys(a) as (keyof FolderInfo)[];
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
+}
+
+/** A folder group as a folder. */
+export function plainFolder(group: FolderGroup<SidebarRow>): SidebarFolder {
+  const { cwd, label, missing, items } = group;
+  return { cwd, label, kind: "folder", missing, rows: items };
+}
+
+/** A repo's checkout as a folder, labelled `repo/checkout`. */
+export function checkoutFolder(
+  group: RepoGroup<SidebarRow>,
+  checkout: WorktreeGroup<SidebarRow>,
+): SidebarFolder {
+  return {
+    cwd: checkout.cwd,
+    label: checkoutLabel(group.label, checkout.label),
+    kind: checkout.role,
+    missing: checkout.missing,
+    rows: checkout.items,
+  };
+}
+
+/** A repo's container folder, holding the repo's own items; never missing. */
+export function containerFolder(group: RepoGroup<SidebarRow>): SidebarFolder {
+  return {
+    cwd: group.repo,
+    label: group.label,
+    kind: "container",
+    missing: false,
+    rows: group.items,
+  };
+}
+
+/** A group's folders: its own (a folder group, or a repo's container), then each checkout. */
+function groupFolders(group: SidebarGroup): SidebarFolder[] {
+  return group.kind === "folder"
+    ? [plainFolder(group)]
+    : [
+        containerFolder(group),
+        ...group.worktrees.map((checkout) => checkoutFolder(group, checkout)),
+      ];
 }
 
 /**
- * The conversation tabs: every live agent row of `groups` in a stable order, by start (oldest
- * first) then id, so a new conversation comes last and prompting moves nothing. The current
- * conversation, when it isn't live (exited), follows them.
+ * The folder at `cwd` in `groups`: a folder group, a checkout, or a repo's container (its own
+ * items). `undefined` when no group holds it.
  */
-export function tabRows(
-  groups: readonly SidebarGroup[],
-  currentId: string | undefined,
-): ActiveRow[] {
-  const rows = agentRows(groups);
-  const tabs = rows
-    .filter((row) => isLive(row.agent))
-    .sort((a, b) => compareStart(a.agent, b.agent));
-  const current = rows.find((row) => row.agent.id === currentId);
-  return current !== undefined && !isLive(current.agent) ? [...tabs, current] : tabs;
+export function folderOf(groups: readonly SidebarGroup[], cwd: string): SidebarFolder | undefined {
+  for (const group of groups) {
+    if (group.kind === "folder") {
+      if (group.cwd === cwd) return plainFolder(group);
+      continue;
+    }
+    // A `.worktrees` layout's main checkout is the repo folder itself: checkouts come first.
+    const checkout = group.worktrees.find((worktree) => worktree.cwd === cwd);
+    if (checkout) return checkoutFolder(group, checkout);
+    if (group.repo === cwd) return containerFolder(group);
+  }
+  return undefined;
 }
+
+/**
+ * Rows as tabs: by creation, oldest first, then by key, so a new one comes last and neither
+ * prompting nor restarting moves any.
+ */
+export function tabOrder(rows: readonly SidebarRow[]): SidebarRow[] {
+  return [...rows].sort(
+    (a, b) => a.createdAt - b.createdAt || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
+  );
+}
+
+/** The tabs of the folder at `cwd`: its conversations in `tabOrder`. */
+export function folderTabs(groups: readonly SidebarGroup[], cwd: string): SidebarRow[] {
+  return tabOrder(folderOf(groups, cwd)?.rows ?? []);
+}
+
+/**
+ * Whether a row opens: a live agent always does; an exited agent or a session only while its
+ * folder is on disk.
+ */
+export function rowOpenable(row: SidebarRow): boolean {
+  if (row.agent !== undefined && isLive(row.agent)) return true;
+  return row.missing !== true && row.layout?.missing !== true;
+}
+
+type OverviewInput = Pick<LiveOverview, "agents" | "sessions" | "sidebar">;
+
+let lastOverview: { input: OverviewInput; groups: SidebarGroup[] } | undefined;
 
 /**
  * The overview's groups without a search: the sidebar's, and the source of the tabs' and the
- * conversation commands' rows.
+ * conversation commands' rows. The last result is reused while `agents`, `sessions` and
+ * `sidebar` stay the same objects, so every surface of one overview shares one grouping (and
+ * `useLive` can select it directly). Treat the result as read-only.
  */
-export function overviewGroups({
-  agents,
-  sessions,
-  sidebar,
-}: Pick<LiveOverview, "agents" | "sessions" | "sidebar">): SidebarGroup[] {
-  return buildSidebarGroups({
+export function overviewGroups({ agents, sessions, sidebar }: OverviewInput): SidebarGroup[] {
+  const last = lastOverview;
+  if (
+    last !== undefined &&
+    last.input.agents === agents &&
+    last.input.sessions === sessions &&
+    last.input.sidebar === sidebar
+  ) {
+    return last.groups;
+  }
+  const groups = buildSidebarGroups({
     agents: Object.values(agents),
     sessions,
     pinned: sidebar.pinned,
     mains: sidebar.mains,
   });
+  lastOverview = { input: { agents, sessions, sidebar }, groups };
+  return groups;
+}
+
+function epochMs(iso: string): number {
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? 0 : ms;
 }
 
 const byLabel = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
@@ -205,7 +310,7 @@ export function buildSidebarGroups({
   // Built from every agent, shown or not: a held session never gets its own row.
   const held = new Set(agents.flatMap((agent) => (agent.sessionFile ? [agent.sessionFile] : [])));
 
-  const agentRows: SidebarRow[] = agents.map((agent) => {
+  const agentRows: AgentRow[] = agents.map((agent) => {
     const session = agent.sessionFile ? byFile.get(agent.sessionFile) : undefined;
     const layout = agentLayout(agent, session);
     return {
@@ -215,11 +320,13 @@ export function buildSidebarGroups({
       ...(layout ? { layout } : {}),
       ...(session?.missing ? { missing: true } : {}),
       recency: agentRecency(agent, session),
+      createdAt: epochMs(session?.createdAt ?? agent.startedAt),
       agent,
       ...(agent.sessionFile ? { sessionFile: agent.sessionFile } : {}),
     };
   });
-  const rows = query === "" ? agentRows : agentRows.filter((row) => agentMatches(row, query));
+  const rows: SidebarRow[] =
+    query === "" ? agentRows : agentRows.filter((row) => agentMatches(row, query));
   for (const session of sessions) {
     if (held.has(session.file)) continue;
     rows.push({
@@ -229,6 +336,7 @@ export function buildSidebarGroups({
       ...(session.layout ? { layout: session.layout } : {}),
       ...(session.missing ? { missing: true } : {}),
       recency: recencyOf(session),
+      createdAt: epochMs(session.createdAt),
       sessionFile: session.file,
     });
   }

@@ -1,573 +1,367 @@
-import { type AgentInfo, initialLiveState, type RepoLayout } from "@pi-code/protocol";
+import type { AgentInfo, RepoLayout, SessionSummary, StreamedSession } from "@pi-code/protocol";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SidebarOpenContext } from "@/features/sidebar/sidebar-open";
+import { useReviewStore } from "@/features/review/review-state";
 import { DESKTOP_QUERY } from "@/lib/use-media-query";
-import { useUiPrefs } from "@/store/ui-prefs";
+import { createConversationStore } from "@/store/conversation-store";
 import { stubMatchMedia } from "@/test/dom-stubs";
-import { makeAgent, makePr } from "@/test/fixtures";
+import { makeAgent } from "@/test/fixtures";
 import { type FetchCall, hydratedStore, renderWithStore, stubFetch } from "@/test/render";
-import { ActionSheets } from "./action-sheets";
-import { Composer } from "./composer";
-import { useConversationUi } from "./conversation-ui";
 import { ConversationHeader } from "./header";
 
-vi.mock("sonner", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("sonner")>();
+const CWD = "/home/me/project";
+
+function session(patch: Partial<SessionSummary> & { file: string }): StreamedSession {
   return {
-    ...actual,
-    toast: Object.assign(vi.fn(), {
-      info: vi.fn(),
-      warning: vi.fn(),
-      error: vi.fn(),
-      success: vi.fn(),
-    }),
+    id: patch.file,
+    cwd: CWD,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    ...patch,
   };
+}
+
+const at = (day: number) => `2026-01-0${day}T00:00:00.000Z`;
+
+/** In creation order: Exited (day 1), Current (day 2), Past session (day 3), Other live (day 4). */
+const current = makeAgent({
+  id: "a1",
+  sessionName: "Current",
+  sessionFile: "/s/a1.jsonl",
+  startedAt: at(9),
 });
+const exited = makeAgent({
+  id: "a2",
+  sessionName: "Exited",
+  sessionFile: "/s/a2.jsonl",
+  status: "exited",
+  startedAt: at(9),
+});
+const other = makeAgent({ id: "a4", sessionName: "Other live", startedAt: at(4) });
+const elsewhere = makeAgent({ id: "a5", cwd: "/home/me/elsewhere", sessionName: "Elsewhere" });
+const sessions = [
+  session({ file: "/s/a2.jsonl", createdAt: at(1) }),
+  session({ file: "/s/a1.jsonl", createdAt: at(2), lastPromptAt: at(8) }),
+  session({ file: "/s/past.jsonl", createdAt: at(3), firstMessage: "Past session" }),
+];
 
-const rpcBodies = (calls: FetchCall[]) =>
-  calls.filter((c) => c.url === "/api/agents/a1/rpc").map((c) => c.body);
-
-function rpcHandler(call: FetchCall): [number, unknown] | undefined {
-  if (call.url !== "/api/agents/a1/rpc") return undefined;
-  const type = (call.body as { type: string }).type;
-  switch (type) {
-    case "clone":
-    case "new_session":
-      return [200, { data: { cancelled: false } }];
-    case "get_fork_messages":
-      return [
-        200,
-        {
-          data: {
-            messages: [
-              { entryId: "u1", text: "first question" },
-              { entryId: "u2", text: "second question" },
-            ],
-          },
-        },
-      ];
-    case "fork":
-      return [200, { data: { text: "second question", cancelled: false } }];
-    case "compact":
-      return [200, { data: { summary: "s", firstKeptEntryId: "x", tokensBefore: 10 } }];
-    default:
-      return [200, {}];
-  }
-}
-
-async function renderHeader(agent = makeAgent({ sessionName: "Old name" })) {
+async function renderHeader({
+  agent = current,
+  agents = [current, exited, other, elsewhere],
+  listed = sessions,
+  handler,
+}: {
+  agent?: AgentInfo;
+  agents?: AgentInfo[];
+  listed?: StreamedSession[];
+  handler?: (call: FetchCall) => [number, unknown] | undefined;
+} = {}) {
+  const { calls } = stubFetch(handler);
   const store = hydratedStore({ agent });
-  const result = await renderWithStore(
-    <>
-      <ConversationHeader />
-      <Composer />
-      <ActionSheets />
-    </>,
-    store,
+  const result = await renderWithStore(<ConversationHeader />, store);
+  act(() =>
+    result.registry.live.setState({
+      loaded: true,
+      agents: Object.fromEntries(agents.map((a) => [a.id, a])),
+      sessions: listed,
+    }),
   );
-  return { ...result, store, user: userEvent.setup() };
+  await result.router.navigate({ to: "/agents/$agentId", params: { agentId: agent.id } });
+  return { ...result, store, calls, user: userEvent.setup() };
 }
 
-async function menu(user: ReturnType<typeof userEvent.setup>, item: string | RegExp) {
-  await user.click(screen.getByRole("button", { name: "More" }));
-  await user.click(await screen.findByRole("menuitem", { name: item }));
-}
+const strip = () => screen.getByRole("navigation", { name: "Conversation tabs" });
+const tabs = () => within(strip()).getAllByTestId("conversation-tab");
+const tab = (title: string) =>
+  tabs().find((t) => within(t).queryByText(title) !== null) as HTMLElement;
+/** A tab's link or button. */
+const selector = (title: string) => tab(title).firstElementChild as HTMLElement;
 
 beforeEach(() => {
-  useConversationUi.getState().reset();
-  vi.mocked(toast.success).mockClear();
-  vi.mocked(toast.info).mockClear();
-  vi.mocked(toast.error).mockClear();
+  useReviewStore.setState({ reviews: {} });
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("ConversationHeader menu", () => {
-  it("links to the tree and diff screens", async () => {
-    stubFetch();
-    const { user } = await renderHeader();
-    await user.click(screen.getByRole("button", { name: "More" }));
-    expect(await screen.findByRole("menuitem", { name: /Tree/ })).toHaveAttribute(
-      "href",
-      "/agents/a1/tree",
-    );
-    expect(screen.getByRole("menuitem", { name: /Diff/ })).toHaveAttribute(
-      "href",
-      "/agents/a1/diff",
-    );
+describe("ConversationHeader tabs", () => {
+  beforeEach(() => stubMatchMedia((query) => query === DESKTOP_QUERY));
+
+  it("shows the folder's conversations by creation, the route's agent current", async () => {
+    await renderHeader();
+    expect(tabs().map((t) => t.textContent)).toEqual([
+      "Exited",
+      "Current",
+      "Past session",
+      "Other live",
+    ]);
+    expect(selector("Current")).toHaveAttribute("aria-current", "page");
+    expect(tab("Current")).toHaveClass("bg-sidebar-accent");
+    expect(selector("Other live")).not.toHaveAttribute("aria-current");
+    // The title stays the page's heading, visually hidden.
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Current");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveClass("sr-only");
   });
 
-  it("Clone → clone", async () => {
-    const { calls } = stubFetch(rpcHandler);
-    const { user } = await renderHeader();
-    await menu(user, /Clone/);
-    await waitFor(() => expect(rpcBodies(calls)).toEqual([{ type: "clone" }]));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Cloned the session"));
+  it("marks live tabs by status and links them; exited and session tabs are unmarked buttons", async () => {
+    await renderHeader({
+      agents: [{ ...current, isStreaming: true }, { ...exited, attention: "finished" }, other],
+    });
+    expect(selector("Current").tagName).toBe("A");
+    expect(within(tab("Current")).getByRole("img", { name: "Working" })).toBeInTheDocument();
+    expect(selector("Other live")).toHaveAttribute("href", "/agents/a4");
+    expect(within(tab("Other live")).getByRole("img", { name: "Idle" })).toBeInTheDocument();
+    for (const title of ["Exited", "Past session"]) {
+      expect(selector(title).tagName).toBe("BUTTON");
+      expect(within(tab(title)).queryByRole("img")).toBeNull();
+      expect(selector(title)).toHaveAttribute("title", title);
+    }
   });
 
-  it("New session → new_session", async () => {
-    const { calls } = stubFetch(rpcHandler);
-    const { user } = await renderHeader();
-    await menu(user, /New session/);
-    await waitFor(() => expect(rpcBodies(calls)).toEqual([{ type: "new_session" }]));
-  });
+  it("restarts an exited tab, resumes a session tab, then shows it", async () => {
+    let release: () => void = () => {};
+    const { calls, router, user } = await renderHeader({
+      handler: (call) => {
+        if (call.url === "/api/agents/a2/restart") {
+          return [200, { agent: { ...exited, status: "starting" } }];
+        }
+        if (call.url === "/api/agents" && call.method === "POST") {
+          return new Promise<[number, unknown]>((resolve) => {
+            release = () => resolve([201, { agent: makeAgent({ id: "a9" }) }]);
+          }) as never;
+        }
+        return undefined;
+      },
+    });
+    await user.click(selector("Exited"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a2"));
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/agents/a2/restart")).toBe(true);
 
-  it("reports a cancelled new session", async () => {
-    stubFetch((call) =>
-      call.url === "/api/agents/a1/rpc" ? [200, { data: { cancelled: true } }] : undefined,
-    );
-    const { user } = await renderHeader();
-    await menu(user, /New session/);
-    await waitFor(() => expect(toast.info).toHaveBeenCalledWith("New session cancelled"));
-  });
-
-  it("Fork… lists get_fork_messages (latest first) and forks, putting the text in the composer", async () => {
-    const { calls } = stubFetch(rpcHandler);
-    const { user } = await renderHeader();
-    await menu(user, /Fork/);
-    const sheet = await screen.findByTestId("fork-sheet");
-    const options = await within(sheet).findAllByRole("button", { name: /question/ });
-    expect(options.map((o) => o.textContent)).toEqual(["second question", "first question"]);
-    await user.click(options[0] as HTMLElement);
+    await user.click(selector("Past session"));
+    // While the resume runs its tab spins and the others don't open.
     await waitFor(() =>
-      expect(rpcBodies(calls)).toEqual([
-        { type: "get_fork_messages" },
-        { type: "fork", entryId: "u2" },
+      expect(within(tab("Past session")).getByRole("img", { name: "Working" })).toBeVisible(),
+    );
+    expect(selector("Exited")).toBeDisabled();
+    release();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a9"));
+    expect(calls.find((c) => c.url === "/api/agents")?.body).toEqual({
+      sessionFile: "/s/past.jsonl",
+    });
+  });
+
+  it("disables sessions and exited agents in a missing folder, keeping their ×; no +", async () => {
+    await renderHeader({
+      listed: sessions.map((s) => ({ ...s, missing: true as const })),
+    });
+    expect(selector("Exited")).toBeDisabled();
+    expect(selector("Past session")).toBeDisabled();
+    expect(selector("Other live")).toHaveAttribute("href", "/agents/a4");
+    expect(
+      within(tab("Past session")).getByRole("button", { name: "Delete Past session" }),
+    ).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /^New conversation in/ })).toBeNull();
+  });
+
+  it("× asks Delete {title}?; Cancel keeps it, Delete trashes it and shows the folder", async () => {
+    const { calls, router, user } = await renderHeader({
+      handler: (call) => (call.method === "DELETE" ? [204, null] : undefined),
+    });
+    const deletes = () => calls.filter((c) => c.method === "DELETE");
+    await user.click(screen.getByRole("button", { name: "Delete Current" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Current?" });
+    expect(dialog).toHaveTextContent("It moves to the Trash, and pi stops if it's running.");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(deletes()).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Delete Current" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }),
+    );
+    await waitFor(() => expect(router.state.location.pathname).toBe("/folder"));
+    expect(router.state.location.search).toEqual({ cwd: CWD });
+    expect(deletes().map((c) => [c.url, c.body])).toEqual([
+      ["/api/sessions", { file: "/s/a1.jsonl" }],
+    ]);
+  });
+
+  it("closes an agent without a session file yet, there being nothing to trash, and stays", async () => {
+    const { calls, router, user } = await renderHeader({
+      handler: (call) => (call.method === "DELETE" ? [204, null] : undefined),
+    });
+    await user.click(screen.getByRole("button", { name: "Delete Other live" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }),
+    );
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "DELETE").map((c) => c.url)).toEqual([
+        "/api/agents/a4",
       ]),
     );
-    await waitFor(() => expect(screen.queryByTestId("fork-sheet")).toBeNull());
-    expect(screen.getByRole("textbox", { name: "Message" })).toHaveValue("second question");
-  });
-
-  it("Compact… sends optional instructions", async () => {
-    const { calls } = stubFetch(rpcHandler);
-    const { user } = await renderHeader();
-    await menu(user, /Compact/);
-    const sheet = await screen.findByTestId("compact-sheet");
-    await user.type(within(sheet).getByLabelText("Instructions (optional)"), "keep the API notes");
-    await user.click(within(sheet).getByRole("button", { name: "Compact" }));
+    // Enabled again once the deletion has run its course.
     await waitFor(() =>
-      expect(rpcBodies(calls)).toEqual([
-        { type: "compact", customInstructions: "keep the API notes" },
-      ]),
+      expect(screen.getByRole("button", { name: "Delete Other live" })).toBeEnabled(),
     );
-    await waitFor(() => expect(screen.queryByTestId("compact-sheet")).toBeNull());
-  });
-
-  it("Compact… without instructions", async () => {
-    const { calls } = stubFetch(rpcHandler);
-    const { user } = await renderHeader();
-    await menu(user, /Compact/);
-    const sheet = await screen.findByTestId("compact-sheet");
-    await user.click(within(sheet).getByRole("button", { name: "Compact" }));
-    await waitFor(() => expect(rpcBodies(calls)).toEqual([{ type: "compact" }]));
-  });
-
-  it("Rename… → set_session_name", async () => {
-    const { calls } = stubFetch(rpcHandler);
-    const { user } = await renderHeader();
-    await menu(user, /Rename/);
-    const input = within(await screen.findByTestId("rename-sheet")).getByLabelText("Session name");
-    expect(input).toHaveValue("Old name");
-    await user.clear(input);
-    await user.type(input, "New name{Enter}");
-    await waitFor(() =>
-      expect(rpcBodies(calls)).toEqual([{ type: "set_session_name", name: "New name" }]),
-    );
-    await waitFor(() => expect(screen.queryByTestId("rename-sheet")).toBeNull());
-  });
-
-  const deletes = (calls: FetchCall[]) =>
-    calls.filter((c) => c.method === "DELETE").map((c) => ({ url: c.url, body: c.body }));
-
-  it("Stop → DELETE /api/agents/:id and back home", async () => {
-    const { calls } = stubFetch((call) => (call.method === "DELETE" ? [204, null] : undefined));
-    const { user, router } = await renderHeader();
-    await router.navigate({ to: "/agents/$agentId", params: { agentId: "a1" } });
-    await menu(user, /Stop/);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    expect(deletes(calls)).toEqual([{ url: "/api/agents/a1", body: undefined }]);
-  });
-
-  it("Delete → DELETE /api/sessions with the agent's session file, without asking, and back home", async () => {
-    const { calls } = stubFetch((call) => (call.method === "DELETE" ? [204, null] : undefined));
-    const store = hydratedStore({ agent: makeAgent({ sessionFile: "/s/a1.jsonl" }) });
-    const { router } = await renderWithStore(<ConversationHeader />, store);
-    await router.navigate({ to: "/agents/$agentId", params: { agentId: "a1" } });
-    await menu(userEvent.setup(), /Delete/);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    expect(deletes(calls)).toEqual([{ url: "/api/sessions", body: { file: "/s/a1.jsonl" } }]);
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("Delete takes the live overview's session file over the snapshot's", async () => {
-    const { calls } = stubFetch((call) => (call.method === "DELETE" ? [204, null] : undefined));
-    const store = hydratedStore({ agent: makeAgent({ sessionFile: "/s/old.jsonl" }) });
-    const { registry } = await renderWithStore(<ConversationHeader />, store);
-    registry.live.setState({ agents: { a1: makeAgent({ sessionFile: "/s/new.jsonl" }) } });
-    await menu(userEvent.setup(), /Delete/);
-    await waitFor(() =>
-      expect(deletes(calls)).toEqual([{ url: "/api/sessions", body: { file: "/s/new.jsonl" } }]),
-    );
-  });
-
-  it("toasts a failed Delete and stays", async () => {
-    stubFetch((call) =>
-      call.method === "DELETE"
-        ? [400, { error: { code: "session_not_listed", message: "Kept the file" } }]
-        : undefined,
-    );
-    const store = hydratedStore({ agent: makeAgent({ sessionFile: "/s/a1.jsonl" }) });
-    const { router } = await renderWithStore(<ConversationHeader />, store);
-    await router.navigate({ to: "/agents/$agentId", params: { agentId: "a1" } });
-    await menu(userEvent.setup(), /Delete/);
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Kept the file"));
     expect(router.state.location.pathname).toBe("/agents/a1");
   });
 
-  it("session actions are disabled until the agent is ready", async () => {
-    stubFetch();
-    const store = hydratedStore({ agent: makeAgent({ status: "starting" }) });
-    await renderWithStore(<ConversationHeader />, store);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "More" }));
-    expect(await screen.findByRole("menuitem", { name: /Clone/ })).toHaveAttribute(
-      "aria-disabled",
-      "true",
+  it("trashes the session file the agent has when Delete is confirmed", async () => {
+    const { calls, registry, user } = await renderHeader({
+      handler: (call) => (call.method === "DELETE" ? [204, null] : undefined),
+    });
+    await user.click(screen.getByRole("button", { name: "Delete Current" }));
+    const dialog = await screen.findByRole("dialog");
+    act(() =>
+      registry.live.setState((s) => ({
+        agents: { ...s.agents, a1: { ...current, sessionFile: "/s/new.jsonl" } },
+      })),
     );
-    expect(screen.getByRole("menuitem", { name: /Stop/ })).not.toHaveAttribute("aria-disabled");
-    expect(screen.getByRole("menuitem", { name: /Delete/ })).not.toHaveAttribute("aria-disabled");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "DELETE").map((c) => c.body)).toEqual([
+        { file: "/s/new.jsonl" },
+      ]),
+    );
+  });
+
+  it("toasts a failed Delete with the server's message and stays", async () => {
+    const error = vi.spyOn(toast, "error").mockImplementation(() => "");
+    const { router, user } = await renderHeader({
+      handler: (call) =>
+        call.method === "DELETE"
+          ? [400, { error: { code: "session_not_listed", message: "Kept the file" } }]
+          : undefined,
+    });
+    await user.click(screen.getByRole("button", { name: "Delete Current" }));
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }),
+    );
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Kept the file"));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Delete Current" })).toBeEnabled(),
+    );
+    expect(router.state.location.pathname).toBe("/agents/a1");
+    error.mockRestore();
+  });
+
+  it("shows × on every tab, hidden with a fine pointer unless current, hovered or focused", async () => {
+    await renderHeader();
+    for (const t of tabs()) {
+      expect(within(t).getByRole("button", { name: /^Delete / })).toBeInTheDocument();
+    }
+    expect(screen.getByRole("button", { name: "Delete Current" }).className).not.toMatch(
+      /opacity-0/,
+    );
+    expect(screen.getByRole("button", { name: "Delete Exited" })).toHaveClass(
+      "pointer-fine:not-group-hover/tab:not-group-has-focus-visible/tab:opacity-0",
+    );
+  });
+
+  it("starts a new conversation in the folder from +, after the last tab", async () => {
+    const { calls, router, user } = await renderHeader({
+      handler: (call) =>
+        call.url === "/api/agents" && call.method === "POST"
+          ? [201, { agent: makeAgent({ id: "a7" }) }]
+          : undefined,
+    });
+    const plus = within(strip()).getByRole("button", { name: "New conversation in project" });
+    expect(plus.previousElementSibling).toBe(tab("Other live"));
+    await user.click(plus);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a7"));
+    expect(calls.find((c) => c.url === "/api/agents")?.body).toEqual({ cwd: CWD });
+  });
+
+  it("offers no tabs or + before the overview lists the agent", async () => {
+    stubFetch();
+    // The store's agent before its snapshot: no cwd yet.
+    await renderWithStore(<ConversationHeader />, createConversationStore("a1"));
+    expect(within(strip()).queryAllByTestId("conversation-tab")).toEqual([]);
+    expect(screen.queryByRole("button", { name: /^New conversation in/ })).toBeNull();
+  });
+
+  it("offers no + in a container", async () => {
+    const repo = "/home/me/pi-code";
+    const layout: RepoLayout = { repo, role: "container", main: `${repo}/main`, worktrees: repo };
+    const legacy = makeAgent({ id: "a1", cwd: repo, sessionName: "Legacy", layout });
+    await renderHeader({ agent: legacy, agents: [legacy], listed: [] });
+    expect(tabs().map((t) => t.textContent)).toEqual(["Legacy"]);
+    expect(screen.queryByRole("button", { name: /^New conversation in/ })).toBeNull();
+  });
+
+  it("has no menu, Fork, Compact, density, connection or run state", async () => {
+    await renderHeader({ agents: [{ ...current, isStreaming: true }] });
+    const header = screen.getByRole("banner");
+    for (const name of ["More", "Fork", "Compact", "Transcript density"]) {
+      expect(within(header).queryByRole("button", { name })).toBeNull();
+    }
+    expect(within(header).queryByTestId("connection")).toBeNull();
+    expect(within(header).queryByTestId("header-run-state")).toBeNull();
+    expect(within(header).queryByTestId("breadcrumb-folder")).toBeNull();
   });
 });
 
-const menuItems = () =>
-  screen.getAllByRole("menuitem").map((item) => item.textContent?.trim() ?? "");
-
-describe("ConversationHeader on desktop", () => {
-  beforeEach(() => stubMatchMedia((query) => query === DESKTOP_QUERY));
-
-  it("promotes Fork… and Compact… out of the menu; Tree and changes live in the rail", async () => {
-    stubFetch(rpcHandler);
+describe("ConversationHeader side-pane toggle", () => {
+  it("toggles the pane on desktop, following it in aria-expanded", async () => {
+    stubMatchMedia((query) => query === DESKTOP_QUERY);
     const { user } = await renderHeader();
-    const header = screen.getByRole("banner");
-    expect(within(header).queryByRole("link", { name: "Tree" })).toBeNull();
-    expect(within(header).queryByRole("button", { name: /changes/i })).toBeNull();
-    const order = ["Fork", "Compact", "Transcript density", "More"].map((name) =>
-      within(header).getByRole("button", { name }),
+    const toggle = screen.getByRole("button", { name: "Toggle side pane" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveAttribute("aria-controls", "review-pane");
+    expect(toggle.previousElementSibling).toBe(strip());
+    await user.click(toggle);
+    expect(useReviewStore.getState().reviews.a1?.paneOpen).toBe(true);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await user.click(toggle);
+    expect(useReviewStore.getState().reviews.a1?.paneOpen).toBe(false);
+    expect(screen.queryByTestId("pane-dirty")).toBeNull();
+  });
+
+  it("dots itself while the working tree is dirty", async () => {
+    stubMatchMedia((query) => query === DESKTOP_QUERY);
+    const { store } = await renderHeader();
+    act(() =>
+      store.getState().apply({ type: "git_status", status: { branch: "main", dirty: true } }, 1),
     );
-    for (const [i, element] of order.slice(1).entries()) {
-      expect(
-        (order[i] as HTMLElement).compareDocumentPosition(element) &
-          Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    }
-
-    await user.click(screen.getByRole("button", { name: "More" }));
-    await screen.findByRole("menu");
-    expect(menuItems()).toEqual(["Clone", "Rename…", "New session", "Stop", "Delete"]);
-  });
-
-  it("has no Fork for a conversation attached to a PR", async () => {
-    stubFetch(rpcHandler);
-    const { user, registry } = await renderHeader(makeAgent({ sessionFile: "/s/a1.jsonl" }));
-    act(() => registry.live.setState({ prs: { "/s/a1.jsonl": makePr() } }));
-    const header = screen.getByRole("banner");
-    expect(within(header).queryByRole("button", { name: "Fork" })).toBeNull();
-    expect(within(header).getByRole("button", { name: "Compact" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "More" }));
-    await screen.findByRole("menu");
-    expect(menuItems()).toEqual(["Clone", "Rename…", "New session", "Stop", "Delete"]);
-  });
-
-  it("Fork and Compact open their sheets", async () => {
-    stubFetch(rpcHandler);
-    const { user } = await renderHeader();
-    await user.click(screen.getByRole("button", { name: "Fork" }));
-    expect(await screen.findByTestId("fork-sheet")).toBeInTheDocument();
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByTestId("fork-sheet")).toBeNull());
-    await user.click(screen.getByRole("button", { name: "Compact" }));
-    expect(await screen.findByTestId("compact-sheet")).toBeInTheDocument();
-  });
-
-  it("disables Fork and Compact until the agent is ready", async () => {
-    stubFetch();
-    await renderWithStore(
-      <ConversationHeader />,
-      hydratedStore({ agent: makeAgent({ status: "starting" }) }),
-    );
-    expect(screen.getByRole("button", { name: "Fork" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Compact" })).toBeDisabled();
+    const toggle = await screen.findByRole("button", {
+      name: "Toggle side pane, uncommitted changes",
+    });
+    expect(within(toggle).getByTestId("pane-dirty")).toBeInTheDocument();
   });
 });
 
 describe("ConversationHeader on phones", () => {
-  it("keeps Tree, Diff, Fork… and Compact… in the menu", async () => {
-    stubFetch();
-    const { user } = await renderHeader();
-    expect(screen.queryByRole("button", { name: "Fork" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Tree" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "More" }));
-    await screen.findByRole("menu");
-    expect(menuItems()).toEqual([
-      "Tree",
-      "Diff",
-      "Fork…",
-      "Clone",
-      "Compact…",
-      "Rename…",
-      "New session",
-      "Stop",
-      "Delete",
-    ]);
-  });
+  beforeEach(() => stubMatchMedia(() => false));
 
-  it("drops Tree and Fork… from the menu for a conversation attached to a PR", async () => {
-    stubFetch();
-    const { user, registry } = await renderHeader(makeAgent({ sessionFile: "/s/a1.jsonl" }));
-    act(() => registry.live.setState({ prs: { "/s/a1.jsonl": makePr() } }));
-    await user.click(screen.getByRole("button", { name: "More" }));
-    await screen.findByRole("menu");
-    expect(menuItems()).toEqual([
-      "Diff",
-      "Clone",
-      "Compact…",
-      "Rename…",
-      "New session",
-      "Stop",
-      "Delete",
-    ]);
-  });
-});
-
-describe("ConversationHeader breadcrumb", () => {
-  const folders = () => screen.queryAllByTestId("breadcrumb-folder").map((el) => el.textContent);
-
-  it("shows folder › title outside a layout repo", async () => {
-    stubFetch();
-    await renderHeader(makeAgent({ cwd: "/home/me/notes", sessionName: "Plan the week" }));
-    expect(folders()).toEqual(["notes"]);
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Plan the week");
-  });
-
-  it("shows repo › worktree › title in a layout repo", async () => {
-    stubFetch();
-    const layout: RepoLayout = {
-      repo: "/home/me/pi-code",
-      role: "worktree",
-      main: "/home/me/pi-code/main",
-      worktrees: "/home/me/pi-code",
-    };
-    await renderHeader(
-      makeAgent({ cwd: "/home/me/pi-code/ui-overhaul", layout, sessionName: "Header" }),
-    );
-    expect(folders()).toEqual(["pi-code", "ui-overhaul"]);
-    expect(screen.getAllByTestId("breadcrumb-folder")[0]).toHaveAttribute(
-      "title",
-      "/home/me/pi-code",
-    );
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Header");
-  });
-
-  it("shows only the repo for its container", async () => {
-    stubFetch();
-    const layout: RepoLayout = {
-      repo: "/home/me/pi-code",
-      role: "container",
-      main: "/home/me/pi-code/main",
-      worktrees: "/home/me/pi-code",
-    };
-    await renderHeader(makeAgent({ cwd: "/home/me/pi-code", layout }));
-    expect(folders()).toEqual(["pi-code"]);
-  });
-
-  it("shows repo › main for a main checkout that is the repo's folder", async () => {
-    stubFetch();
-    const layout: RepoLayout = {
-      repo: "/home/me/pi-code",
-      role: "main",
-      main: "/home/me/pi-code",
-      worktrees: "/home/me/pi-code.worktrees",
-    };
-    await renderHeader(makeAgent({ cwd: "/home/me/pi-code", layout }));
-    expect(folders()).toEqual(["pi-code", "main"]);
-  });
-
-  it("titles an unnamed session by its first prompt, as the sidebar does", async () => {
-    stubFetch();
-    const { registry } = await renderHeader(makeAgent({ sessionFile: "/s/a1.jsonl" }));
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("New conversation");
-    act(() =>
-      registry.live.setState({
-        sessions: [
-          {
-            file: "/s/a1.jsonl",
-            id: "s1",
-            cwd: "/home/me/project",
-            firstMessage: "Fix the flaky test",
-            createdAt: "2026-01-01T00:00:00.000Z",
-          },
-        ],
-      }),
-    );
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Fix the flaky test");
-  });
-
-  it("shows the branch chip once the branch is known", async () => {
-    stubFetch();
-    await renderWithStore(
-      <ConversationHeader />,
-      hydratedStore({ gitStatus: { branch: "feat/header", dirty: false } }),
-    );
-    expect(screen.getByTestId("header-branch")).toHaveTextContent("feat/header");
-  });
-
-  it("shows no branch chip without one", async () => {
-    stubFetch();
+  it("shows × on the current tab only, then + and the side-pane link outside the scroll", async () => {
     await renderHeader();
-    expect(screen.queryByTestId("header-branch")).toBeNull();
-  });
-});
-
-describe("ConversationHeader tabs", () => {
-  const current = makeAgent({
-    id: "a1",
-    sessionName: "Current",
-    startedAt: "2026-01-02T00:00:00Z",
-  });
-  const older = makeAgent({ id: "a2", sessionName: "Older", startedAt: "2026-01-01T00:00:00Z" });
-  const newer = makeAgent({ id: "a3", sessionName: "Newer", startedAt: "2026-01-03T00:00:00Z" });
-
-  async function renderTabs({ open, agent = current }: { open: boolean; agent?: AgentInfo }) {
-    stubFetch();
-    const result = await renderWithStore(
-      <SidebarOpenContext.Provider value={open}>
-        <ConversationHeader />
-      </SidebarOpenContext.Provider>,
-      hydratedStore({ agent }),
-    );
-    act(() =>
-      result.registry.live.setState({
-        loaded: true,
-        agents: { a1: agent, a2: older, a3: newer },
-      }),
-    );
-    return result;
-  }
-  const tabsNav = () => screen.queryByRole("navigation", { name: "Conversation tabs" });
-  const tabNames = () =>
-    within(tabsNav() as HTMLElement)
-      .getAllByRole("link")
-      .map((tab) => [tab.textContent, tab.getAttribute("aria-current")]);
-
-  it("replaces the breadcrumb on desktop with the sidebar collapsed, in start order", async () => {
-    stubMatchMedia((query) => query === DESKTOP_QUERY);
-    await renderTabs({ open: false });
-    expect(tabNames()).toEqual([
-      ["Older", null],
-      ["Current", "page"],
-      ["Newer", null],
-    ]);
-    expect(screen.getByRole("link", { name: /Newer/ })).toHaveAttribute("href", "/agents/a3");
-    expect(screen.queryByTestId("breadcrumb-folder")).toBeNull();
-    // The title stays the page's heading.
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Current");
-    expect(screen.getByRole("button", { name: "More" })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Delete / })).toHaveLength(1);
+    expect(within(tab("Current")).getByRole("button", { name: "Delete Current" })).toBeVisible();
+    const plus = screen.getByRole("button", { name: "New conversation in project" });
+    const pane = screen.getByRole("link", { name: "Side pane" });
+    expect(strip()).not.toContainElement(plus);
+    expect(strip().nextElementSibling).toBe(plus);
+    expect(plus.nextElementSibling).toBe(pane);
+    expect(pane).toHaveAttribute("href", "/agents/a1/diff");
+    expect(screen.queryByRole("button", { name: /^Toggle side pane/ })).toBeNull();
   });
 
-  it("ends with the current conversation once it has exited", async () => {
-    stubMatchMedia((query) => query === DESKTOP_QUERY);
-    await renderTabs({ open: false, agent: { ...current, status: "exited" } });
-    expect(tabNames()).toEqual([
-      ["Older", null],
-      ["Newer", null],
-      ["Current", "page"],
-    ]);
+  it("keeps × on the tabs that don't open, a missing folder's", async () => {
+    await renderHeader({
+      listed: sessions.map((s) => ({ ...s, missing: true as const })),
+    });
+    expect(
+      screen.getAllByRole("button", { name: /^Delete / }).map((b) => b.getAttribute("aria-label")),
+    ).toEqual(["Delete Exited", "Delete Current", "Delete Past session"]);
   });
 
-  it("keeps the breadcrumb with the sidebar open", async () => {
-    stubMatchMedia((query) => query === DESKTOP_QUERY);
-    await renderTabs({ open: true });
-    expect(tabsNav()).toBeNull();
-    expect(screen.getAllByTestId("breadcrumb-folder")).toHaveLength(1);
-  });
-
-  it("keeps the breadcrumb on phones", async () => {
-    await renderTabs({ open: false });
-    expect(tabsNav()).toBeNull();
-    expect(screen.getAllByTestId("breadcrumb-folder")).toHaveLength(1);
-  });
-});
-
-describe("ConversationHeader run state", () => {
-  it("reads Working with the run's elapsed time while it runs", async () => {
-    stubFetch();
-    const startedAt = Date.now() - 133_000;
-    await renderWithStore(
-      <ConversationHeader />,
-      hydratedStore({ live: { ...initialLiveState(), run: { active: true, startedAt } } }),
-    );
-    const label = screen.getByTestId("header-run-state");
-    expect(label).toHaveTextContent("Working · 2m 13s");
-    expect(label).toHaveClass("shimmer");
-  });
-
-  it("is absent while idle", async () => {
-    stubFetch();
-    await renderWithStore(<ConversationHeader />, hydratedStore());
-    expect(screen.queryByTestId("header-run-state")).toBeNull();
-  });
-});
-
-describe("ConnectionIndicator", () => {
-  it.each([
-    ["live", "bg-status-online", false],
-    ["connecting", "bg-status-idle", true],
-    ["reconnecting", "bg-status-idle", true],
-    ["offline", "bg-status-error", false],
-  ] as const)("%s: a %s dot", async (connection, color, pulses) => {
-    stubFetch();
-    const store = hydratedStore();
-    store.getState().setConnection(connection);
-    await renderWithStore(<ConversationHeader />, store);
-    const dot = screen.getByTestId("connection").firstElementChild;
-    expect(dot).toHaveClass(color);
-    expect(dot?.classList.contains("animate-pulse")).toBe(pulses);
-  });
-});
-
-describe("ConversationHeader density", () => {
-  it("lists the three levels, checks the current one and switches on choice", async () => {
-    stubFetch();
-    useUiPrefs.setState({ density: "balanced" });
-    const { user } = await renderHeader();
-    const button = screen.getByRole("button", { name: "Transcript density" });
-    expect(button).toHaveTextContent("Balanced");
-    await user.click(button);
-    const menu = await screen.findByRole("menu");
-    expect(within(menu).getByText("Transcript density")).toBeInTheDocument();
-    const items = within(menu).getAllByRole("menuitemradio");
-    expect(items.map((item) => item.textContent)).toEqual([
-      "CompactFinished turns fold into ‘Worked for …’",
-      "BalancedEvery step, exploration grouped",
-      "DetailedNo grouping, everything expanded",
-    ]);
-    expect(items.map((item) => item.getAttribute("aria-checked"))).toEqual([
-      "false",
-      "true",
-      "false",
-    ]);
-    expect(items[1]?.querySelector("svg.lucide-check")).not.toBeNull();
-    expect(items[0]?.querySelector("svg.lucide-check")).toBeNull();
-
-    await user.click(items[2] as HTMLElement);
-    expect(useUiPrefs.getState().density).toBe("detailed");
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    expect(button).toHaveTextContent("Detailed");
+  it("starts with Home and the conversations sheet", async () => {
+    await renderHeader();
+    const header = screen.getByRole("banner");
+    expect(within(header).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    expect(within(header).getByRole("button", { name: "Conversations" })).toBeInTheDocument();
   });
 });
