@@ -1,6 +1,6 @@
 /**
  * The `theme-color` meta, which tints an installed app's title bar (and, under Window Controls
- * Overlay, the window controls' area beside the header), kept on `--surface-chrome`, the headers'
+ * Overlay, the window controls' area beside the header), kept on `--surface-chrome`, the sidebar's
  * surface, as the theme (`.dark`) and palette (`data-palette`) on <html> change. Watching <html>
  * instead of the stores catches every change after it's applied, whoever applies it.
  * Before the app starts the meta keeps `index.html`'s static colour.

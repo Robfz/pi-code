@@ -296,13 +296,12 @@ function RepoHeader({
  * checkout's and linked worktrees' rows; any other repo one row opening its main checkout.
  * Selecting a row opens its folder's latest-active conversation (`useSelectFolder`). Rows show
  * the aggregate marks of their conversations (`hiddenMarks`); repo rows carry Pin and New
- * worktree, linked worktrees Remove worktree. A footer holds the connection, Open folder (the
- * project picker) and Settings. `action` fills the titlebar row: the shell's toggle and its
+ * worktree, linked worktrees Remove worktree. Open folder (the project picker) sits between the
+ * Active list and the folders; a footer holds the connection and Settings. `action` fills the titlebar row: the shell's toggle and its
  * keyboard shortcuts button, or the sheet's close; `onSelect` runs whenever a row, an Active row,
  * a picked folder or Settings is picked. Docked (`data-region="side"`), the titlebar row takes
- * the sidebar's chrome (`--chrome-sidebar`), in most palettes the one every title bar shares, so
- * the title bar runs the window's width: under Window Controls Overlay the traffic lights sit on
- * it, on `theme-color`.
+ * the sidebar's chrome (`--chrome-sidebar`), the sidebar's own surface: under Window Controls
+ * Overlay the traffic lights sit on it, on `theme-color` (`--surface-chrome`, the sidebar's).
  */
 export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: () => void }) {
   const { loaded, branches, sidebar, prs } = useLive(
