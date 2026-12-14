@@ -74,7 +74,7 @@ const scrollIntoView = (tab: HTMLElement | null) => {
 };
 
 const selectorClass =
-  "flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pr-1 pl-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:opacity-70";
+  "flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:opacity-70";
 
 /**
  * The folder's conversations as tabs (`tabOrder`), the route's agent (`agentId`) the current one,
