@@ -30,12 +30,14 @@
  * - The sidebar state (pins, collapsed groups) lives on the server: `setSidebar` applies a change
  *   at once and sends it; `sidebar` frames, this tab's own changes included, replace it.
  * - The open PRs (session file → its PRs) come with the baseline; `prs` frames replace them.
+ *   `addPr` adds a PR the client just opened, ahead of the frame listing it.
  */
 
 import {
   type AgentId,
   type AgentInfo,
   applySidebarPatch,
+  type PrAttachment,
   type PrAttachments,
   type SequencedEvent,
   SIDEBAR_KEYS,
@@ -243,6 +245,13 @@ export class LiveRegistry {
       const entry = this.opened.get(agentId);
       if (entry) entry.usedAt = ++this.clock;
     };
+  }
+
+  /** Adds `pr` to session `file`'s open PRs, unless a `prs` frame has listed it already. */
+  addPr(file: string, pr: PrAttachment): void {
+    const prs = this.live.getState().prs[file] ?? [];
+    if (prs.some((p) => p.number === pr.number)) return;
+    this.live.setState((s) => ({ prs: { ...s.prs, [file]: [...prs, pr] } }));
   }
 
   /**

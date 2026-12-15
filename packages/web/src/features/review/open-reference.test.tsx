@@ -179,28 +179,47 @@ describe("references in messages", () => {
 });
 
 describe("PR references in messages", () => {
-  const PR_TRANSCRIPT = {
+  const transcript = (reply: string) => ({
     entries: [
       message("u1", null, { role: "user", content: "Look at #12" }),
       message("a1", "u1", {
         role: "assistant",
         stopReason: "stop",
-        content: [{ type: "text", text: "#12 builds on `#7`; #99 is an issue." }],
+        content: [{ type: "text", text: reply }],
       }),
     ],
     leafId: "a1",
-  };
+  });
   const SESSION = "/s/a1.jsonl";
 
-  /** The app at `/agents/a1` with PR 7 open; opening 12 succeeds, any other number isn't a PR. */
-  async function renderPrApp({ desktop }: { desktop: boolean }) {
+  /**
+   * The app at `/agents/a1` (folder on GitHub as `o/r`) with PR 7 open and `reply` as the
+   * assistant's text; opening 12 succeeds, any other number isn't a PR. Opening PR `held`
+   * answers only once `release` is called.
+   */
+  async function renderPrApp({
+    desktop,
+    held,
+    reply = "#12 builds on `#7`; #99 is an issue.",
+  }: {
+    desktop: boolean;
+    held?: number;
+    reply?: string;
+  }) {
     stubMatchMedia((query) => desktop && query === DESKTOP_QUERY);
     const agent = makeAgent({ id: "a1", sessionFile: SESSION });
-    const { calls } = stubFetch((call) => {
-      if (call.url === "/api/agents/a1/snapshot")
-        return [200, makeSnapshot({ agent, transcript: PR_TRANSCRIPT })];
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { calls } = stubFetch(async (call) => {
+      if (call.url === "/api/agents/a1/snapshot") {
+        const gitStatus = { branch: "main", dirty: false, repo: "o/r" };
+        return [200, makeSnapshot({ agent, transcript: transcript(reply), gitStatus })];
+      }
       if (call.url === "/api/agents/a1/prs") {
         const { number } = call.body as { number: number };
+        if (number === held) await released;
         return number === 12
           ? [200, { pr: makePr() }]
           : [404, { error: { code: "pr_not_found", message: "no such pull request" } }];
@@ -222,7 +241,7 @@ describe("PR references in messages", () => {
     });
     const opens = () => calls.filter((call) => call.url === "/api/agents/a1/prs");
     const rpcs = () => calls.filter((call) => call.url === "/api/agents/a1/rpc");
-    return { router, opens, rpcs };
+    return { router, opens, rpcs, release };
   }
 
   const prRefs = (root: HTMLElement) =>
@@ -239,21 +258,26 @@ describe("PR references in messages", () => {
     expect(prRefs(assistant)[1]?.parentElement?.tagName).toBe("CODE");
   });
 
-  it("a click opens a new PR, then the pane on its tab, sending the agent nothing", async () => {
-    const { router, opens, rpcs } = await renderPrApp({ desktop: true });
+  it("a click opens the pane on a new PR's tab at once, loading until it opens", async () => {
+    const { router, opens, rpcs, release } = await renderPrApp({ desktop: true, held: 12 });
     const user = await screen.findByTestId("user-message");
     await userEvent.setup().click(within(user).getByRole("button", { name: "#12" }));
-    await waitFor(() => expect(opens().map((call) => call.body)).toEqual([{ number: 12 }]));
-    // The server's `prs` frame adds it.
-    sendFrame({
-      type: "prs",
-      prs: { [SESSION]: [makePr({ number: 7, title: "Seven" }), makePr()] },
-    });
     const pane = await screen.findByRole("complementary", { name: "Review" });
-    expect(await within(pane).findByRole("tab", { name: "#12" })).toHaveAttribute(
-      "aria-selected",
-      "true",
+    const tab = within(pane).getByRole("tab", { name: "#12" });
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    expect(tab.querySelector(".animate-spin")).not.toBeNull();
+    expect(within(pane).getByTestId("pr-opening")).toContainElement(
+      within(pane).getByTestId("diff-loading"),
     );
+    await waitFor(() => expect(opens().map((call) => call.body)).toEqual([{ number: 12 }]));
+    // Shown from the route's answer, before any `prs` frame.
+    release();
+    expect(await within(pane).findByTestId("pr-header")).toHaveTextContent("Speed up the parser");
+    expect(within(pane).queryByTestId("pr-opening")).toBeNull();
+    expect(within(pane).getByRole("tab", { name: "#12" })).toHaveAttribute("aria-selected", "true");
+    expect(
+      within(pane).getByRole("tab", { name: "#12" }).querySelector(".animate-spin"),
+    ).toBeNull();
     expect(router.state.location.pathname).toBe("/agents/a1");
     expect(toast.error).not.toHaveBeenCalled();
     expect(rpcs()).toEqual([]);
@@ -277,8 +301,8 @@ describe("PR references in messages", () => {
     expect(opens()).toEqual([]);
   });
 
-  it("a number that isn't a PR is a toast, with no tab", async () => {
-    await renderPrApp({ desktop: true });
+  it("a number that isn't a PR is a toast, and its tab goes", async () => {
+    const { release } = await renderPrApp({ desktop: true, held: 99 });
     const assistant = await screen.findByTestId("assistant-text");
     const issue = await waitFor(() => {
       const ref = prRefs(assistant)[2];
@@ -286,17 +310,49 @@ describe("PR references in messages", () => {
       return ref;
     });
     await userEvent.setup().click(issue);
+    const pane = await screen.findByRole("complementary", { name: "Review" });
+    expect(within(pane).getByRole("tab", { name: "#99" })).toHaveAttribute("aria-selected", "true");
+    release();
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith("Couldn't open #99: no such pull request"),
     );
-    expect(screen.queryByRole("complementary", { name: "Review" })).toBeNull();
+    expect(within(pane).queryByRole("tab", { name: "#99" })).toBeNull();
+    expect(within(pane).getByRole("tab", { name: "Changes" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
-  it("a click navigates to the review page on its tab on phones", async () => {
-    const { router } = await renderPrApp({ desktop: false });
+  it("a click navigates to the review page on its tab on phones, loading until it opens", async () => {
+    const { router, release } = await renderPrApp({ desktop: false, held: 12 });
     const user = await screen.findByTestId("user-message");
     await userEvent.setup().click(within(user).getByRole("button", { name: "#12" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1/diff"));
     expect(useReviewStore.getState().reviews.a1?.tab).toBe("pr:12");
+    expect(await screen.findByTestId("pr-opening")).toBeInTheDocument();
+    release();
+    expect(await screen.findByTestId("pr-header")).toHaveTextContent("Speed up the parser");
+  });
+
+  it("links to the repo's PRs in a reply are PR references; a click opens one", async () => {
+    const { opens } = await renderPrApp({
+      desktop: true,
+      reply:
+        "See https://github.com/o/r/pull/12/files, [the seven](https://github.com/o/r/pull/7) " +
+        "and https://github.com/x/y/pull/5.",
+    });
+    const assistant = await screen.findByTestId("assistant-text");
+    await waitFor(() =>
+      expect(prRefs(assistant).map((ref) => ref.textContent)).toEqual(["#12", "the seven"]),
+    );
+    // Another repo's PR stays a link.
+    expect(within(assistant).getByText("https://github.com/x/y/pull/5")).toHaveAttribute(
+      "data-streamdown",
+      "link",
+    );
+    await userEvent.setup().click(within(assistant).getByText("#12"));
+    const pane = await screen.findByRole("complementary", { name: "Review" });
+    expect(await within(pane).findByTestId("pr-header")).toHaveTextContent("Speed up the parser");
+    expect(opens().map((call) => call.body)).toEqual([{ number: 12 }]);
   });
 });

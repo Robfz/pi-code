@@ -1,6 +1,6 @@
 /**
  * The desktop review pane (`docs/design/07-code-review.md`, "Desktop pane"): the review panel with
- * every tab, Tree and the open PRs' included, beside the conversation, with a Close button. The
+ * every tab, Tree and the PRs' included, beside the conversation, with a Close button. The
  * conversation header's side-pane toggle opens and closes it. A side region (`surface-side`);
  * `data-region` lets the Changes tab's sticky file headers match it, as on the phone page they
  * match the page.
@@ -10,10 +10,10 @@ import { XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useConversationPrs } from "./pr";
 import { ReviewPanel } from "./review-panel";
-import { paneTabs, REVIEW_PANE_ID, useReviewStore } from "./review-state";
+import { paneTabs, REVIEW_PANE_ID, useOpeningPrs, useReviewStore } from "./review-state";
 
 export function ReviewPane({ agentId }: { agentId: string }) {
-  const tabs = paneTabs(useConversationPrs());
+  const tabs = paneTabs(useConversationPrs(), useOpeningPrs(agentId));
   const close = () => {
     useReviewStore.getState().togglePane(agentId);
     // The Close button unmounts; focus moves to the header's side-pane toggle, which reopens it.

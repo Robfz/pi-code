@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findCodeRefs } from "./code-refs.ts";
-import { findPrRefs, prRefNumbers } from "./pr-refs.ts";
+import { findPrRefs, prNumberOfUrl, prRefNumbers } from "./pr-refs.ts";
 
 /** The references in `text`, as `[matched text, number]` pairs. */
 const found = (text: string) =>
@@ -58,5 +58,32 @@ describe("prRefNumbers", () => {
   it("gives each number once, in order", () => {
     expect(prRefNumbers("Compare #8 with #7, then #8")).toEqual([8, 7]);
     expect(prRefNumbers("no refs here")).toEqual([]);
+  });
+});
+
+describe("prNumberOfUrl", () => {
+  it.each([
+    ["https://github.com/octo/repo/pull/12", 12],
+    ["https://github.com/octo/repo/pull/12/", 12],
+    ["https://github.com/octo/repo/pull/12/files", 12],
+    ["https://github.com/octo/repo/pull/12?diff=split", 12],
+    ["https://github.com/octo/repo/pull/12#discussion_r1", 12],
+    ["https://GitHub.com/Octo/Repo/pull/12", 12],
+    ["https://github.com/octo/repo/pull/2147483647", 2147483647],
+  ])("reads %s", (url, number) => {
+    expect(prNumberOfUrl(url, "octo/repo")).toBe(number);
+  });
+
+  it.each([
+    "https://github.com/other/repo/pull/12",
+    "https://github.com/octo/repo-two/pull/12",
+    "https://github.com/octo/repo/issues/12",
+    "https://github.com/octo/repo/pull/012",
+    "https://github.com/octo/repo/pull/12x",
+    "https://github.com/octo/repo/pull/2147483648",
+    "http://github.com/octo/repo/pull/12",
+    "https://github.com.evil/octo/repo/pull/12",
+  ])("ignores %s", (url) => {
+    expect(prNumberOfUrl(url, "octo/repo")).toBeUndefined();
   });
 });

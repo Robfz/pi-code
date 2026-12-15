@@ -12,7 +12,7 @@ import { makeAgent, makePr } from "@/test/fixtures";
 import { type FetchCall, hydratedStore, renderWithStore, stubFetch } from "@/test/render";
 import { useConversationPrs } from "./pr";
 import { ReviewPanel } from "./review-panel";
-import { pageTabs, prTab, useReviewStore } from "./review-state";
+import { pageTabs, prTab, useOpeningPrs, useReviewStore } from "./review-state";
 
 beforeAll(stubCanvas);
 beforeEach(() => {
@@ -43,7 +43,7 @@ const file = (path: string): GitFileDiff => ({
 
 /** The panel with the conversation's PRs as tabs, as the phone page hosts it. */
 function Panel() {
-  return <ReviewPanel agentId="a1" tabs={pageTabs(useConversationPrs())} />;
+  return <ReviewPanel agentId="a1" tabs={pageTabs(useConversationPrs(), useOpeningPrs("a1"))} />;
 }
 
 const DIFF: [number, unknown] = [

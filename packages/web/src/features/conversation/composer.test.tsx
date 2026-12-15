@@ -303,6 +303,8 @@ describe("Composer", () => {
             .filter((call) => call.url === "/api/agents/a1/prs")
             .map((call) => (call.body as { number: number }).number),
         review: () => useReviewStore.getState().reviews.a1,
+        /** The PRs marked as being opened. */
+        opening: () => useReviewStore.getState().opening.a1 ?? [],
       };
     }
 
@@ -319,6 +321,18 @@ describe("Composer", () => {
       expect(calls.findIndex((call) => call.url === "/api/agents/a1/rpc")).toBeLessThan(
         calls.findIndex((call) => call.url === "/api/agents/a1/prs"),
       );
+    });
+
+    it("opens the pane on the last PR's tab at once, each PR loading until it opens", async () => {
+      const { box, opens, review, opening, release } = await renderSending({ held: 7 });
+      await userEvent.setup().type(box, "Compare #7 with #12{Enter}");
+      await waitFor(() => expect(opens()).toEqual([7]));
+      expect(review()).toMatchObject({ paneOpen: true, tab: "pr:12" });
+      expect(opening()).toEqual([7, 12]);
+      release();
+      await waitFor(() => expect(opening()).toEqual([]));
+      expect(opens()).toEqual([7, 12]);
+      expect(review()).toMatchObject({ paneOpen: true, tab: "pr:12" });
     });
 
     it("reads only the typed text: not attached files, nor a /skill: command's name", async () => {
@@ -360,23 +374,25 @@ describe("Composer", () => {
       ["a gh failure", 998],
       ["a network error", 997],
     ])("ends the opens silently at %s, focusing the last PR that opened", async (_, failing) => {
-      const { box, opens, review } = await renderSending();
+      const { box, opens, review, opening } = await renderSending();
       await userEvent.setup().type(box, `#7, #${failing} and #8{Enter}`);
       await waitFor(() => expect(review()).toMatchObject({ paneOpen: true, tab: "pr:7" }));
       await act(async () => {});
       expect(opens()).toEqual([7, failing]);
+      expect(opening()).toEqual([]);
       expect(toast.error).not.toHaveBeenCalled();
     });
 
     it("stops opening once the agent moves to another session", async () => {
-      const { box, store, opens, review, release } = await renderSending({ held: 2 });
+      const { box, store, opens, review, opening, release } = await renderSending({ held: 2 });
       await userEvent.setup().type(box, "Compare #1 #2 #3{Enter}");
       await waitFor(() => expect(opens()).toEqual([1, 2]));
       act(() => store.setState({ agent: makeAgent({ sessionFile: "/s/two.jsonl" }) }));
       release();
-      await act(async () => {});
+      await waitFor(() => expect(opening()).toEqual([]));
       expect(opens()).toEqual([1, 2]);
-      expect(review()).toBeUndefined();
+      // Left on the last PR's tab, which shows Changes once the PR isn't opening.
+      expect(review()).toMatchObject({ paneOpen: true, tab: "pr:3" });
     });
 
     it("opens nothing for a message without PRs, a built-in command or a bash command", async () => {
@@ -398,11 +414,15 @@ describe("Composer", () => {
     });
 
     it("opens the tabs on phones without moving to them", async () => {
-      const { box, opens, review } = await renderSending({ desktop: false });
+      const { box, opens, review, opening, release } = await renderSending({
+        desktop: false,
+        held: 7,
+      });
       await userEvent.setup().type(box, "Look at #7{Enter}");
       await waitFor(() => expect(opens()).toEqual([7]));
-      // Let the open settle.
-      await act(async () => {});
+      expect(opening()).toEqual([7]);
+      release();
+      await waitFor(() => expect(opening()).toEqual([]));
       expect(review()).toBeUndefined();
     });
 

@@ -104,6 +104,8 @@ export interface ProjectSummary {
 export interface GitStatus {
   branch: string | null;
   dirty: boolean;
+  /** `owner/name` of the folder's GitHub `origin`; absent without one. */
+  repo?: string;
 }
 
 export interface GitFileDiff {

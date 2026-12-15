@@ -15,6 +15,7 @@ import {
   pageTabs,
   paneTabs,
   tabOf,
+  useOpeningPrs,
   useReviewStore,
 } from "@/features/review/review-state";
 import { useIsDesktop } from "@/lib/use-media-query";
@@ -24,21 +25,25 @@ export function DiffScreen() {
   const navigate = useNavigate();
   const desktop = useIsDesktop();
   const prs = useConversationPrs();
+  const opening = useOpeningPrs(agentId);
 
   useEffect(() => {
     if (!desktop) return;
     const review = useReviewStore.getState();
     const entry = review.reviews[agentId] ?? DEFAULT_REVIEW;
     // The tab the page would show: the pane's own, or Changes in place of Tree.
-    review.openPane(agentId, tabOf(entry, paneTabs(prs)) === "tree" ? "changes" : undefined);
+    review.openPane(
+      agentId,
+      tabOf(entry, paneTabs(prs, opening)) === "tree" ? "changes" : undefined,
+    );
     void navigate({ to: "/agents/$agentId", params: { agentId }, replace: true });
-  }, [desktop, agentId, navigate, prs]);
+  }, [desktop, agentId, navigate, opening, prs]);
 
   if (desktop) return null;
   return (
     <ReviewPanel
       agentId={agentId}
-      tabs={pageTabs(prs)}
+      tabs={pageTabs(prs, opening)}
       className="h-dvh w-full"
       leading={
         <Button variant="ghost" size="icon" asChild>

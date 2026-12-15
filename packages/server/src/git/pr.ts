@@ -7,8 +7,16 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { PrState } from "@pi-code/protocol";
 import { ApiError } from "../errors.ts";
-import { parseGithubRemote } from "../pr/github.ts";
-import { FULL_SHA, GitError, gitFailed, hasCommit, type RunGitOptions, runGit } from "./git.ts";
+import {
+  FULL_SHA,
+  GitError,
+  gitFailed,
+  hasCommit,
+  originUrl,
+  parseGithubRemote,
+  type RunGitOptions,
+  runGit,
+} from "./git.ts";
 import { fetchEnv, fetchOrigin } from "./refs.ts";
 
 const LS_REMOTE_TIMEOUT_MS = 30_000;
@@ -32,11 +40,8 @@ async function git(cwd: string, args: readonly string[], opts?: RunGitOptions) {
  * `not_a_github_repo` when there is no `origin` or it isn't on GitHub.
  */
 export async function originRepo(cwd: string): Promise<string> {
-  const { code, stdout } = await git(cwd, ["config", "--get", "remote.origin.url"], {
-    okCodes: [0, 1],
-  });
-  const url = stdout.trim();
-  if (code !== 0 || url === "") {
+  const url = await originUrl(cwd);
+  if (url === undefined) {
     throw new ApiError("not_a_github_repo", "this repository has no origin remote");
   }
   const repo = parseGithubRemote(url);

@@ -17,9 +17,9 @@ const ref = (value: string): Element => ({
 });
 
 /** `node` after the plugin ran on a tree holding it. */
-function run(node: Element): Element {
+function run(node: Element, repo?: string): Element {
   const tree: Root = { type: "root", children: [node] };
-  rehypeRefs()(tree);
+  rehypeRefs({ ...(repo !== undefined && { repo }) })(tree);
   return tree.children[0] as Element;
 }
 
@@ -84,5 +84,45 @@ describe("rehypeRefs", () => {
   it("leaves text without references and non-references as is", () => {
     const plain = el("p", text("src/a.ts:3, @scope/pkg, a@b.c:25 and (@a.ts:3)"));
     expect(run(structuredClone(plain))).toEqual(plain);
+  });
+
+  describe("links to PRs", () => {
+    const URL = "https://github.com/octo/repo/pull/12";
+    const link = (href: string, ...children: ElementContent[]): Element => ({
+      type: "element",
+      tagName: "a",
+      properties: { href },
+      children,
+    });
+    const prChip = (number: number, ...children: ElementContent[]): Element => ({
+      ...prRef("", number),
+      children,
+    });
+
+    it("marks a bare link to the repo's PR as #N", () => {
+      expect(run(el("p", text("See "), link(URL, text(URL))), "octo/repo")).toEqual(
+        el("p", text("See "), prChip(12, text("#12"))),
+      );
+      expect(run(el("p", link(`${URL}/`, text(URL))), "Octo/Repo")).toEqual(
+        el("p", prChip(12, text("#12"))),
+      );
+      const files = `${URL}/files`;
+      expect(run(el("p", link(files, text(files))), "octo/repo")).toEqual(
+        el("p", prChip(12, text("#12"))),
+      );
+    });
+
+    it("keeps a link's own text", () => {
+      expect(run(el("p", link(URL, text("the "), el("em", text("fix")))), "octo/repo")).toEqual(
+        el("p", prChip(12, text("the "), el("em", text("fix")))),
+      );
+    });
+
+    it("leaves links to other repos, and every link without a repo", () => {
+      const other = el("p", link("https://github.com/other/repo/pull/12", text("#12")));
+      expect(run(structuredClone(other), "octo/repo")).toEqual(other);
+      const unknown = el("p", link(URL, text(URL)));
+      expect(run(structuredClone(unknown))).toEqual(unknown);
+    });
   });
 });

@@ -2,6 +2,7 @@ import { type AssistantMessage, effectiveStopReason, findCodeRefs } from "@pi-co
 import { CircleAlertIcon, SquareIcon } from "lucide-react";
 import { Markdown } from "@/components/markdown";
 import { useOpenPr, useOpenReference } from "@/features/review/open-reference";
+import { useConversation } from "@/store/context";
 
 /** Error / stopped / truncated footer of a finished assistant message. */
 export function StopReasonNotice({
@@ -41,11 +42,13 @@ export function StopReasonNotice({
 /**
  * Assistant text (Streamdown). Line and PR references in it are clickable (`span[data-code-ref]`,
  * `span[data-pr-ref]`, handled here by delegation), streaming or not: switching `refs` when
- * the text finishes would parse every block of it again.
+ * the text finishes would parse every block of it again. Links to PRs of the folder's GitHub
+ * repo (`gitStatus.repo`) are PR references too.
  */
 export function AssistantText({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const openReference = useOpenReference();
   const openPr = useOpenPr();
+  const repo = useConversation((s) => s.gitStatus?.repo);
   /** Opens the reference `target` is in; `false` when it isn't in one. */
   const openAt = (target: EventTarget): boolean => {
     const element = (target as Element).closest("[data-code-ref], [data-pr-ref]");
@@ -69,7 +72,7 @@ export function AssistantText({ text, streaming = false }: { text: string; strea
         if (event.key === "Enter" && openAt(event.target)) event.preventDefault();
       }}
     >
-      <Markdown text={text} streaming={streaming} refs />
+      <Markdown text={text} streaming={streaming} refs repo={repo} />
     </div>
   );
 }

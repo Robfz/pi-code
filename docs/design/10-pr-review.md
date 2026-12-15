@@ -22,13 +22,15 @@ Everything runs through `gh` and `git` on the Mac, without a shell and without a
 - user message bodies (`RefText`), as `button[data-pr-ref]`;
 - assistant Markdown (`rehypeRefs`, which skips `pre` and `a`), as `span[data-pr-ref]` chips with `role="button"`, handled by delegation in `AssistantText` (click, or Enter).
 
+A link in assistant Markdown to one of the folder's PRs on GitHub is such a chip too, in place of the link, so a click opens the PR's tab rather than GitHub. The folder's repo is `gitStatus.repo`, the `owner/name` of its GitHub `origin` ([`01-server.md`](01-server.md), "Git"); without one, links stay links. `prNumberOfUrl` (`pr-refs.ts`) reads the number from `https://github.com/<owner>/<name>/pull/<N>`, optionally followed by a `/`, `?` or `#` part (`/files`, a comment anchor), with the owner and name matched in any case and `N` in the `#N` range. A link showing its own URL (an autolink; a trailing `/` aside) reads `#N`; one with other text keeps it. Links to other repos stay links. User message bodies don't link URLs, so this is assistant Markdown only.
+
 ### Opening a PR
 
-Clicking a `#N` (`useOpenPr`, `features/review/open-reference.ts`) opens that PR's tab and sends the agent nothing:
+Clicking a `#N` (`useOpenPr`, `features/review/open-reference.ts`) opens that PR's tab at once and sends the agent nothing:
 
-- A PR not in the conversation's set is opened first: `POST /api/agents/:id/prs { number }`, which fetches and pins it and adds it to the set. One already open needs no request.
-- Desktop: the review pane opens on the PR's tab. Phone: the PR's tab is picked and the app navigates to the review page (`/agents/$agentId/diff`), as `@` references do. The tab shows once the server's `prs` frame lists the PR.
-- A number that isn't a PR (`404 pr_not_found`), or any other failure, is a toast "Couldn't open #N: <message>".
+- Desktop: the review pane opens on the PR's tab. Phone: the PR's tab is picked and the app navigates to the review page (`/agents/$agentId/diff`), as `@` references do.
+- A PR not in the conversation's set is opened meanwhile: `POST /api/agents/:id/prs { number }`, which fetches and pins it and adds it to the set. Until it answers the PR is *opening* (the review store's `opening`, per conversation, not persisted) and its tab shows it loading ("Tabs"). The answer's attachment is added to the live registry's PRs for the conversation's session file (`addPr`, unless a `prs` frame listed it first), so the tab shows the PR without waiting for the frame. One already open, or already opening, needs no request.
+- A number that isn't a PR (`404 pr_not_found`), or any other failure, is a toast "Couldn't open #N: <message>", and the tab goes; a pane on it shows Changes (`tabOf`).
 
 ## Sending a message naming PRs
 
@@ -36,9 +38,9 @@ A message naming PRs goes to the agent exactly as typed; the composer then opens
 
 - **When**: after the prompt is sent successfully (`POST /rpc` answered). The send never waits on the opens, and they can't fail it; a failed send opens nothing.
 - **What is read**: only the text the user typed, never the attached files' `<file>` blocks; for a leading `/skill:<name>` command, only the text after the command. Built-in slash commands and `!bash` commands open nothing. `prRefNumbers` (`pr-refs.ts`) reads its distinct numbers, in order.
-- **Each number**, in turn: `POST /api/agents/:id/prs { number }`, a PR already open included (the route is idempotent). Failures are silent: no toast, no tab. A number that isn't a PR (`pr_not_found`) is skipped. Any other failure (no GitHub `origin`, `gh` missing or logged out, the network) would fail the remaining numbers too, so it ends the opens.
-- **Focus**: on desktop, once the opens settle, the review pane opens on the tab of the last number whose open succeeded, from the route's answer rather than the live `prs` frames. On phones nothing navigates; the tabs are there on the review page.
-- **Session change**: the route opens a PR in the agent's session of the moment, so once the agent's session file differs from the one at send time (`/new`, a resumed session), the remaining opens and the focus are dropped.
+- **Each number**: all are opening from the start, their tabs loading, then `POST /api/agents/:id/prs { number }` runs for each in turn, a PR already open included (the route is idempotent). An answer is added to the live registry's PRs as for a click. Failures are silent: no toast, and the tab goes. A number that isn't a PR (`pr_not_found`) is skipped. Any other failure (no GitHub `origin`, `gh` missing or logged out, the network) would fail the remaining numbers too, so it ends the opens, and their tabs go.
+- **Focus**: on desktop, the review pane opens on the last number's tab at once. If that PR doesn't open, once the opens settle the pane moves to the tab of the last number whose open succeeded, unless another tab was picked meanwhile. On phones nothing navigates; the tabs are there on the review page.
+- **Session change**: the route opens a PR in the agent's session of the moment, so once the agent's session file differs from the one at send time (`/new`, a resumed session), the remaining opens and the focus change are dropped, and their tabs go.
 
 ## The agent and PRs
 
@@ -143,15 +145,15 @@ Conversations without unmerged PRs aren't polled; concurrent polls of a conversa
 
 ### Tabs
 
-One strip: `Changes | Files | Tree | #N … #M` (the phone page: without Tree). The tab model (`review-state.ts`): `ReviewTab` is a static tab (`changes`, `files`, `tree`) or a PR's, `pr:<number>` (`prTab`, `prNumberOf`); `paneTabs(prs)` and `pageTabs(prs)` list a host's tabs, the PRs' in the set's order. `tabOf` shows the stored tab when the host offers it, else Changes, so a persisted or selected tab whose PR isn't in the set falls back to Changes. The pane persists its tab like the static ones.
+One strip: `Changes | Files | Tree | #N … #M` (the phone page: without Tree). The tab model (`review-state.ts`): `ReviewTab` is a static tab (`changes`, `files`, `tree`) or a PR's, `pr:<number>` (`prTab`, `prNumberOf`); `paneTabs(prs, opening)` and `pageTabs(prs, opening)` list a host's tabs: the PRs' in the set's order, then those opening and not in the set yet. `tabOf` shows the stored tab when the host offers it, else Changes, so a persisted or selected tab whose PR is neither in the set nor opening falls back to Changes. The pane persists its tab like the static ones.
 
-- A PR tab is labelled `#N` (mono, in its state's colour), the title as its tooltip, with a close button ("Close #N") that calls `DELETE …/prs/:number`; once closed, a pane on that tab moves to Changes (`leaveTab`). A failure toasts "Couldn't close #N: <message>".
+- A PR tab is labelled `#N` (mono, in its state's colour; with a spinner while the PR is opening), the title as its tooltip, with a close button ("Close #N") that calls `DELETE …/prs/:number`; once closed, a pane on that tab moves to Changes (`leaveTab`). A failure toasts "Couldn't close #N: <message>".
 - The phone diff page uses the same `ReviewPanel`, so it gets the PR tabs too.
 - The pane's Refresh button refetches the active PR tab's diff (`queryKeys.prDiffs`).
 
 ### PR tab
 
-`PrView` (`features/review/pr-view.tsx`), top to bottom:
+While the PR is opening, the tab shows a skeleton header line and the diff's loading skeleton (`data-testid="pr-opening"`). Once open, `PrView` (`features/review/pr-view.tsx`), top to bottom:
 
 - **Header** (`PrHeader`, `features/review/pr-header.tsx`), one line: the state's icon (pull request, merge, closed pull request), `#N` linking to the PR on GitHub, the title; an "Open", "Merged" or "Closed" chip; icon and chip in the state's colour (`--pr-open` green, `--pr-merged` purple, `--pr-closed` red, from each palette's `--status-online`, `--ultraspawn` and `--status-error`); "Outdated · Refresh" only while `remoteHeadSha ≠ headSha`; an "Open on GitHub" link. Refresh (`POST …/prs/:number/refresh`) is disabled with a spinner while it runs; a failure toasts "Couldn't refresh the PR: <message>". The new pins arrive in the `prs` frame.
 - **Description**: the title, then the description rendered with the `Markdown` component; "No description" when it is blank.
@@ -179,10 +181,10 @@ Stream: `baseline.prs` and the `prs` frame. Error codes: `not_a_github_repo` (40
 
 ## Tests
 
-- **Protocol**: the `#N` parser; `<pr>` block parsing and fallbacks; `splitUserMessage`'s order.
-- **Server**: remote URL parsing; `gh` output parsing and error mapping with a fake runner; real `git` in temp dirs for fetching, base selection (open, closed without its branch, merged), batched `ls-remote` and ref mirroring; the store (list shape, put, update, remove, copy, prune with `keep`, pins, ref sync only where pins changed, refs reconciled on load, old-shape entries and unknown fields dropped); harness route tests with mini-pi and a fake `gh` (`testing/pr-repo.ts`: a bare origin with `refs/pull/<n>/head`, cloned with a GitHub URL that `insteadOf` rewrites): open (idempotent, not a PR, refusals, right after a new conversation's first message), close, refresh (nothing to the agent), the PR diff, files at a commit, poll (one `ls-remote` for the set, merged PRs skipped, after turns, shared and failing polls, a refresh during the `ls-remote`), malformed PR numbers, a prompt naming PRs sent as typed, clones, fork and tree navigation allowed, deletion pruning.
+- **Protocol**: the `#N` parser; PR URLs (`prNumberOfUrl`); `<pr>` block parsing and fallbacks; `splitUserMessage`'s order.
+- **Server**: remote URL parsing; `gitStatus`'s `repo`; `gh` output parsing and error mapping with a fake runner; real `git` in temp dirs for fetching, base selection (open, closed without its branch, merged), batched `ls-remote` and ref mirroring; the store (list shape, put, update, remove, copy, prune with `keep`, pins, ref sync only where pins changed, refs reconciled on load, old-shape entries and unknown fields dropped); harness route tests with mini-pi and a fake `gh` (`testing/pr-repo.ts`: a bare origin with `refs/pull/<n>/head`, cloned with a GitHub URL that `insteadOf` rewrites): open (idempotent, not a PR, refusals, right after a new conversation's first message), close, refresh (nothing to the agent), the PR diff, files at a commit, poll (one `ls-remote` for the set, merged PRs skipped, after turns, shared and failing polls, a refresh during the `ls-remote`), malformed PR numbers, a prompt naming PRs sent as typed, clones, fork and tree navigation allowed, deletion pruning.
 - **Extension**: `resources_discover` offers the skills directory, and `pi-code-prs` has its frontmatter.
-- **Web**: the tab model (PR tabs, fallback, close), the PR tab (header states, Refresh, description, diff, the not-a-repo and failed-diff states with Retry, references, switching tabs), the pane and phone page strips, `#N` linking in the composer, user messages and assistant Markdown, opening a PR by a click (new, already open, not a PR, phone, no `/rpc` call), opening a sent message's PRs (after the send, only the typed text, an extension or template command's PRs, silent failures: a non-PR skipped, a `gh` or network failure ending the opens, focus on desktop, none on phones, none after a failed send or a session change, no `/rpc` call beyond the prompt), the queue display, outline, tree and history of `<pr>` blocks, the poll on open.
+- **Web**: the tab model (PR tabs, opening PRs, fallback, close), the PR tab (header states, Refresh, description, diff, the not-a-repo and failed-diff states with Retry, references, switching tabs), the pane and phone page strips, `#N` linking in the composer, user messages and assistant Markdown, PR links in assistant Markdown (same repo bare or with text, `/files`, another repo, no repo), opening a PR by a click (new, loading until the route answers without a `prs` frame, already open, not a PR, phone, no `/rpc` call), opening a sent message's PRs (after the send, the pane at once on the last, loading while opening, only the typed text, an extension or template command's PRs, silent failures: a non-PR skipped, a `gh` or network failure ending the opens, focus on desktop, none on phones, none after a failed send or a session change, no `/rpc` call beyond the prompt), the queue display, outline, tree and history of `<pr>` blocks, the poll on open.
 
 ## Limitations
 
