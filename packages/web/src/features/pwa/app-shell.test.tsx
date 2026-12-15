@@ -59,7 +59,7 @@ describe("desktop shell (≥1024px)", () => {
       await screen.findByRole("heading", { name: "Pick a conversation or start a new one" }),
     ).toBeInTheDocument();
     expect(sidebar()).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "pi-code" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Pi Code" })).toBeNull();
     const main = screen.getByRole("heading", { name: /Pick a conversation/ }).parentElement;
     await userEvent
       .setup()
@@ -296,7 +296,7 @@ describe("desktop shell (≥1024px)", () => {
 describe("phone shell (<1024px)", () => {
   it("has no docked sidebar; / is Home", async () => {
     renderApp("/", { desktop: false });
-    expect(await screen.findByRole("heading", { name: "pi-code" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Pi Code" })).toBeInTheDocument();
     expect(sidebar()).toBeNull();
     expect(screen.queryByRole("button", { name: "Toggle sidebar" })).toBeNull();
   });
@@ -306,7 +306,7 @@ describe("phone shell (<1024px)", () => {
     expect(await screen.findByTestId("project-picker")).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.searchStr).toBe(""));
     expect(router.state.location.pathname).toBe("/");
-    expect(screen.getByRole("heading", { name: "pi-code", hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Pi Code", hidden: true })).toBeInTheDocument();
   });
 
   it("has no sidebar toggle or keyboard shortcuts button on other routes", async () => {

@@ -134,7 +134,7 @@ test("mobile: Home, the sessions list, the sheet and tabs open, switch and follo
   };
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "pi-code", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Pi Code", level: 1 })).toBeVisible();
   await openFromSessions(first);
   await expectTranscript(page, first.prompt, HISTORY_END);
   const firstId = agentIdOf(page);

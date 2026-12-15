@@ -24,7 +24,7 @@ describe("App", () => {
   it("home lists open agents from the live stream", async () => {
     const { calls } = stubFetch();
     renderApp();
-    expect(await screen.findByRole("heading", { name: "pi-code" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Pi Code" })).toBeInTheDocument();
     sendBaseline([
       makeAgent({ id: "a1", cwd: "/home/me/alpha", attention: "finished" }),
       makeAgent({ id: "a2", cwd: "/home/me/beta", sessionName: "Refactor", isStreaming: true }),
@@ -42,7 +42,7 @@ describe("App", () => {
   it("doesn't show an empty home before the first baseline", async () => {
     stubFetch();
     renderApp();
-    expect(await screen.findByRole("heading", { name: "pi-code" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Pi Code" })).toBeInTheDocument();
     expect(screen.queryByText("No open conversations.")).toBeNull();
     act(() => FakeEventSource.latest().drop());
     expect(screen.getByText("Reconnecting…")).toBeInTheDocument();

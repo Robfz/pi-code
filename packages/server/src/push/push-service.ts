@@ -113,7 +113,7 @@ export class PushService {
   payloadFor(trigger: AttentionTrigger): PushPayload | undefined {
     const info = this.deps.agents.get(trigger.agentId)?.info();
     if (info === undefined) return undefined;
-    const title = info.sessionName || basename(info.cwd) || "pi-code";
+    const title = info.sessionName || basename(info.cwd) || "Pi Code";
     const badge = this.deps.agents.list().filter((a) => a.attention !== "none").length;
     let body: string;
     if ("message" in trigger) {
@@ -129,7 +129,7 @@ export class PushService {
     return {
       kind: trigger.kind,
       agentId: trigger.agentId,
-      title: truncate(title, 80) || "pi-code",
+      title: truncate(title, 80) || "Pi Code",
       body,
       badge,
       url: `/agents/${encodeURIComponent(trigger.agentId)}`,

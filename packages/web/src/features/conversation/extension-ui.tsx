@@ -93,11 +93,15 @@ export function DocumentTitle() {
   }, []);
   useEffect(() => {
     const fallback = name ?? (cwd ? baseName(cwd) : "");
-    document.title = title ? stripAnsi(title) : fallback ? `${fallback} · pi-code` : "pi-code";
+    document.title = title
+      ? stripAnsi(title)
+      : fallback
+        ? `${fallback} · ${__APP_NAME__}`
+        : __APP_NAME__;
   }, [title, name, cwd]);
   useEffect(
     () => () => {
-      document.title = original.current ?? "pi-code";
+      document.title = original.current ?? __APP_NAME__;
     },
     [],
   );

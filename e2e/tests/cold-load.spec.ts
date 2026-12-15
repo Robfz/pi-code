@@ -91,7 +91,7 @@ test("a cold load fetches the lazy chunks, installs the service worker and works
   );
   await expect(
     page.getByRole("heading", {
-      name: desktop ? "Pick a conversation or start a new one" : "pi-code",
+      name: desktop ? "Pick a conversation or start a new one" : "Pi Code",
       level: 1,
     }),
   ).toBeVisible();

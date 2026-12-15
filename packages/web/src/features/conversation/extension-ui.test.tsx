@@ -46,11 +46,11 @@ beforeEach(() => {
   vi.mocked(toast.warning).mockClear();
   vi.mocked(toast.error).mockClear();
   seq = 0;
-  document.title = "pi-code";
+  document.title = "Pi Code";
 });
 
 afterEach(() => {
-  document.title = "pi-code";
+  document.title = "Pi Code";
 });
 
 describe("extension UI", () => {
@@ -163,14 +163,14 @@ describe("extension UI", () => {
       state: { ...(store.getState().state ?? {}), sessionName: "Renamed" } as never,
     });
     await renderWithStore(<DocumentTitle />, store);
-    expect(document.title).toBe("Renamed · pi-code");
+    expect(document.title).toBe("Renamed · Pi Code");
   });
 
   it("falls back to the session name or folder for the title and restores it on unmount", async () => {
     const store = hydratedStore();
     const view = await renderWithStore(<DocumentTitle />, store);
-    expect(document.title).toBe("project · pi-code");
+    expect(document.title).toBe("project · Pi Code");
     view.unmount();
-    expect(document.title).toBe("pi-code");
+    expect(document.title).toBe("Pi Code");
   });
 });

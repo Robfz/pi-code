@@ -75,7 +75,7 @@ export function parsePushPayload(data: unknown): PushPayload | null {
   return {
     kind: kind !== undefined && KINDS.has(kind) ? (kind as PushPayload["kind"]) : "finished",
     agentId,
-    title: str(record, "title") || "pi-code",
+    title: str(record, "title") || "Pi Code",
     body: str(record, "body") ?? "",
     badge: typeof badge === "number" && Number.isFinite(badge) ? Math.max(0, Math.floor(badge)) : 0,
     url: safeAppPath(str(record, "url"), agentId),

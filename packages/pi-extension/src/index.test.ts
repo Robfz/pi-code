@@ -83,7 +83,7 @@ describe("resources_discover", () => {
       {
         name: "pi-code-prs",
         description:
-          "How to read the GitHub pull requests the user refers to as #<number> (e.g. #123) in pi-code. Use whenever a message mentions one.",
+          "How to read the GitHub pull requests the user refers to as #<number> (e.g. #123) in Pi Code. Use whenever a message mentions one.",
       },
     ]);
   });

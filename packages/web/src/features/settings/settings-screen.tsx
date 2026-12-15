@@ -42,7 +42,7 @@ function pushHint(status: PushStatus): string {
     case "unsupported":
       return (
         status.reason ??
-        "This browser can't receive push notifications. On iPhone, add pi-code to the Home Screen first."
+        "This browser can't receive push notifications. On iPhone, add Pi Code to the Home Screen first."
       );
     case "denied":
       return "Notifications are blocked for this site. Allow them in the browser's site settings, then come back.";
@@ -238,7 +238,7 @@ function AboutSection() {
   return (
     <Section title="About">
       <p>
-        pi-code — the pi coding agent on your phone.
+        Pi Code — the pi coding agent on your phone.
         {health.data?.piVersion && (
           <>
             {" "}

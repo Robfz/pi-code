@@ -34,7 +34,7 @@ describe("parsePushPayload", () => {
     expect(parsePushPayload({ agentId: "a b" })).toEqual({
       kind: "finished",
       agentId: "a b",
-      title: "pi-code",
+      title: "Pi Code",
       body: "",
       badge: 0,
       url: "/agents/a%20b",

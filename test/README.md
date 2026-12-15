@@ -16,7 +16,7 @@ One JSON object per line:
 - `dir`: `in` (a command written to pi's stdin), `out` (a stdout record), or `err` (a stderr line).
 - `line`: the parsed JSON record, or the raw string when it isn't JSON (always the case for `err`).
 
-The recorder behaves like the pi-code server. After every `message_end` and `entry_appended` it sends `get_entries {since: <last seen id>}`, with one request in flight at a time. Every fixture ends with `get_state`, `get_entries` and `get_session_stats`.
+The recorder behaves like the Pi Code server. After every `message_end` and `entry_appended` it sends `get_entries {since: <last seen id>}`, with one request in flight at a time. Every fixture ends with `get_state`, `get_entries` and `get_session_stats`.
 
 User-installed extensions and packages load in RPC mode, and they were active while recording: `pi-web-access`, `pi-mcp-adapter`, and `~/.pi/agent/extensions` (label, subagent, status-bar, …). So the fixtures contain their startup noise: a `setStatus` request for `mcp` whose text includes ANSI escapes, a stderr warning from pi-web-access, and extra tools in the system message. The system message also includes the user's `APPEND_SYSTEM.md` and skill list.
 

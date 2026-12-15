@@ -21,7 +21,7 @@ describe("errorMessage", () => {
   it("explains fetch rejections", () => {
     for (const message of ["Failed to fetch", "Load failed", "NetworkError when attempting"]) {
       expect(isNetworkError(new TypeError(message))).toBe(true);
-      expect(errorMessage(new TypeError(message))).toBe("Can't reach the pi-code server.");
+      expect(errorMessage(new TypeError(message))).toBe("Can't reach the Pi Code server.");
     }
     expect(isNetworkError(new TypeError("x is not a function"))).toBe(false);
     expect(errorMessage("plain")).toBe("plain");

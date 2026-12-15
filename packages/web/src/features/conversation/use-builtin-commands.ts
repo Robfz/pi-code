@@ -34,7 +34,7 @@ export function useBuiltinCommands(): (name: string, args: string) => Promise<bo
       const command = findBuiltin(name);
       if (command === undefined) return false;
       if (command.tuiOnly) {
-        toast.info(TUI_ONLY_MESSAGE, { description: `/${name} isn't available in pi-code.` });
+        toast.info(TUI_ONLY_MESSAGE, { description: `/${name} isn't available in Pi Code.` });
         return true;
       }
       switch (name) {
