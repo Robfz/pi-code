@@ -1,5 +1,5 @@
 import { PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
-import { type ReactNode, useCallback, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   KeyboardProvider,
@@ -34,7 +34,8 @@ function SidebarCommand({ onToggle }: { onToggle(): void }) {
  * (`WorktreeActionsProvider`), the Delete dialog (`DeleteConversationProvider`) and, inside
  * them, the keyboard shortcuts (`KeyboardProvider`, `ShellCommands`, and on desktop
  * `sidebar.toggle`); the shortcuts' help button sits beside the toggle in the docked sidebar's
- * titlebar row.
+ * titlebar row. While the docked sidebar is collapsed, <html> carries `data-sidebar="collapsed"`,
+ * which moves the window's chrome colour (`index.css`).
  */
 export function AppShell({ children }: { children: ReactNode }) {
   useServiceWorkerMessages();
@@ -42,6 +43,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   useLaunchQueue();
   const desktop = useIsDesktop();
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const sidebarCollapsed = desktop && !sidebarOpen;
+  useEffect(() => {
+    if (!sidebarCollapsed) return;
+    document.documentElement.dataset.sidebar = "collapsed";
+    return () => {
+      delete document.documentElement.dataset.sidebar;
+    };
+  }, [sidebarCollapsed]);
   // The toggle lives in the sidebar while open and in the strip while hidden, so it remounts on
   // every toggle; the new one takes over focus.
   const focusToggle = useRef(false);
