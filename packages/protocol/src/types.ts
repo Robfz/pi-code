@@ -179,134 +179,38 @@ export interface SidebarResponse {
 
 export type PrState = "open" | "closed" | "merged";
 
-/** The GitHub pull request a conversation is attached to, pinned to two commits. */
+/** A GitHub pull request open in a conversation, pinned to two commits. */
 export interface PrAttachment {
   /** `owner/name` of the folder's `origin`. */
   repo: string;
   number: number;
   title: string;
+  /** The description (Markdown), as fetched with the pinned commits. */
+  body: string;
   url: string;
   state: PrState;
   baseRefName: string;
   headRefName: string;
   /** The diff's old side: the merge-base of the base branch (or, merged, of GitHub's recorded base) and the head. */
   baseSha: string;
-  /** The PR head the pane and the agent are pinned to. */
+  /** The PR head the tab is pinned to. */
   headSha: string;
   /** The PR head on `origin` as last polled; differs from `headSha` when newer pushes exist. */
   remoteHeadSha: string;
 }
 
-/** Session file → its PR, for every attached conversation. */
-export type PrAttachments = Record<string, PrAttachment>;
+/** Session file → its open PRs, in tab order, for every conversation with some. */
+export type PrAttachments = Record<string, PrAttachment[]>;
 
-/** `POST /api/agents/:id/pr`: a PR URL or number; without one, the current branch's PR. */
-export interface AttachPrBody {
-  pr?: string;
+/** `POST /api/agents/:id/prs`: opens PR `number` in the conversation. */
+export interface OpenPrBody {
+  number: number;
 }
 
+/** `POST /api/agents/:id/prs` and `POST /api/agents/:id/prs/:number/refresh`. */
 export interface PrResponse {
   pr: PrAttachment;
 }
-
-/** `POST /api/agents/:id/pr/refresh`. */
-export interface PrRefreshResponse extends PrResponse {
-  /**
-   * Set when the conversation runs in a review worktree that the new head couldn't move to
-   * (local changes, or git failing): what happened, for the user.
-   */
-  worktreeWarning?: string;
-}
-
-/**
- * `POST /api/pr-reviews`: a GitHub PR URL. Creates the review worktree `<worktrees>/pr-<number>`
- * (`RepoLayout.worktrees`), opens a conversation there and attaches it to the PR (`AgentResponse`).
- */
-export interface StartPrReviewBody {
-  url: string;
-}
-
-// ---------------------------------------------------------------------------
-// PR guide (`docs/design/11-pr-guide.md`)
-
-/** One section of a PR guide: a group of hunks and why they exist. */
-export interface PrGuideSection {
-  title: string;
-  /** Markdown. */
-  explanation: string;
-  /** Hunk ids (`guideHunkId`) in display order; a hunk may appear in several sections. */
-  hunks: string[];
-}
-
-/** The ordered, explained grouping of one PR diff's hunks (`base..head`). */
-export interface PrGuide {
-  /** Format version; a guide of another version is outdated. */
-  version: number;
-  /** `owner/name`. */
-  repo: string;
-  number: number;
-  baseSha: string;
-  headSha: string;
-  sections: PrGuideSection[];
-  /**
-   * "Other changes": the ids no section claims, in diff order, including the file-level ids
-   * (`guideFileId`) of files without hunks.
-   */
-  other: string[];
-}
-
-/** A PR diff's guide as the server reports it. */
-export type PrGuideStatus =
-  | { state: "generating" }
-  | { state: "ready"; guide: PrGuide }
-  | { state: "failed"; error: string };
-
-/** Why a changed file has no hunks. */
-export type PrGuideNoHunks = "binary" | "tooLarge" | "noContent";
-
-/**
- * One unit a guide references, as the Guide tab renders it: a hunk (`<path>#<n>`, with its
- * `patch`) or a file without hunks (`<path>#0`, with `noHunks`). File fields describe the unit's
- * file.
- */
-export type PrGuideUnit = {
-  path: string;
-  /** The old path of a renamed file. */
-  oldPath?: string;
-  status: GitFileDiff["status"];
-  /** The file's added and removed lines, counted over its hunks (0 for a file without hunks). */
-  additions: number;
-  deletions: number;
-} & (
-  | {
-      /** A hunk's unified patch, its file's header lines included: one `DiffViewer` patch. */
-      patch: string;
-    }
-  | {
-      /** Why a file-level unit has no hunks. */
-      noHunks: PrGuideNoHunks;
-    }
-);
-
-/** `GET /api/agents/:id/pr/guide` and `POST …/pr/guide/retry`. */
-export type PrGuideResponse = {
-  /** The guide key (`owner/repo#N@<base>..<head>[:<folder>]`), which `guide` frames name. */
-  key: string;
-} & (
-  | { state: "generating" }
-  | { state: "failed"; error: string }
-  | {
-      state: "ready";
-      /** This generation of the guide (a hash of it): a regenerated guide gets another. */
-      id: string;
-      guide: PrGuide;
-      /** Every id the guide references (its sections' and `other`), resolved. */
-      units: Record<string, PrGuideUnit>;
-      /** Short shas of the PR diff's sides, as in `GitDiffResponse`. */
-      oldRev: string;
-      newRev: string;
-    }
-);
 
 // ---------------------------------------------------------------------------
 // Agents
@@ -428,12 +332,10 @@ export type StreamFrame =
   | { type: "catalog"; sessions: StreamedSession[] }
   /** The sidebar state changed; replaces the previous one. */
   | { type: "sidebar"; sidebar: SidebarView }
-  /** The PR attachments changed; replaces the previous ones. */
+  /** The conversations' open PRs changed; replaces the previous ones. */
   | { type: "prs"; prs: PrAttachments }
   /** `null`: the folder stopped being tracked (no live agent left) after reporting a branch. */
-  | { type: "branch"; cwd: string; branch: string | null }
-  /** A PR guide's state changed: refetch `GET /api/agents/:id/pr/guide` of the agents showing it. */
-  | { type: "guide"; key: string; state: PrGuideStatus["state"] };
+  | { type: "branch"; cwd: string; branch: string | null };
 
 // ---------------------------------------------------------------------------
 // Dialog answers / tree navigation

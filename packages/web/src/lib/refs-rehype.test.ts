@@ -1,6 +1,6 @@
 import type { Element, ElementContent, Root } from "hast";
 import { describe, expect, it } from "vitest";
-import { CODE_REF_CLASS, rehypeCodeRefs } from "./code-refs-rehype";
+import { REF_CLASS, rehypeRefs } from "./refs-rehype";
 
 const text = (value: string): ElementContent => ({ type: "text", value });
 const el = (tagName: string, ...children: ElementContent[]): Element => ({
@@ -12,18 +12,41 @@ const el = (tagName: string, ...children: ElementContent[]): Element => ({
 const ref = (value: string): Element => ({
   type: "element",
   tagName: "span",
-  properties: { dataCodeRef: "", role: "button", tabIndex: 0, className: CODE_REF_CLASS },
+  properties: { dataCodeRef: "", role: "button", tabIndex: 0, className: REF_CLASS },
   children: [text(value)],
 });
 
 /** `node` after the plugin ran on a tree holding it. */
 function run(node: Element): Element {
   const tree: Root = { type: "root", children: [node] };
-  rehypeCodeRefs()(tree);
+  rehypeRefs()(tree);
   return tree.children[0] as Element;
 }
 
-describe("rehypeCodeRefs", () => {
+const prRef = (value: string, number: number): Element => ({
+  type: "element",
+  tagName: "span",
+  properties: { dataPrRef: String(number), role: "button", tabIndex: 0, className: REF_CLASS },
+  children: [text(value)],
+});
+
+describe("rehypeRefs", () => {
+  it("marks PR references like line references, not in links or code blocks", () => {
+    expect(run(el("p", text("See #12 and @a.ts:3, "), el("code", text("#7"))))).toEqual(
+      el(
+        "p",
+        text("See "),
+        prRef("#12", 12),
+        text(" and "),
+        ref("@a.ts:3"),
+        text(", "),
+        el("code", prRef("#7", 7)),
+      ),
+    );
+    const untouched = el("div", el("a", text("#12")), el("pre", el("code", text("#7\n"))));
+    expect(run(structuredClone(untouched))).toEqual(untouched);
+  });
+
   it("splits references out of paragraph text", () => {
     expect(run(el("p", text("See @src/a.ts:3 and @b.ts:4-5.")))).toEqual(
       el("p", text("See "), ref("@src/a.ts:3"), text(" and "), ref("@b.ts:4-5"), text(".")),

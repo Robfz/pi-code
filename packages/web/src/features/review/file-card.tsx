@@ -1,11 +1,10 @@
 /**
- * A changed file's parts shared by the Changes and Guide tabs (`docs/design/07-code-review.md`,
- * "Changes tab"): the collapse limits, the references its lines send, the status badge, the path,
- * `+n −m` or why the file has no hunks, and the collapsible card holding a file's patch under a
- * sticky header.
+ * A changed file's parts (`docs/design/07-code-review.md`, "Changes tab"): the collapse limits,
+ * the references its lines send, the status badge, the path, `+n −m` or why the file has no
+ * hunks, and the collapsible card holding a file's patch under a sticky header.
  */
 
-import type { CodeRef, GitDiffResponse, GitFileDiff, PrGuideNoHunks } from "@pi-code/protocol";
+import type { CodeRef, GitDiffResponse, GitFileDiff } from "@pi-code/protocol";
 import { ChevronRightIcon } from "lucide-react";
 import { type ReactNode, useRef } from "react";
 import type { LineSelection } from "@/components/diff";
@@ -100,14 +99,16 @@ export function LineCounts({ additions, deletions }: { additions: number; deleti
   );
 }
 
-const NO_HUNKS: Record<PrGuideNoHunks, string> = {
+/** Why a file has no hunks to show. */
+type NoHunksReason = "binary" | "tooLarge";
+
+const NO_HUNKS: Record<NoHunksReason, string> = {
   binary: "binary",
   tooLarge: "too large",
-  noContent: "no content change",
 };
 
 /** Why a file shows no hunks, in place of its counts. */
-export function NoHunks({ reason }: { reason: PrGuideNoHunks }) {
+export function NoHunks({ reason }: { reason: NoHunksReason }) {
   return <span className="shrink-0 text-xs text-muted-foreground">{NO_HUNKS[reason]}</span>;
 }
 

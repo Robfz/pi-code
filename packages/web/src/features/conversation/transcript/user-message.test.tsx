@@ -1,7 +1,8 @@
-import { formatFileBlock, formatPrBlock, formatPrGuideBlock } from "@pi-code/protocol";
+import { formatFileBlock } from "@pi-code/protocol";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { formatPrBlock } from "@/test/fixtures";
 import { hydratedStore, renderWithStore } from "@/test/render";
 import { UserMessageView } from "./user-message";
 
@@ -68,7 +69,7 @@ describe("UserMessageView", () => {
       text: "Pull request o/r#12: Speed up the parser\nBase: main @ abc",
     });
     await renderWithStore(
-      <UserMessageView message={{ content: `${block}Give me an overview` }} />,
+      <UserMessageView message={{ content: `${block}What changed?` }} />,
       hydratedStore(),
     );
     const card = screen.getByTestId("pr-card");
@@ -76,7 +77,7 @@ describe("UserMessageView", () => {
     expect(trigger).toHaveTextContent("#12Speed up the parsermerged");
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText(/Base: main/)).toBeNull();
-    expect(screen.getByText("Give me an overview")).toBeInTheDocument();
+    expect(screen.getByText("What changed?")).toBeInTheDocument();
     await userEvent.setup().click(trigger);
     expect(within(card).getByText(/Base: main @ abc/)).toBeInTheDocument();
   });
@@ -94,26 +95,17 @@ describe("UserMessageView", () => {
     expect(screen.getByTestId("pr-card")).toHaveTextContent("updated · open");
   });
 
-  it("renders a leading PR guide block as a card that expands to the guide", async () => {
-    const block = formatPrGuideBlock({
-      number: 12,
-      title: "Speed up the parser",
-      url: "https://github.com/o/r/pull/12",
-      text: "Review guide for pull request o/r#12: Speed up the parser\n1. Core change",
-    });
+  it("links the PR references in the text like line references", async () => {
     await renderWithStore(
-      <UserMessageView message={{ content: `${block}Use it as a map` }} />,
+      <UserMessageView message={{ content: "Compare #12 with @a.ts:3 and issue#7x" }} />,
       hydratedStore(),
     );
-    const card = screen.getByTestId("pr-guide-card");
-    const trigger = within(card).getByRole("button");
-    expect(trigger).toHaveTextContent("Review guide ·#12Speed up the parser");
-    expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText(/Core change/)).toBeNull();
-    expect(screen.queryByText(/<pr-guide/)).toBeNull();
-    expect(screen.getByText("Use it as a map")).toBeInTheDocument();
-    await userEvent.setup().click(trigger);
-    expect(within(card).getByText(/1\. Core change/)).toBeInTheDocument();
+    const box = screen.getByTestId("user-message");
+    const pr = within(box).getByRole("button", { name: "#12" });
+    expect(pr).toHaveAttribute("data-pr-ref", "12");
+    const line = within(box).getByRole("button", { name: "@a.ts:3" });
+    expect(pr.className).toBe(line.className);
+    expect(within(box).getAllByRole("button")).toHaveLength(2);
   });
 
   it("renders an expanded skill as a collapsed card, its args as the text", async () => {

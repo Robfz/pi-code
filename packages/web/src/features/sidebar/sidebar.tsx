@@ -62,7 +62,6 @@ const itemClass = (current: boolean) =>
 const ActiveItem = memo(function ActiveItem({
   agent,
   title,
-  pr,
   project,
   at,
   time,
@@ -71,8 +70,6 @@ const ActiveItem = memo(function ActiveItem({
 }: {
   agent: AgentInfo;
   title: string;
-  /** The number of the PR the conversation is attached to. */
-  pr: number | undefined;
   /** The folder's label. */
   project: string;
   /** The row's recency (epoch ms). */
@@ -97,15 +94,6 @@ const ActiveItem = memo(function ActiveItem({
         <span data-testid="sidebar-row-title" className="min-w-0 flex-auto truncate">
           {title}
         </span>
-        {pr !== undefined && (
-          <span
-            data-testid="sidebar-row-pr"
-            title={`Attached to PR #${pr}`}
-            className="shrink-0 font-mono text-xs text-muted-foreground"
-          >
-            #{pr}
-          </span>
-        )}
         {/* Title and label both start at their text's width; the label shrinks first (4×), down
             to a few characters, so the title keeps the room. */}
         <span
@@ -304,12 +292,11 @@ function RepoHeader({
  * Overlay the traffic lights sit on it, on `theme-color` (`--surface-chrome`, the sidebar's).
  */
 export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: () => void }) {
-  const { loaded, branches, sidebar, prs } = useLive(
+  const { loaded, branches, sidebar } = useLive(
     useShallow((s) => ({
       loaded: s.loaded,
       branches: s.branches,
       sidebar: s.sidebar,
-      prs: s.prs,
     })),
   );
   const registry = useLiveRegistry();
@@ -486,22 +473,18 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
               </h2>
             </div>
             <ul className="flex flex-col gap-0.5">
-              {active.map((row) => {
-                const file = row.agent.sessionFile;
-                return (
-                  <ActiveItem
-                    key={row.key}
-                    agent={row.agent}
-                    title={row.title}
-                    pr={file === undefined ? undefined : prs[file]?.number}
-                    project={row.project}
-                    at={row.recency.at}
-                    time={formatRelative(row.recency.at, now)}
-                    current={row.agent.id === currentId}
-                    onSelect={picked}
-                  />
-                );
-              })}
+              {active.map((row) => (
+                <ActiveItem
+                  key={row.key}
+                  agent={row.agent}
+                  title={row.title}
+                  project={row.project}
+                  at={row.recency.at}
+                  time={formatRelative(row.recency.at, now)}
+                  current={row.agent.id === currentId}
+                  onSelect={picked}
+                />
+              ))}
             </ul>
           </div>
         )}

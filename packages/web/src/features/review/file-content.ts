@@ -1,7 +1,4 @@
-/**
- * A project file's content (`GET …/files/content`), for the Files tab's viewer and the Guide tab's
- * expansion of unchanged lines.
- */
+/** A project file's content (`GET …/files/content`), for the Files tab's viewer. */
 
 import { useQuery } from "@tanstack/react-query";
 import { getFileContent } from "@/lib/api";
@@ -10,14 +7,13 @@ import { retryServerErrors } from "./query-states";
 
 /**
  * The working-tree copy of `path` (refetched on every mount), or its content in commit `rev`
- * (never stale: a commit's content doesn't change). Read once `enabled`.
+ * (never stale: a commit's content doesn't change).
  */
-export function useFileContent(agentId: string, path: string, rev?: string, enabled = true) {
+export function useFileContent(agentId: string, path: string, rev?: string) {
   return useQuery({
     queryKey: queryKeys.fileContent(agentId, path, rev),
     queryFn: ({ client, queryKey }) =>
       getFileContent(agentId, path, rev, client.getQueryData(queryKey)),
-    enabled,
     staleTime: rev === undefined ? 0 : Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
     retry: retryServerErrors,

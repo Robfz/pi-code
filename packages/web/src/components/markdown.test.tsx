@@ -2,19 +2,19 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { lazyCodePlugin, PLAIN_THEMES } from "@/lib/code-highlighter";
-import { splitCodeRefs } from "@/lib/code-refs";
+import { splitRefs } from "@/lib/refs";
 import { imagePolicy, Markdown } from "./markdown";
 
-// Calls show which text nodes `rehypeCodeRefs` saw, that is which blocks were parsed.
-vi.mock("@/lib/code-refs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/code-refs")>();
-  return { ...actual, splitCodeRefs: vi.fn(actual.splitCodeRefs) };
+// Calls show which text nodes `rehypeRefs` saw, that is which blocks were parsed.
+vi.mock("@/lib/refs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/refs")>();
+  return { ...actual, splitRefs: vi.fn(actual.splitRefs) };
 });
 
-/** The text nodes parsed since `splitCodeRefs` was last cleared, blank ones left out. */
+/** The text nodes parsed since `splitRefs` was last cleared, blank ones left out. */
 const parsedTexts = () =>
   vi
-    .mocked(splitCodeRefs)
+    .mocked(splitRefs)
     .mock.calls.map(([text]) => text)
     .filter((text) => text.trim() !== "");
 
@@ -76,7 +76,7 @@ describe("Markdown", () => {
   });
 });
 
-describe("Markdown codeRefs", () => {
+describe("Markdown refs", () => {
   const TEXT = [
     "See @src/a.ts:3, `@b.ts:4-5`, *@c.ts:6* and [@d.ts:7](https://x.example).",
     "",
@@ -88,7 +88,7 @@ describe("Markdown codeRefs", () => {
     Array.from(root.querySelectorAll("[data-code-ref]")).map((ref) => ref.textContent);
 
   it("marks references in text, inline code and emphasis, not in links or code blocks", () => {
-    const { container } = render(<Markdown text={TEXT} codeRefs />);
+    const { container } = render(<Markdown text={TEXT} refs />);
     expect(refs(container)).toEqual(["@src/a.ts:3", "@b.ts:4-5", "@c.ts:6"]);
     const inline = container.querySelector("code [data-code-ref]");
     expect(inline).toHaveAttribute("role", "button");
@@ -98,10 +98,26 @@ describe("Markdown codeRefs", () => {
   });
 
   it("shows references as text-link chips", () => {
-    const { container } = render(<Markdown text={TEXT} codeRefs />);
+    const { container } = render(<Markdown text={TEXT} refs />);
     const plain = container.querySelector("[data-code-ref]");
     expect(plain).toHaveTextContent("@src/a.ts:3");
     expect(plain).toHaveClass("text-link", "bg-link/12", "font-mono", "rounded-[5px]");
+  });
+
+  it("marks PR references as text-link chips, not in links or code blocks", () => {
+    const { container } = render(
+      <Markdown
+        text={"Fixed in #12 and `#7`, see [#3](https://x.example).\n\n```\n#4\n```"}
+        refs
+      />,
+    );
+    const prs = Array.from(container.querySelectorAll("[data-pr-ref]"));
+    expect(prs.map((pr) => [pr.textContent, pr.getAttribute("data-pr-ref")])).toEqual([
+      ["#12", "12"],
+      ["#7", "7"],
+    ]);
+    expect(prs[0]).toHaveClass("text-link", "bg-link/12", "font-mono", "rounded-[5px]");
+    expect(prs[0]).toHaveAttribute("role", "button");
   });
 
   it("marks nothing without the prop", () => {
@@ -135,9 +151,9 @@ describe("Markdown while streaming", () => {
 
   it("marks code references while streaming and keeps the text once finished", () => {
     const text = "Look at @src/a.ts:3 first.\n\n```ts\nconst a = 1;\n```\n\nThen";
-    const { container, rerender } = render(<Markdown text={text} streaming codeRefs />);
+    const { container, rerender } = render(<Markdown text={text} streaming refs />);
     expect(container.querySelector("[data-code-ref]")).toHaveTextContent("@src/a.ts:3");
-    rerender(<Markdown text={text} codeRefs />);
+    rerender(<Markdown text={text} refs />);
     expect(container).toHaveTextContent("Look at @src/a.ts:3 first.");
     expect(container).toHaveTextContent("const a = 1;");
     expect(container).toHaveTextContent(/Then$/);
@@ -146,11 +162,11 @@ describe("Markdown while streaming", () => {
 
   it("parses only the last block on a delta, definitions or not", () => {
     const text = "See [the docs][1] at @src/a.ts:3.\n\n[1]: https://x.example/docs\n\nMore";
-    const { rerender } = render(<Markdown text={text} streaming codeRefs />);
+    const { rerender } = render(<Markdown text={text} streaming refs />);
     // A reference shows as written until the message finishes.
     expect(screen.getByText(/the docs/)).not.toHaveAttribute("data-streamdown", "link");
-    vi.mocked(splitCodeRefs).mockClear();
-    rerender(<Markdown text={`${text} text`} streaming codeRefs />);
+    vi.mocked(splitRefs).mockClear();
+    rerender(<Markdown text={`${text} text`} streaming refs />);
     expect(parsedTexts()).toEqual(["More text"]);
   });
 });
@@ -190,21 +206,21 @@ describe("Markdown from streaming to finished", () => {
   it("highlights a fence left open once the message finishes", async () => {
     const text = "```ts\nconst a = 1;";
     const { container, rerender } = render(<Markdown text={text} streaming />);
-    rerender(<Markdown text={text} codeRefs />);
+    rerender(<Markdown text={text} refs />);
     await waitFor(() => keyword(container), { timeout: 5_000 });
   });
 
   it("keeps the earlier blocks' DOM, highlighting and parse", async () => {
     const text = "Look at @src/a.ts:3 first.\n\n```ts\nconst a = 1;\n```\n\nThen **more";
-    const { container, rerender } = render(<Markdown text={text} streaming codeRefs />);
+    const { container, rerender } = render(<Markdown text={text} streaming refs />);
     await waitFor(() => keyword(container), { timeout: 5_000 });
     const paragraph = container.querySelector("p");
     const block = container.querySelector('[data-streamdown="code-block"]');
     const code = within(container).getAllByText("const")[0];
     const highlight = vi.spyOn(lazyCodePlugin, "highlight");
-    vi.mocked(splitCodeRefs).mockClear();
+    vi.mocked(splitRefs).mockClear();
 
-    rerender(<Markdown text={text} codeRefs />);
+    rerender(<Markdown text={text} refs />);
     expect(container.querySelector("p")).toBe(paragraph);
     expect(container.querySelector('[data-streamdown="code-block"]')).toBe(block);
     expect(within(container).getAllByText("const")[0]).toBe(code);
@@ -217,8 +233,8 @@ describe("Markdown from streaming to finished", () => {
 
   it("resolves link references in a finished message", () => {
     const text = "See [the docs][1].\n\nMore text.\n\n[1]: https://x.example/docs";
-    const { rerender } = render(<Markdown text={text} streaming codeRefs />);
-    rerender(<Markdown text={text} codeRefs />);
+    const { rerender } = render(<Markdown text={text} streaming refs />);
+    rerender(<Markdown text={text} refs />);
     expect(screen.getByText("the docs")).toHaveAttribute("data-streamdown", "link");
     expect(screen.queryByText(/\[1\]/)).toBeNull();
   });

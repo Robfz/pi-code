@@ -48,13 +48,12 @@ export function previewText(text: string): string {
 }
 
 /**
- * A user message's PR (`(PR #12 Title)`) or PR guide (`(Guide #12 Title)`), else its skill
- * command, else its typed text, else its attached file names, else "(image)".
+ * A user message's PR (`(PR #12 Title)`), else its skill command, else its typed text, else its
+ * attached file names, else "(image)".
  */
 function userText(text: string): string {
-  const { skill, files, prs, guides, body } = splitUserMessage(text);
+  const { skill, files, prs, body } = splitUserMessage(text);
   if (prs[0] !== undefined) return `(PR ${prBlockLabel(prs[0])})`;
-  if (guides[0] !== undefined) return `(Guide #${guides[0].number} ${guides[0].title})`;
   if (skill) return skillCommand(skill.name, body);
   if (body.trim() !== "") return body;
   if (files.length > 0) return `(file: ${files.map((f) => baseName(f.name)).join(", ")})`;

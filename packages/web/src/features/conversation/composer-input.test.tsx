@@ -37,6 +37,11 @@ describe("ComposerInput mirror", () => {
     expect(blue()).toEqual(["@a.ts:3", '@"my dir/b.ts":4-5', "@abc1234:./c.ts:2"]);
   });
 
+  it("shows PR references as blue spans too, but not within a line reference", () => {
+    renderInput("see #12, @a.ts:3 and @dir#4/b.ts:2 but not #0 or #12a");
+    expect(blue()).toEqual(["#12", "@a.ts:3", "@dir#4/b.ts:2"]);
+  });
+
   it("keeps the mirror text equal to the value after each edit", async () => {
     renderInput();
     const user = userEvent.setup();

@@ -481,7 +481,6 @@ describe("help screen", () => {
         .map((row) => row.textContent),
     ).toEqual([
       "New conversation⌘K C",
-      "Review PR⌘K R",
       "Previous conversation⌘K P",
       "Next conversation⌘K N",
       "Go to conversation 1–9⌘K 1–9⌘1–9",

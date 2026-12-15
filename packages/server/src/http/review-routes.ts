@@ -7,6 +7,7 @@ import { readFileAtRev, readProjectFile, searchFiles } from "../git/files.ts";
 import { gitDiff, requireWorkTree } from "../git/git.ts";
 import { fetchOrigin, listBranches } from "../git/refs.ts";
 import type { PrStore } from "../store/pr-store.ts";
+import { prNumberParam } from "./pr-routes.ts";
 
 /**
  * The review panel refetches its diff and open file after every git refresh, mostly unchanged.
@@ -30,11 +31,12 @@ export function reviewRoutes(manager: AgentManager, prs: PrStore) {
   return new Hono()
     .get("/:id/git/diff", noStore, conditional, async (c) => {
       const agent = manager.require(c.req.param("id"));
-      if (c.req.query("pr") === "1") {
+      const number = c.req.query("pr");
+      if (number !== undefined) {
         const file = agent.sessionFile;
-        const pr = file === undefined ? undefined : prs.get(file);
+        const pr = file === undefined ? undefined : prs.get(file, prNumberParam(number));
         if (pr === undefined) {
-          throw new ApiError("invalid_body", "this conversation isn't attached to a PR");
+          throw new ApiError("pr_not_found", `PR #${number} isn't open in this conversation`);
         }
         return c.json(
           await gitDiff(agent.cwd, { range: { from: pr.baseSha, to: pr.headSha } }),

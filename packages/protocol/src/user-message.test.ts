@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatFileBlock } from "./file-blocks.ts";
-import { formatPrBlock } from "./pr-blocks.ts";
-import { formatPrGuideBlock } from "./pr-guide-blocks.ts";
+import { formatPrBlock } from "./testing/pr-blocks.ts";
 import { splitUserMessage } from "./user-message.ts";
 
 const SKILL = {
@@ -20,46 +19,39 @@ const PR = {
   update: false,
   text: "Pull request o/r#12",
 };
-const GUIDE = { number: 12, title: "Speed up", url: PR.url, text: "Review guide for o/r#12" };
 
 describe("splitUserMessage", () => {
-  it("splits a skill, files, PRs and guides from the text, in that order", () => {
-    const text = skillBlock(
-      `${formatFileBlock(FILE)}${formatPrBlock(PR)}${formatPrGuideBlock(GUIDE)}Read it`,
-    );
+  it("splits a skill, files and PRs from the text, in that order", () => {
+    const text = skillBlock(`${formatFileBlock(FILE)}${formatPrBlock(PR)}Read it`);
     expect(splitUserMessage(text)).toEqual({
       skill: SKILL,
       files: [FILE],
       prs: [PR],
-      guides: [GUIDE],
       body: "Read it",
     });
   });
 
   it("splits each block alone", () => {
-    expect(splitUserMessage(`${formatPrGuideBlock(GUIDE)}Read it`)).toEqual({
+    expect(splitUserMessage(`${formatPrBlock(PR)}Read it #12`)).toEqual({
       files: [],
-      prs: [],
-      guides: [GUIDE],
-      body: "Read it",
+      prs: [PR],
+      body: "Read it #12",
     });
     expect(splitUserMessage(skillBlock("args"))).toEqual({
       skill: SKILL,
       files: [],
       prs: [],
-      guides: [],
       body: "args",
     });
   });
 
   it("leaves blocks out of order in the text", () => {
-    const text = `${formatPrGuideBlock(GUIDE)}${formatPrBlock(PR)}hi`;
+    const text = `${formatPrBlock(PR)}${formatFileBlock(FILE)}hi`;
     expect(splitUserMessage(text)).toEqual({
       files: [],
-      prs: [],
-      guides: [GUIDE],
-      body: `${formatPrBlock(PR)}hi`,
+      prs: [PR],
+      body: `${formatFileBlock(FILE)}hi`,
     });
-    expect(splitUserMessage("hello")).toEqual({ files: [], prs: [], guides: [], body: "hello" });
+    expect(splitUserMessage("hello")).toEqual({ files: [], prs: [], body: "hello" });
   });
 });

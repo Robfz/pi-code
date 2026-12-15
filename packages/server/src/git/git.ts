@@ -263,11 +263,10 @@ function toDiff(file: ChangedFile, patch: string | undefined, tooLarge: boolean)
 const DIFF_FLAGS = ["--no-color", "--no-ext-diff", "--no-textconv", "-M", "--relative"] as const;
 
 /**
- * The PR diff's flags: its hunks are what the PR guide's hunk ids number (design/11-pr-guide.md),
- * so the options that shape them are pinned rather than left to the user's git config
- * (`diff.context`, `diff.algorithm`, `diff.interHunkContext`, `diff.indentHeuristic`, and
- * `diff.renameLimit`, past which an edited rename becomes a deletion and an addition; 1000 is
- * git's default).
+ * The PR diff's flags (design/10-pr-review.md): the options that shape its hunks are pinned
+ * rather than left to the user's git config (`diff.context`, `diff.algorithm`,
+ * `diff.interHunkContext`, `diff.indentHeuristic`, and `diff.renameLimit`, past which an edited
+ * rename becomes a deletion and an addition; 1000 is git's default).
  */
 const PR_DIFF_FLAGS = [
   ...DIFF_FLAGS,

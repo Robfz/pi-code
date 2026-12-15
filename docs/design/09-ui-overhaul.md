@@ -62,7 +62,7 @@ No component uses raw palette classes (`emerald-*`, `amber-*`, `red-*`, `green-*
 | The context bar from 80% | `status-error` |
 | Review "R", the tree's user marker | `muted-foreground`, `foreground` |
 | Subagent card "done" | `status-done` |
-| Line references (`CODE_REF_COLOR`), links in tool bodies | `link` |
+| Line references (`REF_COLOR`), links in tool bodies | `link` |
 | Sidebar marks, Home badges, `/sessions` badges, attention | the status vocabulary (below) |
 | Connection indicator | live: `status-online` dot; connecting, reconnecting: pulsing `status-idle` dot with its label; offline: `status-error` dot with its label |
 

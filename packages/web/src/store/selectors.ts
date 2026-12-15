@@ -72,9 +72,9 @@ export const selectActiveBranch = (s: ConversationState): SessionEntry[] => bran
 
 /**
  * The composer's prompt history, newest first: user message text without its `<file>` blocks
- * (an expanded skill as its `/skill:name args` command), and bash commands as `!cmd` (`!!cmd` when excluded from context). Blank entries and PR review's
- * prompts (`<pr>` and `<pr-guide>` blocks, which the user didn't type) are skipped, and
- * consecutive duplicates collapsed.
+ * (an expanded skill as its `/skill:name args` command), and bash commands as `!cmd` (`!!cmd` when
+ * excluded from context). Blank entries and messages led by `<pr>` blocks (which the user didn't
+ * type) are skipped, and consecutive duplicates collapsed.
  */
 export function promptHistory(branch: readonly SessionEntry[]): string[] {
   const history: string[] = [];
@@ -84,10 +84,8 @@ export function promptHistory(branch: readonly SessionEntry[]): string[] {
     const { message } = entry;
     let text = "";
     if (message.role === "user") {
-      const { skill, prs, guides, body } = splitUserMessage(contentText(message.content));
-      if (prs.length === 0 && guides.length === 0) {
-        text = skill ? skillCommand(skill.name, body) : body.trim();
-      }
+      const { skill, prs, body } = splitUserMessage(contentText(message.content));
+      if (prs.length === 0) text = skill ? skillCommand(skill.name, body) : body.trim();
     } else if (message.role === "bashExecution") {
       text = `${message.excludeFromContext ? "!!" : "!"}${message.command}`;
     }

@@ -1,24 +1,20 @@
 import type { PrAttachment } from "@pi-code/protocol";
 import { useMutation } from "@tanstack/react-query";
-import { GitPullRequestIcon, LoaderIcon } from "lucide-react";
+import { ExternalLinkIcon, GitPullRequestIcon, LoaderIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { errorMessage, refreshPr } from "@/lib/api";
 import { isOutdated } from "./pr";
 
 /**
- * The attached PR's header line in the Changes tab's PR mode and the Guide tab
- * (`docs/design/10-pr-review.md`, "PR mode"): `#N title`, the number linking to the PR, a state
- * chip once merged or closed, and "Outdated · Refresh" while the PR has pushes newer than the
- * pinned head. Refresh re-pins the PR, which also regenerates its guide, and toasts the server's
- * warning when a review worktree's checkout stays behind.
+ * A PR tab's header line (`docs/design/10-pr-review.md`, "PR tab"): `#N title`, the number
+ * linking to the PR, a state chip once merged or closed, "Outdated · Refresh" while the PR has
+ * pushes newer than the pinned head, and a link to the PR on GitHub. Refresh re-pins the PR; the
+ * agent is told nothing.
  */
 export function PrHeader({ agentId, pr }: { agentId: string; pr: PrAttachment }) {
   const refresh = useMutation({
-    mutationFn: () => refreshPr(agentId),
-    onSuccess: ({ worktreeWarning }) => {
-      if (worktreeWarning !== undefined) toast.warning(worktreeWarning);
-    },
+    mutationFn: () => refreshPr(agentId, pr.number),
     onError: (error) => toast.error(`Couldn't refresh the PR: ${errorMessage(error)}`),
   });
   return (
@@ -55,6 +51,16 @@ export function PrHeader({ agentId, pr }: { agentId: string; pr: PrAttachment })
           </Button>
         </span>
       )}
+      <a
+        href={pr.url}
+        target="_blank"
+        rel="noreferrer"
+        aria-label="Open on GitHub"
+        title="Open on GitHub"
+        className="shrink-0 text-muted-foreground hover:text-foreground"
+      >
+        <ExternalLinkIcon className="size-3.5" />
+      </a>
     </div>
   );
 }

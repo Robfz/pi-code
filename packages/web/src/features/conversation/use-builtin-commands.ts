@@ -2,12 +2,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { toast } from "sonner";
-import { draftPrPrompt, useConversationPr } from "@/features/review/pr";
-import { openPrGuide, paneTabs, useReviewStore } from "@/features/review/review-state";
-import { attachPr, errorMessage, isApiRequestError, rpc } from "@/lib/api";
+import { useConversationPrs } from "@/features/review/pr";
+import { paneTabs, useReviewStore } from "@/features/review/review-state";
+import { rpc } from "@/lib/api";
 import { queryKeys } from "@/lib/query-client";
 import { useIsDesktop } from "@/lib/use-media-query";
-import { useConversation, useConversationStore } from "@/store/context";
+import { useConversation } from "@/store/context";
 import { useOpenSheet } from "./action-sheets";
 import { useSessionActions } from "./session-actions";
 import { findBuiltin, THINKING_LEVELS } from "./slash-commands";
@@ -26,8 +26,7 @@ export function useBuiltinCommands(): (name: string, args: string) => Promise<bo
   const actions = useSessionActions();
   const openSheet = useOpenSheet();
   const desktop = useIsDesktop();
-  const store = useConversationStore();
-  const attached = useConversationPr() !== undefined;
+  const prs = useConversationPrs();
 
   return useCallback(
     async (name: string, args: string) => {
@@ -102,38 +101,14 @@ export function useBuiltinCommands(): (name: string, args: string) => Promise<bo
           await actions.copyLastAssistantText();
           break;
         case "diff":
-          if (desktop) useReviewStore.getState().toggleTab(agentId, "changes", paneTabs(attached));
+          if (desktop) useReviewStore.getState().toggleTab(agentId, "changes", paneTabs(prs));
           else void navigate({ to: "/agents/$agentId/diff", params: { agentId } });
-          break;
-        case "pr":
-          try {
-            const pr = await attachPr(agentId, args);
-            openPrGuide(agentId, desktop);
-            toast.success(`Attached PR #${pr.number}`);
-          } catch (error) {
-            if (args !== "" || !isApiRequestError(error, "pr_not_found")) {
-              toast.error(errorMessage(error));
-              break;
-            }
-            // pi applies `streamingBehavior` only while the agent runs.
-            const createDraft = () => {
-              const message = draftPrPrompt(store.getState().gitStatus?.branch ?? null);
-              rpc(agentId, { type: "prompt", message, streamingBehavior: "steer" }).catch(
-                (e: unknown) => toast.error(errorMessage(e)),
-              );
-            };
-            toast.info("No PR for this branch", {
-              description: "The agent can push it and open a draft PR; then run /pr again.",
-              action: { label: "Create draft PR", onClick: createDraft },
-              duration: 15_000,
-            });
-          }
           break;
         default:
           return false;
       }
       return true;
     },
-    [actions, agentId, attached, cwd, desktop, navigate, openSheet, queryClient, store],
+    [actions, agentId, cwd, desktop, navigate, openSheet, prs, queryClient],
   );
 }

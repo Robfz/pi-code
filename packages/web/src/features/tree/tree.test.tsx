@@ -1,10 +1,4 @@
-import {
-  formatPrBlock,
-  formatPrGuideBlock,
-  initialLiveState,
-  type NavigateResponse,
-  type SessionEntry,
-} from "@pi-code/protocol";
+import { initialLiveState, type NavigateResponse, type SessionEntry } from "@pi-code/protocol";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
@@ -14,7 +8,7 @@ import { useReviewStore } from "@/features/review/review-state";
 import { RELATIVE_TIME_TICK_MS } from "@/lib/use-now";
 import { useDrafts } from "@/store/drafts";
 import { stubMatchMedia } from "@/test/dom-stubs";
-import { makeAgent, makePr } from "@/test/fixtures";
+import { formatPrBlock, makeAgent, makePr } from "@/test/fixtures";
 import { type FetchCall, hydratedStore, renderWithStore, stubFetch } from "@/test/render";
 import {
   buildTreeModel,
@@ -221,7 +215,7 @@ describe("tree model", () => {
     ]);
   });
 
-  it("names a PR review prompt by its PR", () => {
+  it("names a message led by a PR block by its PR", () => {
     const block = formatPrBlock({
       number: 12,
       title: "Speed up",
@@ -232,12 +226,6 @@ describe("tree model", () => {
     });
     const model = buildTreeModel([user("u1", null, `${block}Give me an overview`)], "u1");
     expect(model.items.get("u1")?.text).toBe("(PR #12 Speed up)");
-  });
-
-  it("names a PR guide prompt by its PR", () => {
-    const block = formatPrGuideBlock({ number: 12, title: "Speed up", url: "u", text: "guide" });
-    const model = buildTreeModel([user("u1", null, `${block}Use it as a map`)], "u1");
-    expect(model.items.get("u1")?.text).toBe("(Guide #12 Speed up)");
   });
 
   it("maps a hidden leaf to its nearest shown ancestor", () => {
@@ -774,7 +762,7 @@ describe("TreeScreen", () => {
     expect(within(row("u3")).getByRole("button", { name: /Go here/ })).toBeDisabled();
     expect(within(row("u3")).getByRole("button", { name: /Fork from here/ })).toBeDisabled();
   });
-  it("has no Go here or Fork from here for a conversation attached to a PR", async () => {
+  it("keeps Go here and Fork from here with PRs open", async () => {
     stubFetch(handler());
     const u = userEvent.setup();
     const { entries, leafId } = sampleTree();
@@ -783,13 +771,9 @@ describe("TreeScreen", () => {
       transcript: { entries, leafId },
     });
     const { registry } = await renderWithStore(<TreeView />, store);
-    act(() => registry.live.setState({ prs: { "/s/a1.jsonl": makePr() } }));
+    act(() => registry.live.setState({ prs: { "/s/a1.jsonl": [makePr()] } }));
     await u.click(within(row("u3")).getByText("Try plan B instead"));
-    expect(within(row("u3")).queryByRole("button", { name: /Go here/ })).toBeNull();
-    expect(within(row("u3")).queryByRole("button", { name: /Fork from here/ })).toBeNull();
-    // With no actions to swap in, the selected row keeps its timestamp.
-    expect(row("u3").querySelector("time")).not.toHaveClass("group-aria-selected/row:invisible");
-    await u.keyboard("{Enter}");
-    expect(screen.queryByTestId("navigate-sheet")).toBeNull();
+    expect(within(row("u3")).getByRole("button", { name: /Go here/ })).toBeEnabled();
+    expect(within(row("u3")).getByRole("button", { name: /Fork from here/ })).toBeEnabled();
   });
 });

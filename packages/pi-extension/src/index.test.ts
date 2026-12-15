@@ -1,9 +1,13 @@
-import type {
-  BeforeAgentStartEvent,
-  ExtensionAPI,
-  ExtensionCommandContext,
-  ProjectTrustHandler,
-  RegisteredCommand,
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import {
+  type BeforeAgentStartEvent,
+  type ExtensionAPI,
+  type ExtensionCommandContext,
+  loadSkillsFromDir,
+  type ProjectTrustHandler,
+  type RegisteredCommand,
+  type ResourcesDiscoverEvent,
 } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import piCodeExtension, { REFERENCE_GUIDELINE } from "./index.ts";
@@ -56,6 +60,32 @@ describe("project_trust", () => {
     expect(await runTrust()).toEqual({ trusted: "undecided" });
     vi.stubEnv("PI_CODE_TRUST", "maybe");
     expect(await runTrust()).toEqual({ trusted: "undecided" });
+  });
+});
+
+describe("resources_discover", () => {
+  const skills = fileURLToPath(new URL("../skills", import.meta.url));
+
+  it("offers the extension's skills directory", async () => {
+    const handler = load().handlers.get("resources_discover") as (
+      e: ResourcesDiscoverEvent,
+    ) => unknown;
+    expect(await handler({ type: "resources_discover", cwd: "/p", reason: "startup" })).toEqual({
+      skillPaths: [skills],
+    });
+    expect(existsSync(skills)).toBe(true);
+  });
+
+  it("ships pi-code-prs with a name and a description, as pi's loader reads them", () => {
+    const { skills: loaded, diagnostics } = loadSkillsFromDir({ dir: skills, source: "pi-code" });
+    expect(diagnostics).toEqual([]);
+    expect(loaded.map(({ name, description }) => ({ name, description }))).toEqual([
+      {
+        name: "pi-code-prs",
+        description:
+          "How to read the GitHub pull requests the user refers to as #<number> (e.g. #123) in pi-code. Use whenever a message mentions one.",
+      },
+    ]);
   });
 });
 

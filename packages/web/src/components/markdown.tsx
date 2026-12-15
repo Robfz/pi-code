@@ -20,7 +20,7 @@ import {
   useIsCodeFenceIncomplete,
 } from "streamdown";
 import { lazyCodePlugin, PLAIN_THEMES } from "@/lib/code-highlighter";
-import { rehypeCodeRefs } from "@/lib/code-refs-rehype";
+import { rehypeRefs } from "@/lib/refs-rehype";
 import { cn } from "@/lib/utils";
 
 /** How an image URL from untrusted markdown may be shown. */
@@ -180,7 +180,7 @@ function rehypeLinks() {
 }
 
 const REHYPE_PLUGINS: RehypePlugins = [...rehypePlugins(), rehypeLinks];
-const REHYPE_PLUGINS_WITH_CODE_REFS: RehypePlugins = [...REHYPE_PLUGINS, rehypeCodeRefs];
+const REHYPE_PLUGINS_WITH_REFS: RehypePlugins = [...REHYPE_PLUGINS, rehypeRefs];
 
 const PLUGINS = { code: lazyCodePlugin };
 
@@ -193,24 +193,24 @@ const CONTROLS: ControlsConfig = { code: { copy: true, download: false } };
  * Code blocks are highlighted by Shiki (`lazyCodePlugin`, languages loaded on demand); their
  * chrome and the prose styles live in `index.css` (`.markdown`). Tables grow to their full
  * height (no inner vertical scroll) and scroll sideways when wide.
- * `codeRefs` marks line references as `span[data-code-ref]` (`rehypeCodeRefs`); the caller
- * handles their clicks.
+ * `refs` marks line references as `span[data-code-ref]` and PR references as
+ * `span[data-pr-ref]` (`rehypeRefs`); the caller handles their clicks.
  *
  * Text that mounts streaming keeps Streamdown's streaming mode once it finishes: static mode
  * renders it as one tree, so switching would replace its DOM and highlight its code blocks again.
  * Streaming mode renders it block by block, and only the blocks that change re-render, as long as
- * the rehype plugins stay the same (a caller keeps `codeRefs` fixed). A finished text with
+ * the rehype plugins stay the same (a caller keeps `refs` fixed). A finished text with
  * definitions is the exception: it becomes one block (`parseFinishedBlocks`), rendered again once.
  */
 export const Markdown = memo(function Markdown({
   text,
   streaming = false,
-  codeRefs = false,
+  refs = false,
   className,
 }: {
   text: string;
   streaming?: boolean;
-  codeRefs?: boolean;
+  refs?: boolean;
   className?: string;
 }) {
   const [mode] = useState<StreamdownProps["mode"]>(streaming ? "streaming" : "static");
@@ -225,7 +225,7 @@ export const Markdown = memo(function Markdown({
       parseIncompleteMarkdown={streaming}
       parseMarkdownIntoBlocksFn={streaming ? parseMarkdownIntoBlocks : parseFinishedBlocks}
       components={COMPONENTS}
-      rehypePlugins={codeRefs ? REHYPE_PLUGINS_WITH_CODE_REFS : REHYPE_PLUGINS}
+      rehypePlugins={refs ? REHYPE_PLUGINS_WITH_REFS : REHYPE_PLUGINS}
       plugins={PLUGINS}
       controls={CONTROLS}
       tableMaxHeight="none"

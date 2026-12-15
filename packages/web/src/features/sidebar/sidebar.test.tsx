@@ -156,7 +156,7 @@ describe("Sidebar tree", () => {
       ],
       { "/home/me/pi-code": "main", "/home/me/phoenix/phoenix": "stale" },
       {},
-      { f1: makePr({ number: 42 }) },
+      { f1: [makePr({ number: 42 })] },
     );
     await within(nav()).findByText("Desktop design doc");
     expect(labels()).toEqual(["pi-code", "phoenix/phoenix", "Kepi/phoenix"]);
@@ -170,10 +170,10 @@ describe("Sidebar tree", () => {
       "/home/me/pi-code",
     );
 
-    // Active: mark, title, PR, folder label and last prompt; no ×.
+    // Active: mark, title, folder label and last prompt; no PR chip, no ×.
     const row = within(active()).getByRole("link", { name: /Desktop design doc/ });
     expect(row).toHaveAttribute("href", "/agents/a1");
-    expect(within(row).getByTestId("sidebar-row-pr")).toHaveTextContent("#42");
+    expect(row).not.toHaveTextContent("#42");
     expect(within(row).getByText("pi-code")).toBeInTheDocument();
     expect(within(row).getByText("3m ago")).toBeInTheDocument();
     expect(within(row).getByRole("img", { name: "Idle" })).toBeInTheDocument();

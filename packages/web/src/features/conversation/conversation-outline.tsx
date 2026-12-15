@@ -1,9 +1,4 @@
-import {
-  prBlockLabel,
-  prGuideBlockLabel,
-  splitUserMessage,
-  type UserMessage,
-} from "@pi-code/protocol";
+import { prBlockLabel, splitUserMessage, type UserMessage } from "@pi-code/protocol";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { contentText } from "@/lib/content";
 import { cn } from "@/lib/utils";
@@ -21,14 +16,12 @@ interface Prompt {
 }
 
 /**
- * A prompt's outline title: its PR for a `/pr` prompt or a PR update, its PR's guide for a guide
- * prompt, else the first non-blank line of its text after an expanded skill and attached files,
- * else `/skill:name`.
+ * A prompt's outline title: its PR for a message led by a `<pr>` block, else the first non-blank
+ * line of its text after an expanded skill and attached files, else `/skill:name`.
  */
 export function promptTitle(content: UserMessage["content"]): string {
-  const { skill, prs, guides, body } = splitUserMessage(contentText(content));
+  const { skill, prs, body } = splitUserMessage(contentText(content));
   if (prs[0] !== undefined) return prBlockLabel(prs[0]);
-  if (guides[0] !== undefined) return prGuideBlockLabel(guides[0]);
   const line = body
     .split("\n")
     .find((line) => line.trim() !== "")

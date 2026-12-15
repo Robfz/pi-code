@@ -13,7 +13,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isApiError } from "../errors.ts";
 import { git, type LayoutRepo, makeLayoutRepo } from "../testing/layout-repo.ts";
 import {
-  addReviewWorktree,
   assertClean,
   type CreateWorktreeRequest,
   createWorktree,
@@ -178,16 +177,6 @@ describe("createWorktree", () => {
     symlinkSync(store, layout.worktrees);
     expect(await codeOf(create({ name: "wt" }))).toBe("not_in_layout");
     expect(existsSync(join(store, "wt"))).toBe(false);
-  });
-});
-
-describe("addReviewWorktree", () => {
-  it("adds pr-<number> in <repo>.worktrees for a checkout beside one", async () => {
-    layout = makeLayoutRepo(home, "dotted", { branches: ["main", "feat"], dotWorktrees: true });
-    const path = await addReviewWorktree({ home, repo: layout.repo, number: 3, branch: "feat" });
-    expect(path).toBe(join(home, "dotted.worktrees", "pr-3"));
-    expect(headOf(path)).toBe("feat");
-    expect(upstreamOf(path, "feat")).toBe("origin/feat");
   });
 });
 

@@ -10,7 +10,6 @@ import {
   compareRecency,
   type ProjectSummary,
   prBlockLabel,
-  prGuideBlockLabel,
   recencyOf,
   type SessionSummary,
   skillCommand,
@@ -126,14 +125,11 @@ function foldLines(state: ParseState, lines: string[]): ParseState {
       record.message.role === "user"
     ) {
       // Leading `<file>` blocks (attached text files) are left out; a message with nothing but
-      // files shows their names. A `/pr` prompt shows its PR, a guide prompt its PR's guide, an
-      // expanded skill its command.
-      const { skill, files, prs, guides, body } = splitUserMessage(
-        contentText(record.message.content),
-      );
+      // files shows their names. A message led by a `<pr>` block shows its PR, an expanded skill
+      // its command.
+      const { skill, files, prs, body } = splitUserMessage(contentText(record.message.content));
       next.firstMessage =
         (prs[0] && preview(prBlockLabel(prs[0]))) ??
-        (guides[0] && preview(prGuideBlockLabel(guides[0]))) ??
         preview(skill ? skillCommand(skill.name, body) : body) ??
         (files.length > 0
           ? preview(`(file: ${files.map((f) => basename(f.name)).join(", ")})`)

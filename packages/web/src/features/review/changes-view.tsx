@@ -1,17 +1,16 @@
 /**
  * The Changes tab (`docs/design/07-code-review.md`, "Changes tab"): the git diff of the agent's
- * project in uncommitted or branch mode, or of the attached PR (`docs/design/10-pr-review.md`), as
- * a toolbar, a compact file list and every file's patch under a sticky header. Patch lines send
- * references to the composer, versioned per "Version naming".
+ * project in uncommitted or branch mode, as a toolbar, a compact file list and every file's patch
+ * under a sticky header. Patch lines send references to the composer, versioned per "Version
+ * naming". A PR tab (`docs/design/10-pr-review.md`) renders its diff with the same parts.
  */
 
-import type { CodeRef, GitDiffResponse, GitFileDiff, PrGuideNoHunks } from "@pi-code/protocol";
+import type { CodeRef, GitDiffResponse, GitFileDiff } from "@pi-code/protocol";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CircleCheckIcon,
   GitBranchIcon,
   GitCompareIcon,
-  GitPullRequestIcon,
   LoaderIcon,
   RefreshCwIcon,
 } from "lucide-react";
@@ -41,30 +40,29 @@ import {
   NoHunks,
   StatusBadge,
 } from "./file-card";
-import { useConversationPr } from "./pr";
-import { PrHeader } from "./pr-header";
 import { LoadError, NotARepo, retryServerErrors } from "./query-states";
-import {
-  type DiffMode,
-  type DiffModeName,
-  diffModeOf,
-  useReview,
-  useReviewStore,
-} from "./review-state";
+import { type DiffMode, type DiffModeName, useReview, useReviewStore } from "./review-state";
 import { SelectableDiff } from "./selectable-diff";
 
-interface FileEntry {
+export interface FileEntry {
   key: string;
   file: GitFileDiff;
   counts?: { additions: number; deletions: number };
 }
 
+/** A diff's files as entries, each patch's lines counted. */
+export function fileEntries(diff: GitDiffResponse): FileEntry[] {
+  return diff.files.map(
+    (file): FileEntry => ({
+      key: `${file.oldPath ?? ""}:${file.path}`,
+      file,
+      ...(file.patch && { counts: countPatchLines(file.patch) }),
+    }),
+  );
+}
+
 function Counts({ entry: { file, counts } }: { entry: FileEntry }) {
-  const noHunks: PrGuideNoHunks | undefined = file.binary
-    ? "binary"
-    : file.tooLarge
-      ? "tooLarge"
-      : undefined;
+  const noHunks = file.binary ? "binary" : file.tooLarge ? "tooLarge" : undefined;
   if (noHunks) return <NoHunks reason={noHunks} />;
   if (!counts) return null;
   return <LineCounts {...counts} />;
@@ -149,21 +147,24 @@ function FileList({ entries, onPick }: { entries: FileEntry[]; onPick(key: strin
   );
 }
 
-function FileStack({
+/**
+ * The file list (for more than one file) and every file's patch, expanded when the diff is small
+ * enough (`EXPAND_MAX_FILES`, `EXPAND_MAX_LINES`).
+ */
+export function FileStack({
   entries,
   response,
   pinned,
-  expand,
   onAdded,
 }: {
   entries: FileEntry[];
   response: GitDiffResponse;
-  /** The new side is a commit that isn't on disk (PR mode). */
+  /** The new side is a commit that isn't on disk (a PR's head). */
   pinned: boolean;
-  /** Whether files start expanded. */
-  expand: boolean;
   onAdded?(): void;
 }) {
+  const { additions, deletions } = sumCounts(entries);
+  const expand = entries.length <= EXPAND_MAX_FILES && additions + deletions <= EXPAND_MAX_LINES;
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const sections = useRef(new Map<string, HTMLElement>());
   const isOpen = (key: string) => opened[key] ?? expand;
@@ -198,7 +199,7 @@ function FileStack({
   );
 }
 
-function Totals({ entries }: { entries: FileEntry[] }) {
+export function Totals({ entries }: { entries: FileEntry[] }) {
   const { additions, deletions } = sumCounts(entries);
   return (
     <p className="ml-auto flex shrink-0 items-center gap-2 font-mono text-xs tabular-nums">
@@ -223,7 +224,7 @@ function sumCounts(entries: FileEntry[]) {
   return { additions, deletions };
 }
 
-function Loading() {
+export function Loading() {
   return (
     <div data-testid="diff-loading" className="flex flex-col gap-2 p-3">
       <Skeleton className="h-7" />
@@ -265,17 +266,14 @@ function CompareButton({
 const MODES = [
   ["uncommitted", "Uncommitted"],
   ["branch", "Branch"],
-  ["pr", "PR"],
 ] as const;
 
-/** Uncommitted / Branch, and PR when attached, as a segmented control: one item is always on. */
+/** Uncommitted / Branch as a segmented control: one item is always on. */
 function ModeControl({
   value,
-  attached,
   onChange,
 }: {
   value: DiffModeName;
-  attached: boolean;
   onChange(mode: DiffModeName): void;
 }) {
   return (
@@ -287,7 +285,7 @@ function ModeControl({
       spacing={0.5}
       className="rounded-lg bg-chip p-0.5"
     >
-      {MODES.filter(([mode]) => attached || mode !== "pr").map(([mode, label]) => (
+      {MODES.map(([mode, label]) => (
         <ToggleGroupItem
           key={mode}
           value={mode}
@@ -302,10 +300,8 @@ function ModeControl({
 
 export function ChangesView({ agentId, onAdded }: { agentId: string; onAdded?(): void }) {
   const { diff: mode } = useReview(agentId);
-  const pr = useConversationPr();
-  const modeName = diffModeOf(mode, pr !== undefined);
+  const modeName = mode.mode;
   const branchMode = modeName === "branch";
-  const prMode = modeName === "pr" ? pr : undefined;
   const switchId = useId();
 
   const branches = useQuery({
@@ -314,34 +310,22 @@ export function ChangesView({ agentId, onAdded }: { agentId: string; onAdded?():
   });
   const base = mode.base ?? branches.data?.defaultBranch ?? undefined;
   const diff = useQuery({
-    queryKey: prMode
-      ? queryKeys.prDiff(agentId, prMode.baseSha, prMode.headSha)
-      : branchMode
-        ? queryKeys.gitDiff(agentId, "branch", base, mode.uncommitted)
-        : queryKeys.gitDiff(agentId, "uncommitted"),
+    queryKey: branchMode
+      ? queryKeys.gitDiff(agentId, "branch", base, mode.uncommitted)
+      : queryKeys.gitDiff(agentId, "uncommitted"),
     queryFn: ({ client, queryKey }) =>
       getGitDiff(
         agentId,
-        prMode ? { pr: true } : branchMode ? { base, uncommitted: mode.uncommitted } : {},
+        branchMode ? { base, uncommitted: mode.uncommitted } : {},
         client.getQueryData(queryKey),
       ),
     enabled: !branchMode || base !== undefined,
-    staleTime: prMode ? Number.POSITIVE_INFINITY : 0,
+    staleTime: 0,
     refetchOnWindowFocus: false,
     retry: retryServerErrors,
   });
 
-  const entries = useMemo(
-    () =>
-      diff.data?.files.map(
-        (file): FileEntry => ({
-          key: `${file.oldPath ?? ""}:${file.path}`,
-          file,
-          ...(file.patch && { counts: countPatchLines(file.patch) }),
-        }),
-      ),
-    [diff.data],
-  );
+  const entries = useMemo(() => diff.data && fileEntries(diff.data), [diff.data]);
 
   const queryClient = useQueryClient();
   const fetching = useMutation({
@@ -365,11 +349,7 @@ export function ChangesView({ agentId, onAdded }: { agentId: string; onAdded?():
   const showDiff = !(branchMode && (branches.isError || base === undefined));
   const toolbar = (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
-      <ModeControl
-        value={modeName}
-        attached={pr !== undefined}
-        onChange={(next) => update({ mode: next })}
-      />
+      <ModeControl value={modeName} onChange={(next) => update({ mode: next })} />
       {branchMode && (
         <>
           <BranchPicker
@@ -431,9 +411,7 @@ export function ChangesView({ agentId, onAdded }: { agentId: string; onAdded?():
       </div>
     );
   } else if (!entries || entries.length === 0) {
-    body = prMode ? (
-      <EmptyState icon={<GitPullRequestIcon />} title="No changes in this PR" />
-    ) : branchMode ? (
+    body = branchMode ? (
       <EmptyState icon={<GitCompareIcon />} title={`No changes against ${base}`} />
     ) : (
       <EmptyState
@@ -450,15 +428,12 @@ export function ChangesView({ agentId, onAdded }: { agentId: string; onAdded?():
       />
     );
   } else {
-    const { additions, deletions } = sumCounts(entries);
-    const expand = entries.length <= EXPAND_MAX_FILES && additions + deletions <= EXPAND_MAX_LINES;
     body = (
       <FileStack
-        key={prMode ? `pr:${prMode.headSha}` : `${modeName}:${base}:${mode.uncommitted}`}
+        key={`${modeName}:${base}:${mode.uncommitted}`}
         entries={entries}
         response={diff.data}
-        pinned={prMode !== undefined}
-        expand={expand}
+        pinned={false}
         {...(onAdded && { onAdded })}
       />
     );
@@ -467,7 +442,6 @@ export function ChangesView({ agentId, onAdded }: { agentId: string; onAdded?():
   return (
     <div className="flex flex-col">
       {toolbar}
-      {prMode && <PrHeader agentId={agentId} pr={prMode} />}
       {branchMode && fetching.isError && (
         <p role="alert" className="border-b px-3 py-1.5 text-xs text-destructive">
           Couldn't fetch: {errorMessage(fetching.error)}

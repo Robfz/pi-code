@@ -1,17 +1,21 @@
-import {
-  formatFileBlock,
-  formatPrGuideBlock,
-  initialLiveState,
-  type LiveState,
-} from "@pi-code/protocol";
+import { formatFileBlock, initialLiveState, type LiveState } from "@pi-code/protocol";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useReviewStore } from "@/features/review/review-state";
+import { DESKTOP_QUERY } from "@/lib/use-media-query";
 import { useDrafts } from "@/store/drafts";
-import { makeAgent } from "@/test/fixtures";
+import { stubMatchMedia } from "@/test/dom-stubs";
+import { formatPrBlock, makeAgent, makePr } from "@/test/fixtures";
 import { hydratedStore, renderWithStore, stubFetch } from "@/test/render";
 import { Composer } from "./composer";
 import { QueueDisplay } from "./queue-display";
+
+vi.mock("sonner", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("sonner")>();
+  return { ...actual, toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) };
+});
 
 function live(patch: Partial<LiveState>): LiveState {
   return { ...initialLiveState(), ...patch };
@@ -226,16 +230,188 @@ describe("Composer", () => {
       expect(box).toHaveValue("steer me\n\nlater\n\ndraft");
     });
 
-    it("shows a queued PR guide prompt by its label, not its block", async () => {
-      const guide = `${formatPrGuideBlock({ number: 12, title: "Speed up", url: "u", text: "Guide" })}Use it as a map`;
+    it("shows a queued PR prompt by its label, not its block", async () => {
+      const block = formatPrBlock({
+        number: 12,
+        title: "Speed up",
+        state: "open",
+        url: "u",
+        update: false,
+        text: "Pull request o/r#12",
+      });
       await renderWithStore(
         <QueueDisplay />,
         hydratedStore({
-          live: live({ run: { active: true }, queue: { steering: [guide], followUp: [] } }),
+          live: live({
+            run: { active: true },
+            queue: { steering: [`${block}Give me an overview`], followUp: [] },
+          }),
         }),
       );
-      expect(screen.getByTestId("queue")).toHaveTextContent("SteerReview guide · #12 Speed up");
-      expect(screen.getByTestId("queue")).not.toHaveTextContent("<pr-guide");
+      expect(screen.getByTestId("queue")).toHaveTextContent("Steer#12 Speed up");
+      expect(screen.getByTestId("queue")).not.toHaveTextContent("<pr");
+    });
+  });
+
+  describe("sending a message naming PRs", () => {
+    beforeEach(() => {
+      vi.mocked(toast.error).mockClear();
+    });
+
+    /**
+     * The composer of a desktop (or phone) conversation whose sends succeed (unless `sendStatus`
+     * says otherwise); opening PR 999 fails as not a PR, 998 with a `gh` failure, 997 with a
+     * network error, any other number opens, PR `held` only once `release` is called.
+     */
+    async function renderSending({ desktop = true, sendStatus = 200, held = 0 } = {}) {
+      stubMatchMedia((query) => desktop && query === DESKTOP_QUERY);
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { calls } = stubFetch(async (call) => {
+        if (call.url === "/api/agents/a1/rpc") {
+          return sendStatus === 200
+            ? [200, { data: undefined }]
+            : [sendStatus, { error: { code: "agent_exited", message: "pi has exited" } }];
+        }
+        if (call.url === "/api/agents/a1/prs") {
+          const { number } = call.body as { number: number };
+          if (number === held) await released;
+          if (number === 997) throw new TypeError("Failed to fetch");
+          if (number === 998) return [502, { error: { code: "gh_failed", message: "gh failed" } }];
+          return number === 999
+            ? [404, { error: { code: "pr_not_found", message: "no such pull request" } }]
+            : [200, { pr: makePr({ number }) }];
+        }
+        return undefined;
+      });
+      const store = hydratedStore({ agent: makeAgent({ sessionFile: "/s/one.jsonl" }) });
+      await renderWithStore(<Composer />, store);
+      const box = screen.getByRole("textbox", { name: "Message" });
+      return {
+        box,
+        calls,
+        store,
+        release,
+        /** The `/rpc` calls but the slash menu's `get_commands`. */
+        sent: () =>
+          rpcBodies(calls).filter((body) => (body as { type: string }).type !== "get_commands"),
+        /** The PR numbers opened, in order. */
+        opens: () =>
+          calls
+            .filter((call) => call.url === "/api/agents/a1/prs")
+            .map((call) => (call.body as { number: number }).number),
+        review: () => useReviewStore.getState().reviews.a1,
+      };
+    }
+
+    it("sends the text as typed, then opens each PR once, in order, and the pane on the last", async () => {
+      const { box, calls, opens, review } = await renderSending();
+      await userEvent.setup().type(box, "Compare #7 with #12, then #7{Enter}");
+      await waitFor(() => expect(review()).toMatchObject({ paneOpen: true, tab: "pr:12" }));
+      expect(box).toHaveValue("");
+      expect(rpcBodies(calls)).toEqual([
+        { type: "prompt", message: "Compare #7 with #12, then #7" },
+      ]);
+      expect(opens()).toEqual([7, 12]);
+      // The send comes first.
+      expect(calls.findIndex((call) => call.url === "/api/agents/a1/rpc")).toBeLessThan(
+        calls.findIndex((call) => call.url === "/api/agents/a1/prs"),
+      );
+    });
+
+    it("reads only the typed text: not attached files, nor a /skill: command's name", async () => {
+      const { box, sent, opens, review } = await renderSending();
+      act(() =>
+        useDrafts
+          .getState()
+          .setAttachments("a1", [{ key: "f1", name: "notes.md", kind: "text", text: "See #3" }]),
+      );
+      await userEvent.setup().type(box, "/skill:fix#4 check #7{Enter}");
+      await waitFor(() => expect(review()).toMatchObject({ paneOpen: true, tab: "pr:7" }));
+      expect(sent()).toEqual([
+        {
+          type: "prompt",
+          message: `/skill:fix#4 ${formatFileBlock({ name: "notes.md", text: "See #3" })}check #7`,
+        },
+      ]);
+      expect(opens()).toEqual([7]);
+    });
+
+    it("opens the PRs of an extension or template command", async () => {
+      const { box, sent, opens, review } = await renderSending();
+      await userEvent.setup().type(box, "/commit #7{Enter}");
+      await waitFor(() => expect(review()).toMatchObject({ paneOpen: true, tab: "pr:7" }));
+      expect(sent()).toEqual([{ type: "prompt", message: "/commit #7" }]);
+      expect(opens()).toEqual([7]);
+    });
+
+    it("skips a number that isn't a PR silently, focusing the last PR that opened", async () => {
+      const { box, opens, review } = await renderSending();
+      await userEvent.setup().type(box, "#7, #999 and #8{Enter}");
+      await waitFor(() => expect(review()).toMatchObject({ paneOpen: true, tab: "pr:8" }));
+      expect(opens()).toEqual([7, 999, 8]);
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(box).toHaveValue("");
+    });
+
+    it.each([
+      ["a gh failure", 998],
+      ["a network error", 997],
+    ])("ends the opens silently at %s, focusing the last PR that opened", async (_, failing) => {
+      const { box, opens, review } = await renderSending();
+      await userEvent.setup().type(box, `#7, #${failing} and #8{Enter}`);
+      await waitFor(() => expect(review()).toMatchObject({ paneOpen: true, tab: "pr:7" }));
+      await act(async () => {});
+      expect(opens()).toEqual([7, failing]);
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("stops opening once the agent moves to another session", async () => {
+      const { box, store, opens, review, release } = await renderSending({ held: 2 });
+      await userEvent.setup().type(box, "Compare #1 #2 #3{Enter}");
+      await waitFor(() => expect(opens()).toEqual([1, 2]));
+      act(() => store.setState({ agent: makeAgent({ sessionFile: "/s/two.jsonl" }) }));
+      release();
+      await act(async () => {});
+      expect(opens()).toEqual([1, 2]);
+      expect(review()).toBeUndefined();
+    });
+
+    it("opens nothing for a message without PRs, a built-in command or a bash command", async () => {
+      const { box, sent, opens, review } = await renderSending();
+      const user = userEvent.setup();
+      await user.type(box, "no refs here{Enter}");
+      await user.type(box, "!echo #7{Enter}");
+      await user.type(box, "/name #7{Enter}");
+      await waitFor(() =>
+        expect(sent()).toEqual([
+          { type: "prompt", message: "no refs here" },
+          { type: "bash", command: "echo #7" },
+          { type: "set_session_name", name: "#7" },
+        ]),
+      );
+      await act(async () => {});
+      expect(opens()).toEqual([]);
+      expect(review()).toBeUndefined();
+    });
+
+    it("opens the tabs on phones without moving to them", async () => {
+      const { box, opens, review } = await renderSending({ desktop: false });
+      await userEvent.setup().type(box, "Look at #7{Enter}");
+      await waitFor(() => expect(opens()).toEqual([7]));
+      // Let the open settle.
+      await act(async () => {});
+      expect(review()).toBeUndefined();
+    });
+
+    it("opens nothing when the send fails", async () => {
+      const { box, opens, review } = await renderSending({ sendStatus: 409 });
+      await userEvent.setup().type(box, "Look at #7{Enter}");
+      await waitFor(() => expect(box).toHaveValue("Look at #7"));
+      expect(opens()).toEqual([]);
+      expect(review()).toBeUndefined();
     });
   });
 

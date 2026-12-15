@@ -2,9 +2,10 @@ import { renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_REVIEW,
-  diffModeOf,
   pageTabs,
   paneTabs,
+  prNumberOf,
+  prTab,
   tabOf,
   useReview,
   useReviewStore,
@@ -27,58 +28,38 @@ describe("review state", () => {
     expect(result.current).toEqual({
       paneOpen: false,
       tab: "changes",
-      tabPicked: false,
-      diff: { uncommitted: false },
+      diff: { mode: "uncommitted", uncommitted: false },
       files: { query: "" },
       tree: { collapsed: [] },
     });
   });
 
-  it("defaults to PR mode when attached to a PR, else uncommitted; a picked mode stays", () => {
-    expect(diffModeOf({ uncommitted: false }, false)).toBe("uncommitted");
-    expect(diffModeOf({ uncommitted: false }, true)).toBe("pr");
-    expect(diffModeOf({ mode: "branch", uncommitted: false }, true)).toBe("branch");
-    expect(diffModeOf({ mode: "uncommitted", uncommitted: false }, true)).toBe("uncommitted");
-    expect(diffModeOf({ mode: "pr", uncommitted: false }, true)).toBe("pr");
-    // Not (or no longer known to be) attached.
-    expect(diffModeOf({ mode: "pr", uncommitted: false }, false)).toBe("uncommitted");
+  it("offers a tab per open PR after the static ones; the phone page has no Tree", () => {
+    const prs = [{ number: 12 }, { number: 7 }];
+    expect(paneTabs([])).toEqual(["changes", "files", "tree"]);
+    expect(paneTabs(prs)).toEqual(["changes", "files", "tree", "pr:12", "pr:7"]);
+    expect(pageTabs([])).toEqual(["changes", "files"]);
+    expect(pageTabs(prs)).toEqual(["changes", "files", "pr:12", "pr:7"]);
+    expect(prTab(12)).toBe("pr:12");
+    expect(prNumberOf("pr:12")).toBe(12);
+    expect(prNumberOf("files")).toBeUndefined();
   });
 
-  it("offers Guide first when attached to a PR; the phone page has no Tree", () => {
-    expect(paneTabs(false)).toEqual(["changes", "files", "tree"]);
-    expect(paneTabs(true)).toEqual(["guide", "changes", "files", "tree"]);
-    expect(pageTabs(false)).toEqual(["changes", "files"]);
-    expect(pageTabs(true)).toEqual(["guide", "changes", "files"]);
+  it("shows the stored tab, or Changes when the host doesn't offer it", () => {
+    expect(tabOf({ tab: "files" }, paneTabs([]))).toBe("files");
+    expect(tabOf({ tab: "pr:12" }, paneTabs([{ number: 12 }]))).toBe("pr:12");
+    // A PR that isn't open (any more), and Tree on the phone page.
+    expect(tabOf({ tab: "pr:12" }, paneTabs([{ number: 7 }]))).toBe("changes");
+    expect(tabOf({ tab: "tree" }, pageTabs([]))).toBe("changes");
   });
 
-  it("shows Guide when attached until a tab is picked, else the stored tab if offered", () => {
-    const restored = { tab: "files" as const, tabPicked: false };
-    expect(tabOf(restored, paneTabs(true))).toBe("guide");
-    expect(tabOf(restored, paneTabs(false))).toBe("files");
-    const picked = { tab: "files" as const, tabPicked: true };
-    expect(tabOf(picked, paneTabs(true))).toBe("files");
-    // A tab the host doesn't offer.
-    expect(tabOf({ tab: "tree", tabPicked: true }, pageTabs(true))).toBe("changes");
-    expect(tabOf({ tab: "guide", tabPicked: true }, paneTabs(false))).toBe("changes");
-    expect(tabOf({ tab: "guide", tabPicked: false }, pageTabs(false))).toBe("changes");
-  });
-
-  it("marks a tab picked when set, not when the pane opens on its stored tab", () => {
-    const { openPane, togglePane, setTab } = useReviewStore.getState();
-    openPane("a1");
-    togglePane("a1");
-    expect(review("a1").tabPicked).toBe(false);
-    openPane("a1", "files");
-    expect(review("a1")).toMatchObject({ tab: "files", tabPicked: true });
-    useReviewStore.setState({ reviews: {} });
-    setTab("a1", "changes");
-    expect(review("a1").tabPicked).toBe(true);
-  });
-
-  it("shows Files for a file opened in an attached conversation without a picked tab", () => {
-    useReviewStore.getState().openFile("a1", "src/a.ts");
-    expect(tabOf(review("a1"), paneTabs(true))).toBe("files");
-    expect(tabOf(review("a1"), pageTabs(true))).toBe("files");
+  it("leaves a closed PR's tab for Changes, only when it's the conversation's tab", () => {
+    const { openPane, leaveTab } = useReviewStore.getState();
+    openPane("a1", prTab(7));
+    leaveTab("a1", prTab(12));
+    expect(review("a1").tab).toBe("pr:7");
+    leaveTab("a1", prTab(7));
+    expect(review("a1")).toMatchObject({ paneOpen: true, tab: "changes" });
   });
 
   it("toggles the tree's collapsed branch points, without persisting them", () => {
@@ -128,7 +109,7 @@ describe("review state", () => {
 
   it("toggles a tab: opens the pane on it, closes the pane when it already shows it", () => {
     const { toggleTab } = useReviewStore.getState();
-    const tabs = paneTabs(false);
+    const tabs = paneTabs([]);
     toggleTab("a1", "tree", tabs);
     expect(review("a1")).toMatchObject({ paneOpen: true, tab: "tree" });
     toggleTab("a1", "files", tabs);
@@ -139,14 +120,17 @@ describe("review state", () => {
     expect(review("a1")).toMatchObject({ paneOpen: true, tab: "files" });
   });
 
-  it("toggles from the tab shown: an attached pane on its default Guide switches to Changes", async () => {
+  it("toggles from the tab shown: a pane on a PR's tab switches to Changes", () => {
     const { openPane, toggleTab } = useReviewStore.getState();
-    openPane("a1", "changes");
-    await reload();
-    // Restored: the attached conversation shows Guide, not the stored Changes.
-    toggleTab("a1", "changes", paneTabs(true));
-    expect(review("a1")).toMatchObject({ paneOpen: true, tab: "changes", tabPicked: true });
-    toggleTab("a1", "changes", paneTabs(true));
+    const tabs = paneTabs([{ number: 7 }]);
+    openPane("a1", prTab(7));
+    toggleTab("a1", "changes", tabs);
+    expect(review("a1")).toMatchObject({ paneOpen: true, tab: "changes" });
+    toggleTab("a1", "changes", tabs);
+    expect(review("a1").paneOpen).toBe(false);
+    // A closed PR's tab shows as Changes, which the toggle then closes.
+    openPane("a1", prTab(7));
+    toggleTab("a1", "changes", paneTabs([]));
     expect(review("a1").paneOpen).toBe(false);
   });
 
@@ -175,7 +159,14 @@ describe("review state", () => {
     localStorage.setItem(
       "pi-code:review",
       JSON.stringify({
-        state: { reviews: { a1: { paneOpen: true }, a2: { paneOpen: true, tab: "terminal" } } },
+        state: {
+          reviews: {
+            a1: { paneOpen: true },
+            a2: { paneOpen: true, tab: "terminal" },
+            a3: { paneOpen: true, tab: "pr:0" },
+            a4: { paneOpen: true, tab: "pr:12" },
+          },
+        },
         version: 0,
       }),
     );
@@ -183,6 +174,8 @@ describe("review state", () => {
     expect(useReviewStore.getState().reviews).toEqual({
       a1: { ...DEFAULT_REVIEW, paneOpen: true },
       a2: { ...DEFAULT_REVIEW, paneOpen: true },
+      a3: { ...DEFAULT_REVIEW, paneOpen: true },
+      a4: { ...DEFAULT_REVIEW, paneOpen: true, tab: "pr:12" },
     });
   });
 });

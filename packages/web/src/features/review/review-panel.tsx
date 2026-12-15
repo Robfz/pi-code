@@ -1,32 +1,41 @@
 /**
- * The review panel (`docs/design/07-code-review.md`, "Review panel"): the tabs (Guide for a
- * conversation attached to a PR, Changes and Files, plus Tree in the desktop pane), diff text size
- * buttons, Refresh for the Changes and Files tabs and the active tab's view. The desktop pane and
- * the phone page host it, each adding its own controls to the header.
+ * The review panel (`docs/design/07-code-review.md`, "Review panel"): one strip of tabs (Changes
+ * and Files, plus Tree in the desktop pane, then a tab per open PR, `docs/design/10-pr-review.md`),
+ * diff text size buttons, Refresh for the Changes, Files and PR tabs, and the active tab's view.
+ * The desktop pane and the phone page host it, each adding its own controls to the header.
  */
 
-import { type QueryKey, useIsFetching, useQueryClient } from "@tanstack/react-query";
-import { RefreshCwIcon } from "lucide-react";
+import { type QueryKey, useIsFetching, useMutation, useQueryClient } from "@tanstack/react-query";
+import { RefreshCwIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { toast } from "sonner";
 import { DiffFontSizeControl } from "@/components/diff";
 import { Button } from "@/components/ui/button";
 import { TreeView } from "@/features/tree/tree-view";
+import { closePr, errorMessage } from "@/lib/api";
 import { queryKeys } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 import { ScreenHeader } from "@/routes/placeholder";
 import { ChangesView } from "./changes-view";
 import { FilesView } from "./files-view";
-import { GuideView } from "./guide-view";
-import { type ReviewTab, TAB_LABEL, tabOf, useReview, useReviewStore } from "./review-state";
+import { useConversationPrs } from "./pr";
+import { PrView } from "./pr-view";
+import {
+  prNumberOf,
+  prTab,
+  type ReviewTab,
+  type StaticTab,
+  TAB_LABEL,
+  tabOf,
+  useReview,
+  useReviewStore,
+} from "./review-state";
 
-/**
- * The queries the Refresh button refetches, per tab; the tree follows the live store, the guide
- * its `guide` frames.
- */
+/** The queries the Refresh button refetches, per tab; the tree follows the live store. */
 function tabQueries(agentId: string, tab: ReviewTab): QueryKey[] {
-  switch (tab) {
-    case "guide":
-      return [];
+  const pr = prNumberOf(tab);
+  if (pr !== undefined) return [queryKeys.prDiffs(agentId, pr)];
+  switch (tab as StaticTab) {
     case "changes":
       return [queryKeys.gitDiffs(agentId), queryKeys.gitBranches(agentId)];
     case "files":
@@ -34,6 +43,54 @@ function tabQueries(agentId: string, tab: ReviewTab): QueryKey[] {
     case "tree":
       return [];
   }
+}
+
+/** A PR's tab: `#N`, its title as the tooltip, and a close button that closes the PR. */
+function PrTabButton({
+  agentId,
+  number,
+  title,
+  selected,
+}: {
+  agentId: string;
+  number: number;
+  title: string | undefined;
+  selected: boolean;
+}) {
+  const close = useMutation({
+    mutationFn: () => closePr(agentId, number),
+    onSuccess: () => useReviewStore.getState().leaveTab(agentId, prTab(number)),
+    onError: (error) => toast.error(`Couldn't close #${number}: ${errorMessage(error)}`),
+  });
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 items-center rounded-md",
+        selected ? "bg-secondary text-secondary-foreground" : "hover:bg-muted",
+      )}
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={selected}
+        title={title}
+        onClick={() => useReviewStore.getState().setTab(agentId, prTab(number))}
+        className="h-7 rounded-md pr-1 pl-2.5 font-mono text-[0.8rem] outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        #{number}
+      </button>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={`Close #${number}`}
+        disabled={close.isPending}
+        onClick={() => close.mutate()}
+        className="mr-0.5 text-muted-foreground"
+      >
+        <XIcon />
+      </Button>
+    </div>
+  );
 }
 
 export function ReviewPanel({
@@ -56,6 +113,9 @@ export function ReviewPanel({
   className?: string;
 }) {
   const tab = tabOf(useReview(agentId), tabs);
+  const prs = useConversationPrs();
+  const prNumber = prNumberOf(tab);
+  const pr = prNumber === undefined ? undefined : prs.find((p) => p.number === prNumber);
   const queryClient = useQueryClient();
   const queries = tabQueries(agentId, tab);
   const fetching =
@@ -71,19 +131,38 @@ export function ReviewPanel({
     <div className={cn("flex flex-col", className)}>
       <ScreenHeader>
         {leading}
-        <div role="tablist" aria-label="Review" className="flex flex-1 items-center gap-1">
-          {tabs.map((value) => (
-            <Button
-              key={value}
-              role="tab"
-              aria-selected={tab === value}
-              variant={tab === value ? "secondary" : "ghost"}
-              size="sm"
-              onClick={() => useReviewStore.getState().setTab(agentId, value)}
-            >
-              {TAB_LABEL[value]}
-            </Button>
-          ))}
+        <div
+          role="tablist"
+          aria-label="Review"
+          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        >
+          {tabs.map((value) => {
+            const number = prNumberOf(value);
+            if (number !== undefined) {
+              return (
+                <PrTabButton
+                  key={value}
+                  agentId={agentId}
+                  number={number}
+                  title={prs.find((p) => p.number === number)?.title}
+                  selected={tab === value}
+                />
+              );
+            }
+            return (
+              <Button
+                key={value}
+                role="tab"
+                aria-selected={tab === value}
+                variant={tab === value ? "secondary" : "ghost"}
+                size="sm"
+                className="shrink-0"
+                onClick={() => useReviewStore.getState().setTab(agentId, value)}
+              >
+                {TAB_LABEL[value as StaticTab]}
+              </Button>
+            );
+          })}
         </div>
         {tab !== "tree" && <DiffFontSizeControl />}
         {queries.length > 0 && (
@@ -102,7 +181,6 @@ export function ReviewPanel({
       {/* `relative` so absolutely positioned descendants (`sr-only` labels) are clipped here
           instead of overflowing the document. */}
       <div role="tabpanel" className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {tab === "guide" && <GuideView agentId={agentId} {...(onAdded && { onAdded })} />}
         {tab === "changes" && (
           <div className="pb-6">
             <ChangesView agentId={agentId} {...(onAdded && { onAdded })} />
@@ -114,6 +192,11 @@ export function ReviewPanel({
           </div>
         )}
         {tab === "tree" && <TreeView />}
+        {pr !== undefined && (
+          <div className="pb-6">
+            <PrView key={pr.number} agentId={agentId} pr={pr} {...(onAdded && { onAdded })} />
+          </div>
+        )}
       </div>
     </div>
   );

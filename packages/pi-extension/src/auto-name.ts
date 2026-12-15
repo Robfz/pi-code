@@ -34,8 +34,9 @@ function textOf(content: unknown): string {
  * (the first run's final reply). `undefined` until that reply has text.
  *
  * The user side keeps its end: attached files are prepended as `<file>` blocks, so the request
- * itself comes last. A pi-code `/pr` prompt keeps its start instead: its leading `<pr>` block opens
- * with the PR's title and description, and the long tail is commands. The reply keeps its start.
+ * itself comes last. A message led by a pi-code `<pr>` block keeps its start instead: the block
+ * opens with the PR's title and description, and the long tail is commands. The reply keeps its
+ * start.
  */
 export function firstExchange(branch: SessionEntry[]): Exchange | undefined {
   let user: string | undefined;

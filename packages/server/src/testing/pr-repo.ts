@@ -89,16 +89,10 @@ export interface FakePr {
   title?: string;
   /** Default: the PR in `REPO`. */
   url?: string;
-  /** `gh pr view` without a number resolves to this PR. */
-  current?: boolean;
   /** Default: `pr-<number>`. */
   headRefName?: string;
-  /** Its head branch is in a fork. */
-  fork?: boolean;
-  comments?: { author: { login: string }; body: string; createdAt: string }[];
-  reviews?: { author: { login: string }; body: string; state: string; submittedAt: string }[];
-  /** As GitHub's REST API returns them. */
-  inline?: Record<string, unknown>[];
+  /** Default: "The description." */
+  body?: string;
 }
 
 /** A `gh` that knows `prs` (in `REPO`) and records its calls. */
@@ -107,16 +101,11 @@ export function fakeGh(prs: FakePr[]): GhRunner & { calls: (readonly string[])[]
   const gh = async (_cwd: string, args: readonly string[]) => {
     calls.push(args);
     if (args[0] === "pr" && args[1] === "view") {
-      const numbered = /^\d+$/.test(args[2] ?? "");
-      const pr = numbered
-        ? prs.find((p) => p.number === Number(args[2]))
-        : prs.find((p) => p.current);
+      const pr = prs.find((p) => p.number === Number(args[2]));
       if (pr === undefined) {
         throw new GhError(
           "gh failed",
-          numbered
-            ? `GraphQL: Could not resolve to a PullRequest with the number of ${args[2]}.`
-            : 'no pull requests found for branch "x"',
+          `GraphQL: Could not resolve to a PullRequest with the number of ${args[2]}.`,
         );
       }
       const data: Record<string, unknown> = {
@@ -124,25 +113,15 @@ export function fakeGh(prs: FakePr[]): GhRunner & { calls: (readonly string[])[]
         title: pr.title ?? `PR ${pr.number}`,
         url: pr.url ?? `https://github.com/${REPO}/pull/${pr.number}`,
         state: pr.state,
-        author: { login: "alice" },
-        body: "The description.",
+        body: pr.body ?? "The description.",
         baseRefName: "main",
         headRefName: pr.headRefName ?? `pr-${pr.number}`,
-        isCrossRepository: pr.fork ?? false,
         baseRefOid: pr.baseRefOid,
         headRefOid: pr.headRefOid,
-        comments: pr.comments ?? [],
-        reviews: pr.reviews ?? [],
       };
       // Only the fields asked for, like gh, so a misspelt field goes missing.
       const fields = (args[args.indexOf("--json") + 1] ?? "").split(",");
       return JSON.stringify(Object.fromEntries(fields.map((field) => [field, data[field]])));
-    }
-    // `gh api --jq '.[] | tojson'`: one object per line.
-    if (args[0] === "api" && args.at(-1) === ".[] | tojson") {
-      const number = Number(/pulls\/(\d+)\/comments/.exec(args[2] ?? "")?.[1]);
-      const pr = prs.find((p) => p.number === number);
-      return (pr?.inline ?? []).map((c) => JSON.stringify(c)).join("\n");
     }
     throw new GhError("gh failed", `unexpected gh ${args.join(" ")}`);
   };

@@ -1,20 +1,21 @@
 /**
  * Rehype plugin that marks line references (`@path:N`, `docs/design/07-code-review.md`,
- * "Clickable references") in rendered Markdown as `span[data-code-ref]` buttons. Text inside `pre`
- * and `a` is left alone. Each text node is scanned on its own, so a node start (inline code,
- * emphasis) counts as a reference start.
+ * "Clickable references") in rendered Markdown as `span[data-code-ref]` buttons, and PR
+ * references (`#<number>`, `docs/design/10-pr-review.md`) as `span[data-pr-ref]` ones styled
+ * alike. Text inside `pre` and `a` is left alone. Each text node is scanned on its own, so a node
+ * start (inline code, emphasis) counts as a reference start.
  */
 
 import type { Element, ElementContent, Root, RootContent, Text } from "hast";
-import { CODE_REF_COLOR, splitCodeRefs } from "./code-refs";
+import { REF_COLOR, splitRefs } from "./refs";
 
 const SKIPPED = new Set(["pre", "a"]);
 
 /** A mono chip, as in assistant text (`index.css` drops the chip inside inline code). */
-export const CODE_REF_CLASS = [
+export const REF_CLASS = [
   "cursor-pointer",
   "hover:underline",
-  CODE_REF_COLOR,
+  REF_COLOR,
   "bg-link/12",
   "rounded-[5px]",
   "px-[0.38em]",
@@ -25,17 +26,22 @@ export const CODE_REF_CLASS = [
 
 /** `node` split into text and reference spans, or `null` without references. */
 function split(node: Text): ElementContent[] | null {
-  const parts = splitCodeRefs(node.value);
-  if (!parts.some((part) => part.match)) return null;
-  return parts.map(({ text, match }) =>
-    match
-      ? {
+  const parts = splitRefs(node.value);
+  if (parts.every((part) => part.kind === "text")) return null;
+  return parts.map((part) =>
+    part.kind === "text"
+      ? { type: "text", value: part.text }
+      : {
           type: "element",
           tagName: "span",
-          properties: { dataCodeRef: "", role: "button", tabIndex: 0, className: CODE_REF_CLASS },
-          children: [{ type: "text", value: text }],
-        }
-      : { type: "text", value: text },
+          properties: {
+            ...(part.kind === "line" ? { dataCodeRef: "" } : { dataPrRef: String(part.pr) }),
+            role: "button",
+            tabIndex: 0,
+            className: REF_CLASS,
+          },
+          children: [{ type: "text", value: part.text }],
+        },
   );
 }
 
@@ -53,7 +59,7 @@ function visit(parent: Root | Element) {
   parent.children = children as ElementContent[];
 }
 
-export function rehypeCodeRefs() {
+export function rehypeRefs() {
   return (tree: Root) => {
     visit(tree);
   };

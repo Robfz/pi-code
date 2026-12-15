@@ -22,6 +22,8 @@ import {
   fixtureToServerEvents,
 } from "../../../protocol/src/testing/fixture-events.ts";
 
+export { formatPrBlock } from "../../../protocol/src/testing/pr-blocks.ts";
+
 // jsdom's global `URL` mis-resolves relative file URLs, so the protocol helper's URL-based
 // loaders don't work here; paths are built with node:path instead.
 const FIXTURES_DIR = join(import.meta.dirname, "../../../../test/fixtures");
@@ -61,6 +63,7 @@ export function makePr(patch: Partial<PrAttachment> = {}): PrAttachment {
     repo: "o/r",
     number: 12,
     title: "Speed up the parser",
+    body: "Makes the parser **faster**.",
     url: "https://github.com/o/r/pull/12",
     state: "open",
     baseRefName: "main",

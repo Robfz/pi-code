@@ -10,8 +10,8 @@ import { createQueryClient } from "@/lib/query-client";
 import { DESKTOP_QUERY } from "@/lib/use-media-query";
 import { createAppRouter } from "@/router";
 import { stubMatchMedia } from "@/test/dom-stubs";
-import { sendBaseline } from "@/test/fake-event-source";
-import { makeAgent, makeSnapshot } from "@/test/fixtures";
+import { sendBaseline, sendFrame } from "@/test/fake-event-source";
+import { makeAgent, makePr, makeSnapshot } from "@/test/fixtures";
 import { stubFetch } from "@/test/render";
 import { useReviewStore } from "./review-state";
 
@@ -27,6 +27,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.mocked(toast).mockClear();
+  vi.mocked(toast.error).mockClear();
   delete (Element.prototype as Partial<Element>).scrollIntoView;
 });
 
@@ -174,5 +175,128 @@ describe("references in messages", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1/diff"));
     expect(screen.queryByRole("complementary", { name: "Review" })).toBeNull();
     await expectFileOpen(document.body, "src/a.ts", ["2"]);
+  });
+});
+
+describe("PR references in messages", () => {
+  const PR_TRANSCRIPT = {
+    entries: [
+      message("u1", null, { role: "user", content: "Look at #12" }),
+      message("a1", "u1", {
+        role: "assistant",
+        stopReason: "stop",
+        content: [{ type: "text", text: "#12 builds on `#7`; #99 is an issue." }],
+      }),
+    ],
+    leafId: "a1",
+  };
+  const SESSION = "/s/a1.jsonl";
+
+  /** The app at `/agents/a1` with PR 7 open; opening 12 succeeds, any other number isn't a PR. */
+  async function renderPrApp({ desktop }: { desktop: boolean }) {
+    stubMatchMedia((query) => desktop && query === DESKTOP_QUERY);
+    const agent = makeAgent({ id: "a1", sessionFile: SESSION });
+    const { calls } = stubFetch((call) => {
+      if (call.url === "/api/agents/a1/snapshot")
+        return [200, makeSnapshot({ agent, transcript: PR_TRANSCRIPT })];
+      if (call.url === "/api/agents/a1/prs") {
+        const { number } = call.body as { number: number };
+        return number === 12
+          ? [200, { pr: makePr() }]
+          : [404, { error: { code: "pr_not_found", message: "no such pull request" } }];
+      }
+      if (call.url === "/api/agents/a1/git/diff") return [200, { files: [] }];
+      return undefined;
+    });
+    const router = createAppRouter({
+      history: createMemoryHistory({ initialEntries: ["/agents/a1"] }),
+    });
+    render(<App router={router} queryClient={createQueryClient()} />);
+    sendFrame({
+      type: "baseline",
+      agents: [agent],
+      sessions: [],
+      branches: {},
+      sidebar: { pinned: [], collapsed: [], mains: {} },
+      prs: { [SESSION]: [makePr({ number: 7, title: "Seven" })] },
+    });
+    const opens = () => calls.filter((call) => call.url === "/api/agents/a1/prs");
+    const rpcs = () => calls.filter((call) => call.url === "/api/agents/a1/rpc");
+    return { router, opens, rpcs };
+  }
+
+  const prRefs = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll<HTMLElement>("[data-pr-ref]"));
+
+  it("links them in user messages and assistant text, inline code included", async () => {
+    await renderPrApp({ desktop: true });
+    const user = await screen.findByTestId("user-message");
+    expect(within(user).getByRole("button", { name: "#12" })).toHaveClass("text-link");
+    const assistant = await screen.findByTestId("assistant-text");
+    await waitFor(() =>
+      expect(prRefs(assistant).map((ref) => ref.textContent)).toEqual(["#12", "#7", "#99"]),
+    );
+    expect(prRefs(assistant)[1]?.parentElement?.tagName).toBe("CODE");
+  });
+
+  it("a click opens a new PR, then the pane on its tab, sending the agent nothing", async () => {
+    const { router, opens, rpcs } = await renderPrApp({ desktop: true });
+    const user = await screen.findByTestId("user-message");
+    await userEvent.setup().click(within(user).getByRole("button", { name: "#12" }));
+    await waitFor(() => expect(opens().map((call) => call.body)).toEqual([{ number: 12 }]));
+    // The server's `prs` frame adds it.
+    sendFrame({
+      type: "prs",
+      prs: { [SESSION]: [makePr({ number: 7, title: "Seven" }), makePr()] },
+    });
+    const pane = await screen.findByRole("complementary", { name: "Review" });
+    expect(await within(pane).findByRole("tab", { name: "#12" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(router.state.location.pathname).toBe("/agents/a1");
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(rpcs()).toEqual([]);
+  });
+
+  it("an open PR's tab opens without a request; Enter works in assistant text", async () => {
+    const { opens } = await renderPrApp({ desktop: true });
+    const assistant = await screen.findByTestId("assistant-text");
+    const seven = await waitFor(() => {
+      const ref = prRefs(assistant)[1];
+      if (!ref) throw new Error("no reference");
+      return ref;
+    });
+    seven.focus();
+    fireEvent.keyDown(seven, { key: "Enter" });
+    const pane = await screen.findByRole("complementary", { name: "Review" });
+    expect(await within(pane).findByRole("tab", { name: "#7" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(opens()).toEqual([]);
+  });
+
+  it("a number that isn't a PR is a toast, with no tab", async () => {
+    await renderPrApp({ desktop: true });
+    const assistant = await screen.findByTestId("assistant-text");
+    const issue = await waitFor(() => {
+      const ref = prRefs(assistant)[2];
+      if (!ref) throw new Error("no reference");
+      return ref;
+    });
+    await userEvent.setup().click(issue);
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Couldn't open #99: no such pull request"),
+    );
+    expect(screen.queryByRole("complementary", { name: "Review" })).toBeNull();
+  });
+
+  it("a click navigates to the review page on its tab on phones", async () => {
+    const { router } = await renderPrApp({ desktop: false });
+    const user = await screen.findByTestId("user-message");
+    await userEvent.setup().click(within(user).getByRole("button", { name: "#12" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1/diff"));
+    expect(useReviewStore.getState().reviews.a1?.tab).toBe("pr:12");
   });
 });

@@ -10,7 +10,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import { CODE_REF_COLOR, splitCodeRefs } from "@/lib/code-refs";
+import { REF_COLOR, splitRefs } from "@/lib/refs";
 import { cn } from "@/lib/utils";
 import type { DraftSelection } from "@/store/drafts";
 
@@ -20,13 +20,14 @@ const SHARED =
 
 /** The text with every reference in a blue span, plus a zero-width space that keeps a final empty line's height. */
 function highlight(text: string): ReactNode[] {
-  const nodes = splitCodeRefs(text).map(({ text: part, match }) =>
-    match ? (
-      <span key={match.index} className={CODE_REF_COLOR}>
-        {part}
-      </span>
+  const nodes = splitRefs(text).map((part, index) =>
+    part.kind === "text" ? (
+      part.text
     ) : (
-      part
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text, in order
+      <span key={index} className={REF_COLOR}>
+        {part.text}
+      </span>
     ),
   );
   return [...nodes, "\u200b"];
