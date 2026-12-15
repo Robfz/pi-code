@@ -35,6 +35,9 @@
   --color-status-idle: var(--status-idle);
   --color-status-online: var(--status-online);
   --color-ultraspawn: var(--ultraspawn);
+  --color-pr-open: var(--pr-open);
+  --color-pr-merged: var(--pr-merged);
+  --color-pr-closed: var(--pr-closed);
   --color-diff-add: var(--diff-add);
   --color-diff-del: var(--diff-del);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -159,6 +162,10 @@
   --status-idle: var(--faint-foreground);
   --diff-add: var(--status-done);
   --diff-del: var(--status-error);
+  /* A PR's state, as GitHub colours it: open green, merged purple, closed red. */
+  --pr-open: var(--status-online);
+  --pr-merged: var(--ultraspawn);
+  --pr-closed: var(--status-error);
   --diff-add-bg: color-mix(in oklab, var(--diff-add) 10%, var(--card));
   --diff-add-highlight: color-mix(in oklab, var(--diff-add) 28%, var(--card));
   --diff-del-bg: color-mix(in oklab, var(--diff-del) 10%, var(--card));

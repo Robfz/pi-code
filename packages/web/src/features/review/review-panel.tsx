@@ -5,6 +5,7 @@
  * The desktop pane and the phone page host it, each adding its own controls to the header.
  */
 
+import type { PrAttachment } from "@pi-code/protocol";
 import { type QueryKey, useIsFetching, useMutation, useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -18,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { ScreenHeader } from "@/routes/placeholder";
 import { ChangesView } from "./changes-view";
 import { FilesView } from "./files-view";
-import { useConversationPrs } from "./pr";
+import { PR_STATE, useConversationPrs } from "./pr";
 import { PrView } from "./pr-view";
 import {
   prNumberOf,
@@ -45,16 +46,19 @@ function tabQueries(agentId: string, tab: ReviewTab): QueryKey[] {
   }
 }
 
-/** A PR's tab: `#N`, its title as the tooltip, and a close button that closes the PR. */
+/**
+ * A PR's tab: `#N` in its state's colour, its title as the tooltip, and a close button that closes
+ * the PR. `pr` is undefined until the PR's attachment arrives.
+ */
 function PrTabButton({
   agentId,
   number,
-  title,
+  pr,
   selected,
 }: {
   agentId: string;
   number: number;
-  title: string | undefined;
+  pr: PrAttachment | undefined;
   selected: boolean;
 }) {
   const close = useMutation({
@@ -73,9 +77,12 @@ function PrTabButton({
         type="button"
         role="tab"
         aria-selected={selected}
-        title={title}
+        title={pr?.title}
         onClick={() => useReviewStore.getState().setTab(agentId, prTab(number))}
-        className="h-7 rounded-md pr-1 pl-2.5 font-mono text-[0.8rem] outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        className={cn(
+          "h-7 rounded-md pr-1 pl-2.5 font-mono text-[0.8rem] outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          pr && PR_STATE[pr.state].text,
+        )}
       >
         #{number}
       </button>
@@ -144,7 +151,7 @@ export function ReviewPanel({
                   key={value}
                   agentId={agentId}
                   number={number}
-                  title={prs.find((p) => p.number === number)?.title}
+                  pr={prs.find((p) => p.number === number)}
                   selected={tab === value}
                 />
               );
