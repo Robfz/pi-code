@@ -166,12 +166,17 @@
   /*
    * Each region's title bar takes its region's surface: the main column's the page, the review
    * pane's the side surface, the docked sidebar's the sidebar. The window's shared chrome (the
-   * installed app's window controls, `lib/theme-color.ts`) is the sidebar's.
+   * installed app's window controls, `lib/theme-color.ts`) is the sidebar's, beside which the
+   * controls sit; with the docked sidebar collapsed they sit beside the main title bar instead.
    */
   --chrome-main: var(--background);
   --chrome-side: var(--surface-side);
   --chrome-sidebar: var(--sidebar);
   --surface-chrome: var(--sidebar);
+}
+
+:root[data-sidebar="collapsed"] {
+  --surface-chrome: var(--chrome-main);
 }
 
 .dark,
