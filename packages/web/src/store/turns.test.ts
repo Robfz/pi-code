@@ -1,9 +1,14 @@
-import { activeBranch, type SessionEntry, type Transcript } from "@pi-code/protocol";
+import {
+  activeBranch,
+  type SessionEntry,
+  type Transcript,
+  type UserMessage,
+} from "@pi-code/protocol";
 import { describe, expect, it } from "vitest";
 import { subagentCost } from "@/lib/subagent-details";
-import { fixtureNames, fixtureTranscript } from "@/test/fixtures";
+import { fixtureNames, fixtureTranscript, makeAgent } from "@/test/fixtures";
 import { hydratedStore } from "@/test/render";
-import { type Step, selectTurns, type Turn, turnStats } from "./turns";
+import { type Step, selectEmpty, selectTurns, type Turn, turnStats } from "./turns";
 
 const turnsOf = (transcript: Transcript) => selectTurns(hydratedStore({ transcript }).getState());
 const fixtureTurns = (name: string) => turnsOf(fixtureTranscript(name));
@@ -49,13 +54,13 @@ const result = (id: string, toolName: string, patch: Record<string, unknown> = {
 });
 
 describe("selectTurns", () => {
-  it("plain-answer: one user turn, after a leading turn of session markers", () => {
+  it("plain-answer: one user turn, after a leading turn of starting settings", () => {
     const turns = fixtureTurns("plain-answer");
     expect(userTurns(turns)).toHaveLength(1);
     expect(turns).toHaveLength(2);
     expect(turns[0]?.id).toBe("start");
     expect(turns[0]?.user).toBeUndefined();
-    expect(kinds(turns[0]?.steps ?? [])).toEqual(["entry", "entry"]); // model, thinking level
+    expect(turns[0]?.steps).toEqual([]); // the composer shows the starting settings
     expect(kinds(turns[1]?.steps ?? [])).toEqual(["thinking", "text"]);
   });
 
@@ -80,7 +85,21 @@ describe("selectTurns", () => {
       "thinking_level_change",
       "message", // the system message: in the turn, without a step
     ]);
-    expect(first?.steps).toHaveLength(2);
+    expect(first?.steps).toEqual([]);
+  });
+
+  it("keeps setting changes after the first user message", () => {
+    const entry = (id: string, parentId: string | null, rest: Record<string, unknown>) =>
+      ({ id, parentId, timestamp: new Date(0).toISOString(), ...rest }) as SessionEntry;
+    const change = { type: "model_change", provider: "p", modelId: "m" };
+    const entries = [
+      entry("m0", null, change),
+      entry("u1", "m0", { type: "message", message: user("hi") }),
+      entry("m1", "u1", change),
+    ];
+    const [start, first] = turnsOf({ entries, leafId: "m1" });
+    expect(start?.steps).toEqual([]);
+    expect(first?.steps.map((s) => s.entryId)).toEqual(["m1"]);
   });
 
   it.each(fixtureNames())("puts every entry of %s in exactly one turn", (name) => {
@@ -132,6 +151,33 @@ describe("selectTurns", () => {
     expect(after[0]?.steps).toBe(before[0]?.steps);
     expect(after[1]).not.toBe(before[1]);
     expect(kinds(after[1]?.steps ?? [])).toEqual(["text", "text"]);
+  });
+});
+
+describe("selectEmpty", () => {
+  it("holds before the first user message, with only the starting settings", () => {
+    expect(
+      selectEmpty(hydratedStore({ transcript: fixtureTranscript("entry-types") }).getState()),
+    ).toBe(false);
+    const { entries } = fixtureTranscript("entry-types");
+    const start = entries.slice(0, 3);
+    expect(
+      selectEmpty(
+        hydratedStore({
+          transcript: { entries: start, leafId: start.at(-1)?.id ?? null },
+        }).getState(),
+      ),
+    ).toBe(true);
+    expect(selectEmpty(hydratedStore().getState())).toBe(true);
+  });
+
+  it("ends once a message is pending or the agent has exited", () => {
+    const pending = hydratedStore();
+    pending.setState((s) => ({ live: { ...s.live, pendingUser: user("hi") as UserMessage } }));
+    expect(selectEmpty(pending.getState())).toBe(false);
+    expect(selectEmpty(hydratedStore({ agent: makeAgent({ status: "exited" }) }).getState())).toBe(
+      false,
+    );
   });
 });
 
