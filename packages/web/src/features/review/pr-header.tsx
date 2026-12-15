@@ -1,14 +1,15 @@
 import type { PrAttachment } from "@pi-code/protocol";
 import { useMutation } from "@tanstack/react-query";
-import { ExternalLinkIcon, GitPullRequestIcon, LoaderIcon } from "lucide-react";
+import { ExternalLinkIcon, LoaderIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { errorMessage, refreshPr } from "@/lib/api";
-import { isOutdated } from "./pr";
+import { cn } from "@/lib/utils";
+import { isOutdated, PR_STATE } from "./pr";
 
 /**
- * A PR tab's header line (`docs/design/10-pr-review.md`, "PR tab"): `#N title`, the number
- * linking to the PR, a state chip once merged or closed, "Outdated · Refresh" while the PR has
+ * A PR tab's header line (`docs/design/10-pr-review.md`, "PR tab"): the state's icon, `#N title`,
+ * the number linking to the PR, a state chip, both in the state's colour, "Outdated · Refresh" while the PR has
  * pushes newer than the pinned head, and a link to the PR on GitHub. Refresh re-pins the PR; the
  * agent is told nothing.
  */
@@ -17,9 +18,10 @@ export function PrHeader({ agentId, pr }: { agentId: string; pr: PrAttachment })
     mutationFn: () => refreshPr(agentId, pr.number),
     onError: (error) => toast.error(`Couldn't refresh the PR: ${errorMessage(error)}`),
   });
+  const state = PR_STATE[pr.state];
   return (
     <div data-testid="pr-header" className="flex h-9 items-center gap-2 border-b px-3 text-xs">
-      <GitPullRequestIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <state.icon aria-hidden className={cn("size-3.5 shrink-0", state.text)} />
       <p className="min-w-0 flex-1 truncate">
         <a
           href={pr.url}
@@ -31,11 +33,9 @@ export function PrHeader({ agentId, pr }: { agentId: string; pr: PrAttachment })
         </a>{" "}
         <span title={pr.title}>{pr.title}</span>
       </p>
-      {pr.state !== "open" && (
-        <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-muted-foreground">
-          {pr.state === "merged" ? "Merged" : "Closed"}
-        </span>
-      )}
+      <span className={cn("shrink-0 rounded-md px-1.5 py-0.5", state.text, state.tint)}>
+        {state.label}
+      </span>
       {isOutdated(pr) && (
         <span className="flex shrink-0 items-center gap-1 text-status-input">
           Outdated ·

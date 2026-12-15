@@ -145,7 +145,7 @@ Conversations without unmerged PRs aren't polled; concurrent polls of a conversa
 
 One strip: `Changes | Files | Tree | #N … #M` (the phone page: without Tree). The tab model (`review-state.ts`): `ReviewTab` is a static tab (`changes`, `files`, `tree`) or a PR's, `pr:<number>` (`prTab`, `prNumberOf`); `paneTabs(prs)` and `pageTabs(prs)` list a host's tabs, the PRs' in the set's order. `tabOf` shows the stored tab when the host offers it, else Changes, so a persisted or selected tab whose PR isn't in the set falls back to Changes. The pane persists its tab like the static ones.
 
-- A PR tab is labelled `#N` (mono), the title as its tooltip, with a close button ("Close #N") that calls `DELETE …/prs/:number`; once closed, a pane on that tab moves to Changes (`leaveTab`). A failure toasts "Couldn't close #N: <message>".
+- A PR tab is labelled `#N` (mono, in its state's colour), the title as its tooltip, with a close button ("Close #N") that calls `DELETE …/prs/:number`; once closed, a pane on that tab moves to Changes (`leaveTab`). A failure toasts "Couldn't close #N: <message>".
 - The phone diff page uses the same `ReviewPanel`, so it gets the PR tabs too.
 - The pane's Refresh button refetches the active PR tab's diff (`queryKeys.prDiffs`).
 
@@ -153,7 +153,7 @@ One strip: `Changes | Files | Tree | #N … #M` (the phone page: without Tree). 
 
 `PrView` (`features/review/pr-view.tsx`), top to bottom:
 
-- **Header** (`PrHeader`, `features/review/pr-header.tsx`), one line: a pull request icon, `#N` linking to the PR on GitHub, the title; a "Merged" or "Closed" chip only for those states; "Outdated · Refresh" only while `remoteHeadSha ≠ headSha`; an "Open on GitHub" link. Refresh (`POST …/prs/:number/refresh`) is disabled with a spinner while it runs; a failure toasts "Couldn't refresh the PR: <message>". The new pins arrive in the `prs` frame.
+- **Header** (`PrHeader`, `features/review/pr-header.tsx`), one line: the state's icon (pull request, merge, closed pull request), `#N` linking to the PR on GitHub, the title; an "Open", "Merged" or "Closed" chip; icon and chip in the state's colour (`--pr-open` green, `--pr-merged` purple, `--pr-closed` red, from each palette's `--status-online`, `--ultraspawn` and `--status-error`); "Outdated · Refresh" only while `remoteHeadSha ≠ headSha`; an "Open on GitHub" link. Refresh (`POST …/prs/:number/refresh`) is disabled with a spinner while it runs; a failure toasts "Couldn't refresh the PR: <message>". The new pins arrive in the `prs` frame.
 - **Description**: the title, then the description rendered with the `Markdown` component; "No description" when it is blank.
 - **Diff**: the Changes tab's rendering (`FileStack`: the file list, file cards with sticky headers, collapsed past the size limits, selectable lines). The head isn't on disk, so references name the commits: `@<newRev>:./path:N-M` for new-side lines, `@<oldRev>:./path:N-M` for old-side ones. Query key `["agent", id, "pinned", "diff", number, baseSha, headSha]`, so a refresh loads the new diff; the content of fixed commits never changes, so it is outside the `review` prefix that `git_status` events invalidate, and never stale. An empty diff: "No changes in this PR".
 
