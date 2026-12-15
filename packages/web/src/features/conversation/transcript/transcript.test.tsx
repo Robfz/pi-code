@@ -15,6 +15,12 @@ function count(branch: SessionEntry[], predicate: (entry: SessionEntry) => boole
 const isRole = (role: string) => (e: SessionEntry) =>
   e.type === "message" && e.message.role === role;
 
+/** A setting change after the first user message: the ones before it don't show. */
+const isLaterChange = (branch: SessionEntry[], type: string) => {
+  const firstUser = branch.findIndex(isRole("user"));
+  return (e: SessionEntry) => e.type === type && firstUser !== -1 && branch.indexOf(e) > firstUser;
+};
+
 async function renderTranscript(name: string) {
   const transcript = fixtureTranscript(name);
   const store = hydratedStore({ agent: makeAgent(), transcript });
@@ -59,10 +65,10 @@ describe.each(fixtureNames())("transcript of fixture %s", (name) => {
     );
     expect(within(root).queryAllByTestId("tool-call")).toHaveLength(toolCalls.length);
     expect(within(root).queryAllByTestId("model-change")).toHaveLength(
-      count(branch, (e) => e.type === "model_change"),
+      count(branch, isLaterChange(branch, "model_change")),
     );
     expect(within(root).queryAllByTestId("thinking-change")).toHaveLength(
-      count(branch, (e) => e.type === "thinking_level_change"),
+      count(branch, isLaterChange(branch, "thinking_level_change")),
     );
     expect(within(root).queryAllByTestId("compaction")).toHaveLength(
       count(branch, (e) => e.type === "compaction"),

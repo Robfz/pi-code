@@ -5,6 +5,7 @@ import { useIsDesktop } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import { useConversation } from "@/store/context";
 import { selectActiveBranch } from "@/store/selectors";
+import { selectEmpty } from "@/store/turns";
 import { ActionSheets } from "./action-sheets";
 import { AgentStatePanel, TrustSheet } from "./agent-state";
 import { Composer } from "./composer";
@@ -55,6 +56,8 @@ export function ConversationScreen() {
   const agentId = useConversation((s) => s.agentId);
   const pane = useReviewStore((s) => s.reviews[agentId]?.paneOpen ?? false) && desktop;
   const ready = useConversation((s) => s.hydrated && s.agent.status === "ready");
+  // Desktop centres the composer of an empty conversation; the phone keeps it within thumb reach.
+  const centered = useConversation(selectEmpty) && desktop;
   const attachFiles = useAttachFiles();
   const drop = useFileDrop(ready, (files) => void attachFiles(files));
   // Where desktop scopes the dialog and trust sheets, clear of the sidebar.
@@ -117,6 +120,20 @@ export function ConversationScreen() {
           <Widgets placement="belowEditor" />
           <StatusBar />
         </div>
+        {desktop && (
+          // Matches the transcript's growth while empty, centring the composer; shrinking it
+          // slides the composer down once the conversation starts. Only that way animates: an
+          // empty conversation opens centred.
+          <div
+            data-testid="composer-spacer"
+            className={cn(
+              "min-h-0 basis-0",
+              centered
+                ? "grow"
+                : "grow-0 transition-[flex-grow] duration-300 ease-out motion-reduce:transition-none",
+            )}
+          />
+        )}
         <ScopedCoverProvider value={cover}>
           <DialogHost container={desktop ? root : undefined} />
           <TrustSheet container={desktop ? root : undefined} />

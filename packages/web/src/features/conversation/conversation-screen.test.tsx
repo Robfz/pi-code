@@ -255,6 +255,31 @@ describe("ConversationScreen width", () => {
   });
 });
 
+describe("ConversationScreen empty state", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("centres the composer on desktop until a message is sent, sliding it down", async () => {
+    stubMatchMedia((query) => query === DESKTOP_QUERY);
+    const store = hydratedStore();
+    await renderWithStore(<ConversationScreen />, store);
+    const spacer = screen.getByTestId("composer-spacer");
+    expect(spacer).toHaveClass("grow");
+    expect(spacer.className).not.toMatch(/transition/);
+    act(() =>
+      store.setState((s) => ({
+        live: { ...s.live, pendingUser: { role: "user", content: "hi", timestamp: 0 } },
+      })),
+    );
+    expect(spacer).toHaveClass("grow-0", "transition-[flex-grow]");
+  });
+
+  it("keeps the composer at the bottom on phone", async () => {
+    stubMatchMedia(() => false);
+    await renderWithStore(<ConversationScreen />, hydratedStore());
+    expect(screen.queryByTestId("composer-spacer")).toBeNull();
+  });
+});
+
 describe("ConversationScreen file drop", () => {
   afterEach(() => vi.unstubAllGlobals());
 

@@ -113,6 +113,11 @@ const entrySteps = memoByIdentity((entry: SessionEntry): Step[] => {
   return entryView(entry) ? [{ kind: "entry", key: entry.id, entryId: entry.id, entry }] : [];
 });
 
+/** A session's starting settings, which the composer's model picker already shows. */
+const isStartSetting = (step: Step) =>
+  step.kind === "entry" &&
+  (step.entry.type === "model_change" || step.entry.type === "thinking_level_change");
+
 /** The latest turn built from each turn's first entry, reused while its entries are the same. */
 const builtTurns = new WeakMap<SessionEntry, Turn>();
 
@@ -138,7 +143,13 @@ function buildTurns(branch: SessionEntry[]): Turn[] {
   return groups.map(({ head, id, user, entries }) => {
     const previous = builtTurns.get(head);
     if (previous && sameEntries(previous.entries, entries)) return previous;
-    const turn: Turn = { id, user, entries, steps: entries.flatMap(entrySteps) };
+    const steps = entries.flatMap(entrySteps);
+    const turn: Turn = {
+      id,
+      user,
+      entries,
+      steps: user ? steps : steps.filter((step) => !isStartSetting(step)),
+    };
     builtTurns.set(head, turn);
     return turn;
   });
@@ -148,6 +159,16 @@ const turnsOf = memoByIdentity(buildTurns);
 
 /** Turns of the active branch (memoized on it). */
 export const selectTurns = (s: ConversationState): Turn[] => turnsOf(selectActiveBranch(s));
+
+/** A running conversation with nothing to show yet: no visible entry, nothing pending or running. */
+export const selectEmpty = (s: ConversationState): boolean =>
+  s.hydrated &&
+  s.agent.status !== "exited" &&
+  !s.live.run.active &&
+  s.live.streaming === undefined &&
+  s.live.pendingUser === undefined &&
+  Object.keys(s.live.bash).length === 0 &&
+  selectTurns(s).every((turn) => !turn.user && turn.steps.length === 0);
 
 export interface TurnStats {
   /** From the user message to the end of the last assistant message. */

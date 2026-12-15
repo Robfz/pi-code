@@ -139,12 +139,12 @@ describe("TurnFooter", () => {
   });
 
   it("only under finished turns with an assistant message", async () => {
-    // A leading turn of markers, then a finished turn and a live one.
-    const markers = { type: "model_change", provider: "x", modelId: "y" };
+    // A leading turn without a user message, then a finished turn and a live one.
+    const note = { type: "custom_message", customType: "note", content: "hi", display: true };
     const transcript = chain([...WORKED, user("again", 70_000)]);
     const entries: SessionEntry[] = [
       {
-        ...markers,
+        ...note,
         id: "m0",
         parentId: null,
         timestamp: new Date(0).toISOString(),
