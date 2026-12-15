@@ -22,6 +22,7 @@ function pr(number: number, headSha: string, gitDir = "/repo/.git"): StoredPr {
     repo: "octo/repo",
     number,
     title: `PR ${number}`,
+    body: "",
     url: `https://github.com/octo/repo/pull/${number}`,
     state: "open",
     baseRefName: "main",
@@ -51,38 +52,43 @@ afterEach(() => {
 const saved = (): unknown => JSON.parse(readFileSync(join(data, PRS_FILE), "utf8"));
 
 describe("PrStore", () => {
-  it("persists attachments by session file and announces changes", async () => {
+  it("persists a list per session file, in tab order, and announces changes", async () => {
     const store = new PrStore(data, { syncRefs });
     await store.ready;
     expect(store.current()).toEqual({});
     const changes: string[][] = [];
     store.subscribe((prs) => changes.push(Object.keys(prs)));
 
-    const entry = {
-      ...pr(7, "h1"),
-      commentsSince: "2026-01-01T00:00:00Z",
-      reportedInline: [3, 4],
-      previousHeadSha: "h0",
-    };
-    await store.set(a, entry);
-    await store.set(a, { ...entry });
-    expect(changes).toEqual([[a]]);
-    expect(saved()).toEqual({ [a]: entry });
-    expect(synced).toEqual([["/repo/.git", ["7/base", "7/h0", "7/h1"]]]);
-    // Clients see neither the git dir nor the comment and previous head bookkeeping.
+    await store.put(a, [pr(9, "h9")]);
+    await store.put(a, [{ ...pr(7, "h1"), body: "Text" }]);
+    // The same PR again: replaced in place, no change.
+    await store.put(a, [{ ...pr(7, "h1"), body: "Text" }]);
+    expect(changes).toEqual([[a], [a]]);
+    expect(store.list(a).map((p) => p.number)).toEqual([9, 7]);
+    expect(store.get(a, 7)?.body).toBe("Text");
+    expect(store.get(b, 7)).toBeUndefined();
+    expect(saved()).toEqual({
+      [a]: [pr(9, "h9"), { ...pr(7, "h1"), body: "Text" }],
+    });
+    expect(synced.at(-1)).toEqual(["/repo/.git", ["7/base", "7/h1", "9/base", "9/h9"]]);
+    // Clients don't see the git dir.
     expect(prsView(store.current())).toEqual({
-      [a]: {
-        repo: "octo/repo",
-        number: 7,
-        title: "PR 7",
-        url: "https://github.com/octo/repo/pull/7",
-        state: "open",
-        baseRefName: "main",
-        headRefName: "feature",
-        baseSha: "base",
-        headSha: "h1",
-        remoteHeadSha: "h1",
-      },
+      [a]: [
+        expect.objectContaining({ number: 9 }),
+        {
+          repo: "octo/repo",
+          number: 7,
+          title: "PR 7",
+          body: "Text",
+          url: "https://github.com/octo/repo/pull/7",
+          state: "open",
+          baseRefName: "main",
+          headRefName: "feature",
+          baseSha: "base",
+          headSha: "h1",
+          remoteHeadSha: "h1",
+        },
+      ],
     });
 
     const reloaded = new PrStore(data, { syncRefs });
@@ -90,34 +96,75 @@ describe("PrStore", () => {
     expect(reloaded.current()).toEqual(store.current());
   });
 
-  it("copies an attachment to a fork or clone", async () => {
+  it("updates a list's PRs and removes one by number, dropping an emptied list", async () => {
     const store = new PrStore(data, { syncRefs });
-    await store.set(a, pr(7, "h1"));
+    await store.put(a, [pr(7, "h1")]);
+    await store.put(a, [pr(8, "h2")]);
+    await store.update(a, (p) => (p.number === 8 ? { ...p, remoteHeadSha: "h3" } : p));
+    expect(store.list(a).map((p) => [p.number, p.remoteHeadSha])).toEqual([
+      [7, "h1"],
+      [8, "h3"],
+    ]);
+    await store.remove(a, 7);
+    expect(store.list(a).map((p) => p.number)).toEqual([8]);
+    await store.remove(a, 8);
+    expect(store.current()).toEqual({});
+    expect(saved()).toEqual({});
+    expect(synced.at(-1)).toEqual(["/repo/.git", []]);
+  });
+
+  it("puts several PRs in one change: replaced in place, else appended", async () => {
+    const store = new PrStore(data, { syncRefs });
+    await store.put(a, [pr(7, "h1")]);
+    let changes = 0;
+    store.subscribe(() => changes++);
+    synced = [];
+    await store.put(a, [pr(8, "h2"), pr(7, "h4"), pr(9, "h3")]);
+    expect(changes).toBe(1);
+    expect(synced).toHaveLength(1);
+    expect(store.list(a).map((p) => [p.number, p.headSha])).toEqual([
+      [7, "h4"],
+      [8, "h2"],
+      [9, "h3"],
+    ]);
+  });
+
+  it("copies a list to a clone", async () => {
+    const store = new PrStore(data, { syncRefs });
+    await store.put(a, [pr(7, "h1")]);
+    await store.put(a, [pr(8, "h2")]);
     await store.copy(a, b);
-    await store.copy(join(root, "unattached.jsonl"), join(root, "other.jsonl"));
-    expect(store.get(b)).toEqual(pr(7, "h1"));
+    await store.copy(join(root, "none.jsonl"), join(root, "other.jsonl"));
+    expect(store.list(b)).toEqual([pr(7, "h1"), pr(8, "h2")]);
     expect(Object.keys(store.current())).toEqual([a, b]);
+    // The copy is the clone's own.
+    await store.remove(b, 7);
+    expect(store.list(a)).toHaveLength(2);
   });
 
   it("applies overlapping changes one at a time, in arrival order", async () => {
     const store = new PrStore(data, { syncRefs });
     await Promise.all([
-      store.set(a, pr(7, "h1")),
+      store.put(a, [pr(7, "h1")]),
       store.copy(a, b),
-      store.set(a, pr(7, "h2")),
-      store.set(join(root, "c.jsonl"), pr(9, "h3")),
+      store.put(a, [pr(7, "h2")]),
+      store.put(join(root, "c.jsonl"), [pr(9, "h3")]),
     ]);
-    const expected = { [a]: pr(7, "h2"), [b]: pr(7, "h1"), [join(root, "c.jsonl")]: pr(9, "h3") };
+    const expected = {
+      [a]: [pr(7, "h2")],
+      [b]: [pr(7, "h1")],
+      [join(root, "c.jsonl")]: [pr(9, "h3")],
+    };
     expect(store.current()).toEqual(expected);
     expect(saved()).toEqual(expected);
   });
 
-  it("prunes entries whose session file is gone, unless kept, on load and on prune", async () => {
+  it("prunes lists whose session file is gone, unless kept, on load and on prune", async () => {
     const c = join(root, "c.jsonl");
     const seeded = new PrStore(data, { syncRefs });
-    await seeded.set(a, pr(7, "h1"));
-    await seeded.set(b, pr(8, "h2"));
-    await seeded.set(c, pr(9, "h3"));
+    await seeded.put(a, [pr(7, "h1")]);
+    await seeded.put(b, [pr(8, "h2")]);
+    await seeded.put(c, [pr(9, "h3")]);
 
     rmSync(a);
     synced = [];
@@ -136,28 +183,40 @@ describe("PrStore", () => {
     expect(synced.at(-1)).toEqual(["/repo/.git", []]);
   });
 
-  it("drops malformed entries on load", async () => {
+  it("drops entries that don't parse as lists of PRs on load, and the fields it doesn't know", async () => {
     const store0 = new PrStore(data, { syncRefs });
-    await store0.set(a, pr(7, "h1"));
+    await store0.put(a, [pr(7, "h1")]);
+    const { body: _body, ...old } = pr(8, "h2");
     writeFileSync(
       join(data, PRS_FILE),
-      JSON.stringify({ [a]: pr(7, "h1"), [b]: { number: "8" }, relative: pr(9, "h") }),
+      JSON.stringify({
+        [a]: [
+          { ...pr(7, "h1"), delivered: true },
+          { number: "8" },
+          pr(7, "h9"),
+          { ...pr(10, "h4"), commentsSince: "x" },
+        ],
+        [b]: old,
+        [join(root, "c.jsonl")]: [old],
+        relative: [pr(9, "h")],
+      }),
     );
     const store = new PrStore(data, { syncRefs });
     await store.ready;
-    expect(Object.keys(store.current())).toEqual([a]);
+    expect(store.current()).toEqual({ [a]: [pr(7, "h1"), pr(10, "h4")] });
+    expect(saved()).toEqual({ [a]: [pr(7, "h1"), pr(10, "h4")] });
   });
 
   it("mirrors each repository's pins as refs, only where they changed", async () => {
     const store = new PrStore(data, { syncRefs });
-    await store.set(a, pr(7, "h1", "/one/.git"));
-    await store.set(b, pr(8, "h2", "/two/.git"));
-    // A fork pins the same commits: no ref changes.
-    await store.copy(a, join(root, "fork.jsonl"));
-    // A refresh moves one conversation's head; the fork still pins the old one.
-    await store.set(a, pr(7, "h3", "/one/.git"));
+    await store.put(a, [pr(7, "h1", "/one/.git")]);
+    await store.put(b, [pr(8, "h2", "/two/.git")]);
+    // A clone pins the same commits: no ref changes.
+    await store.copy(a, join(root, "clone.jsonl"));
+    // A refresh moves one conversation's head; the clone still pins the old one.
+    await store.put(a, [pr(7, "h3", "/one/.git")]);
     // A new remote head (Outdated) pins nothing new.
-    await store.set(b, { ...pr(8, "h2", "/two/.git"), remoteHeadSha: "h9" });
+    await store.update(b, (p) => ({ ...p, remoteHeadSha: "h9" }));
     expect(synced).toEqual([
       ["/one/.git", ["7/base", "7/h1"]],
       ["/two/.git", ["8/base", "8/h2"]],
@@ -181,11 +240,11 @@ describe("PrStore", () => {
     };
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const store = new PrStore(data, { syncRefs: flaky });
-    await store.set(a, pr(7, "h1"));
+    await store.put(a, [pr(7, "h1")]);
     fail = false;
     // Same pins, but the last sync failed.
-    await store.set(a, { ...pr(7, "h1"), remoteHeadSha: "h2" });
-    await store.set(a, { ...pr(7, "h1"), remoteHeadSha: "h3" });
+    await store.update(a, (p) => ({ ...p, remoteHeadSha: "h2" }));
+    await store.update(a, (p) => ({ ...p, remoteHeadSha: "h3" }));
     expect(synced).toEqual([
       ["/repo/.git", ["7/base", "7/h1"]],
       ["/repo/.git", ["7/base", "7/h1"]],
@@ -208,8 +267,8 @@ describe("PrStore", () => {
     const kept = repo("kept");
     const pruned = repo("pruned");
     const seeded = new PrStore(data);
-    await seeded.set(a, { ...pr(7, kept.two, kept.gitDir), baseSha: kept.one });
-    await seeded.set(b, { ...pr(8, pruned.two, pruned.gitDir), baseSha: pruned.one });
+    await seeded.put(a, [{ ...pr(7, kept.two, kept.gitDir), baseSha: kept.one }]);
+    await seeded.put(b, [{ ...pr(8, pruned.two, pruned.gitDir), baseSha: pruned.one }]);
 
     // The refs fall out of step with the file while the server is down.
     git(kept.dir, "update-ref", "-d", `refs/pi-code/pr/7/${kept.two}`);

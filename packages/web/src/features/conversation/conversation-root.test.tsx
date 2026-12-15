@@ -36,7 +36,7 @@ function renderAgent(snapshotStatus = 200) {
   const opens = () =>
     api.calls.filter((c) => c.method === "POST" && c.url === "/api/agents").map((c) => c.body);
   const polls = () =>
-    api.calls.filter((c) => c.method === "POST" && c.url === "/api/agents/a1/pr/poll");
+    api.calls.filter((c) => c.method === "POST" && c.url === "/api/agents/a1/prs/poll");
   return { router, acks, opens, polls };
 }
 
@@ -61,7 +61,7 @@ afterEach(() => {
 });
 
 describe("ConversationRoot", () => {
-  it("checks an attached PR for new pushes when the conversation opens", async () => {
+  it("checks the open PRs for new pushes when the conversation opens", async () => {
     const { polls } = renderAgent();
     expect(await screen.findByRole("heading", { name: "New conversation" })).toBeInTheDocument();
     expect(polls()).toHaveLength(0);
@@ -72,11 +72,11 @@ describe("ConversationRoot", () => {
       sessions: [],
       branches: {},
       sidebar: { pinned: [], collapsed: [], mains: {} },
-      prs: { "/s/a1.jsonl": pr },
+      prs: { "/s/a1.jsonl": [pr, makePr({ number: 7 })] },
     });
     await waitFor(() => expect(polls()).toHaveLength(1));
     // A poll's result (Outdated) doesn't poll again.
-    sendFrame({ type: "prs", prs: { "/s/a1.jsonl": { ...pr, remoteHeadSha: "c".repeat(40) } } });
+    sendFrame({ type: "prs", prs: { "/s/a1.jsonl": [{ ...pr, remoteHeadSha: "c".repeat(40) }] } });
     await act(async () => {});
     expect(polls()).toHaveLength(1);
   });

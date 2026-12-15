@@ -1,14 +1,13 @@
 /**
  * Pull request context in a prompt message (`docs/design/10-pr-review.md`): a leading
- * `<pr …>\n<text>\n</pr>\n` block, written by the server when a conversation is attached to a PR
- * (`/pr`) and when it is refreshed, followed by the request to the agent. The web client shows the
- * block as a compact card.
+ * `<pr …>\n<text>\n</pr>\n` block ahead of the typed text. pi-code writes none, but sessions from
+ * earlier versions hold them; the web client shows the block as a compact card.
  *
  * Like `<file>` blocks, a block carries its content's UTF-16 `length`, so a `</pr>` line in a PR
  * description can't end it early.
  */
 
-import { blockContentEnd, escapeAttribute, unescapeAttribute } from "./blocks.ts";
+import { blockContentEnd, unescapeAttribute } from "./blocks.ts";
 import type { PrState } from "./types.ts";
 
 export interface PrBlock {
@@ -16,22 +15,9 @@ export interface PrBlock {
   title: string;
   state: PrState;
   url: string;
-  /** A refresh's update rather than the context sent at `/pr`. */
+  /** An update block (`update="true"`). */
   update: boolean;
   text: string;
-}
-
-/** One `<pr>` block, newline-terminated. */
-export function formatPrBlock(block: PrBlock): string {
-  const attributes = [
-    `number="${block.number}"`,
-    `state="${block.state}"`,
-    `title="${escapeAttribute(block.title)}"`,
-    `url="${escapeAttribute(block.url)}"`,
-    ...(block.update ? ['update="true"'] : []),
-    `length="${block.text.length}"`,
-  ];
-  return `<pr ${attributes.join(" ")}>\n${block.text}\n</pr>\n`;
 }
 
 const HEADER =

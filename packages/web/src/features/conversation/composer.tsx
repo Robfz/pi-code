@@ -1,6 +1,7 @@
 import {
   formatFileBlock,
   type ImageContent,
+  prRefNumbers,
   RPC_BODY_LIMIT,
   type RpcCommandBody,
 } from "@pi-code/protocol";
@@ -19,7 +20,7 @@ import {
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useConversationPr } from "@/features/review/pr";
+import { useOpenSentPrs } from "@/features/review/open-reference";
 import { errorMessage, rpc } from "@/lib/api";
 import { imageSrc } from "@/lib/content";
 import { queryKeys } from "@/lib/query-client";
@@ -32,7 +33,7 @@ import { type Attachment, composePromptMessage } from "./attachments";
 import { ComposerInput, selectionOf } from "./composer-input";
 import { ModelPicker } from "./model-picker";
 import {
-  builtinCommands,
+  BUILTIN_COMMANDS,
   commandItems,
   filterSlashItems,
   findBuiltin,
@@ -41,6 +42,7 @@ import {
   type SlashItem,
   SOURCE_LABEL,
   slashQuery,
+  splitSkillCommand,
 } from "./slash-commands";
 import { useAttachFiles } from "./use-attach-files";
 import { useBuiltinCommands } from "./use-builtin-commands";
@@ -151,7 +153,9 @@ function SlashMenu({
  *   survive navigation. `set_editor_text` requests and Stop & edit replace the text; a draft
  *   changed outside the composer (fork, share, an inserted reference) focuses the textarea at
  *   the draft's selection, now or on the next mount.
- * - `ComposerInput` colors line references blue and deletes them whole.
+ * - `ComposerInput` colors line and PR references blue and deletes line references whole.
+ * - A sent message naming PRs (`#<number>`) opens their tabs once it's sent, the desktop pane on
+ *   the last of them (`useOpenSentPrs`); the message goes to the agent as typed.
  * - `onSubmit` runs on every non-empty submit, before it is dispatched.
  */
 export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
@@ -164,10 +168,10 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
   const history = useConversation(selectPromptHistory);
   const supportsImages = useConversation((s) => s.state?.model?.input.includes("image") === true);
   const attachFiles = useAttachFiles();
-  const prAttached = useConversationPr() !== undefined;
   const draft = useDrafts((s) => s.drafts[agentId] ?? EMPTY_DRAFT);
   const { text, attachments } = draft;
   const runBuiltin = useBuiltinCommands();
+  const openSentPrs = useOpenSentPrs();
   const [stopping, setStopping] = useState(false);
   const [menuIndex, setMenuIndex] = useState(0);
   const [menuDismissed, setMenuDismissed] = useState(false);
@@ -233,10 +237,10 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
       query === null
         ? []
         : filterSlashItems(
-            [...builtinCommands(prAttached), ...commandItems(commands.data?.commands ?? [])],
+            [...BUILTIN_COMMANDS, ...commandItems(commands.data?.commands ?? [])],
             query,
           ),
-    [query, commands.data, prAttached],
+    [query, commands.data],
   );
   const menuOpen = ready && query !== null && !menuDismissed && menuItems.length > 0;
   const activeIndex = Math.min(menuIndex, Math.max(0, menuItems.length - 1));
@@ -325,12 +329,16 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
       return;
     }
     useDrafts.getState().clear(agentId);
+    const sessionFile = store.getState().agent.sessionFile;
     try {
       await rpc(agentId, command);
     } catch (error) {
       restore(typed, attachments);
       toast.error(errorMessage(error));
+      return;
     }
+    // Only what the user typed: not attached files, nor a skill command's name.
+    void openSentPrs(sessionFile, prRefNumbers(splitSkillCommand(typed)?.args ?? typed));
   }
 
   async function pick(item: SlashItem) {

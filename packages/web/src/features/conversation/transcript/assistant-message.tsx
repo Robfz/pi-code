@@ -1,7 +1,7 @@
 import { type AssistantMessage, effectiveStopReason, findCodeRefs } from "@pi-code/protocol";
 import { CircleAlertIcon, SquareIcon } from "lucide-react";
 import { Markdown } from "@/components/markdown";
-import { useOpenReference } from "@/features/review/open-reference";
+import { useOpenPr, useOpenReference } from "@/features/review/open-reference";
 
 /** Error / stopped / truncated footer of a finished assistant message. */
 export function StopReasonNotice({
@@ -39,15 +39,21 @@ export function StopReasonNotice({
 }
 
 /**
- * Assistant text (Streamdown). Line references in it are clickable (`span[data-code-ref]`,
- * handled here by delegation), streaming or not: switching `codeRefs` when the text finishes
- * would parse every block of it again.
+ * Assistant text (Streamdown). Line and PR references in it are clickable (`span[data-code-ref]`,
+ * `span[data-pr-ref]`, handled here by delegation), streaming or not: switching `refs` when
+ * the text finishes would parse every block of it again.
  */
 export function AssistantText({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const openReference = useOpenReference();
+  const openPr = useOpenPr();
   /** Opens the reference `target` is in; `false` when it isn't in one. */
   const openAt = (target: EventTarget): boolean => {
-    const element = (target as Element).closest("[data-code-ref]");
+    const element = (target as Element).closest("[data-code-ref], [data-pr-ref]");
+    const pr = Number(element?.getAttribute("data-pr-ref"));
+    if (pr > 0) {
+      openPr(pr);
+      return true;
+    }
     const ref = element && findCodeRefs(element.textContent ?? "")[0];
     if (!ref) return false;
     openReference(ref);
@@ -63,7 +69,7 @@ export function AssistantText({ text, streaming = false }: { text: string; strea
         if (event.key === "Enter" && openAt(event.target)) event.preventDefault();
       }}
     >
-      <Markdown text={text} streaming={streaming} codeRefs />
+      <Markdown text={text} streaming={streaming} refs />
     </div>
   );
 }

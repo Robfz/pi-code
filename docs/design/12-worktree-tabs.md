@@ -23,7 +23,7 @@ Terms (layout terms as in [`06-worktrees.md`](06-worktrees.md)):
 
 - `container_folder` joins `API_ERROR_STATUS` (`packages/protocol/src/errors.ts`) at 400, beside `not_in_layout`. `main` is `layoutOf(cwd).main`, the folder `mainOf(cwd)` names. `ApiError` (`errors.ts`) takes an optional `details` object written into the envelope's `error` beside `code` and `message`; the web client's `toError` (`lib/api.ts`) keeps it on `ApiRequestError.details`.
 - Existing container sessions stay resumable: `POST /api/agents { sessionFile }` (`openSession`, which calls `create` without the check), `POST /api/agents/:id/restart` and the `switch_session` command open them.
-- `POST /api/worktrees` and `POST /api/pr-reviews` call `open` with a linked worktree's cwd, never a container, so the check never fires for them.
+- `POST /api/worktrees` calls `open` with a linked worktree's cwd, never a container, so the check never fires for it.
 - `/new`, `/clone` and `/fork` in a legacy container conversation (`new_session`, `clone`, `fork` over `POST /api/agents/:id/rpc`) still create sessions in the container, an accepted limitation: only `POST /api/agents { cwd }` enforces the ban.
 
 ## Header
@@ -76,11 +76,11 @@ phone (<1024px)
 
 The review pane ([`07-code-review.md`](07-code-review.md), "Desktop pane") opens from one header button, `PaneToggle` (`header.tsx`):
 
-- **Desktop**: a ghost icon button "Toggle side pane", `aria-expanded` following `paneOpen`, `aria-controls` the pane (`ReviewPane`'s `<aside id="review-pane">`), `PanelRightOpenIcon` while closed and `PanelRightCloseIcon` while open. It calls `togglePane(agentId)`: the pane opens on `tabOf(review, paneTabs(attached))` (Guide for a conversation attached to a PR until a tab is picked, else the stored tab, else Changes). The pane's own tabs (Guide, Changes, Files, Tree) switch it. The pane's Close moves focus to this button.
+- **Desktop**: a ghost icon button "Toggle side pane", `aria-expanded` following `paneOpen`, `aria-controls` the pane (`ReviewPane`'s `<aside id="review-pane">`), `PanelRightOpenIcon` while closed and `PanelRightCloseIcon` while open. It calls `togglePane(agentId)`: the pane opens on `tabOf(review, paneTabs(prs))` (the stored tab, else Changes). The pane's own tabs (Changes, Files, Tree, then one per open PR) switch it. The pane's Close moves focus to this button.
 - **Phone**: a link "Side pane" to `/agents/$agentId/diff`, the review page ([`07-code-review.md`](07-code-review.md), "Phone page").
 - While `gitStatus.dirty`, a `status-input` dot (`data-testid="pane-dirty"`) sits on its top-right corner and its name ends in ", uncommitted changes".
 
-The other ways in stay: `/diff` toggles the pane on Changes, `/tree` opens it on Tree, `/pr` on Guide, the turn footer's files chip opens Changes, and line references open Files.
+The other ways in stay: `/diff` toggles the pane on Changes, `/tree` opens it on Tree, a `#N` reference or a sent message naming PRs on a PR's tab, the turn footer's files chip opens Changes, and line references open Files.
 
 ### Title bar spacing
 
@@ -202,7 +202,7 @@ Where the functions remain:
 
 | Function | Path |
 |---|---|
-| Fork | `/fork` (not for a conversation attached to a PR) |
+| Fork | `/fork` |
 | Compact | `/compact [instructions]` |
 | Clone | `/clone` |
 | Rename | `/name <name>`; `/name` alone opens the rename sheet |
@@ -211,7 +211,7 @@ Where the functions remain:
 | Delete | the tab's `×`; Home and `/sessions` rows |
 | Transcript density | Settings, "Transcript density" |
 | Tree | `/tree` (desktop: the pane's Tree tab, also through the toggle; phone: the tree page) |
-| Changes, Files, Guide | the side-pane toggle (desktop) or link (phone), `/diff`, `/pr`, the files chip, line references |
+| Changes, Files, PR tabs | the side-pane toggle (desktop) or link (phone), `/diff`, `#N` references, the files chip, line references |
 | Connection state | the sidebar footer, the collapsed strip |
 
 ## Keyboard
@@ -220,7 +220,7 @@ Where the functions remain:
 
 - **⌘K N / ⌘K P** step through the current folder's tabs, `folderTabs(overviewGroups(live), currentFolder)` without the disabled ones, wrapping at both ends. With no current tab (`/folder`), N opens the first and P the last. Opening a tab is selecting it: a past session resumes and an exited agent restarts (`useOpenConversation`), spawning pi. Without a current folder (Home, Settings, `/sessions`, a closed conversation) or tabs, they do nothing.
 - **⌘K 1–9** (and ⌘1–9 in the Chrome app window) open the Active list's position, `activeRows(overviewGroups(live))[n − 1]`, whether the sidebar is open, collapsed or a sheet: the numbers of the collapsed strip. Active rows are live, so these never restart or resume. An empty position does nothing.
-- ⌘K C opens the project picker titled "New conversation", ⌘K R the Review PR dialog, ⌘K B and ⌘B toggle the sidebar, ⌘K H the help screen.
+- ⌘K C opens the project picker titled "New conversation", ⌘K B and ⌘B toggle the sidebar, ⌘K H the help screen.
 
 ## Project picker
 

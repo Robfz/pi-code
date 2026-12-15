@@ -69,7 +69,7 @@ export interface PipelineOptions {
   gitDebounceMs?: number;
   /** Curator proxy registry (`details.curatorUrl` → `curator` event). */
   curator?: CuratorHook;
-  /** Called after every `turn_end` (PR review polls the attached PR's head). */
+  /** Called after every `turn_end` (PR review polls the heads of the conversation's PRs). */
   onTurnEnd?: (agentId: string) => void;
 }
 

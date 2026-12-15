@@ -115,13 +115,13 @@ describe("review reads", () => {
       tooLarge: false,
     };
     const { request } = stub(json(diff), json(content));
-    expect(await getGitDiff("a1", { pr: true, base: "main" })).toEqual(diff);
+    expect(await getGitDiff("a1", { pr: 12, base: "main" })).toEqual(diff);
     expect(await getFileContent("a1", "b.ts", "def5678")).toEqual(content);
     const pathOf = (i: number) => {
       const url = new URL(request(i).url);
       return url.pathname + url.search;
     };
-    expect(pathOf(0)).toBe("/api/agents/a1/git/diff?pr=1");
+    expect(pathOf(0)).toBe("/api/agents/a1/git/diff?pr=12");
     expect(pathOf(1)).toBe("/api/agents/a1/files/content?path=b.ts&rev=def5678");
   });
 

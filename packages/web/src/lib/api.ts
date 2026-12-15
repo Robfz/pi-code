@@ -22,11 +22,10 @@ import type {
   NavigateBody,
   NavigateResponse,
   OpenAgentBody,
+  OpenPrBody,
   PrAttachment,
-  PrGuideResponse,
   ProjectSummary,
   ProjectsResponse,
-  PrRefreshResponse,
   PrResponse,
   RemoveWorktreeBody,
   RpcCommandBody,
@@ -37,7 +36,6 @@ import type {
   SidebarResponse,
   SidebarView,
   Snapshot,
-  StartPrReviewBody,
   UiResponseBody,
   VapidKeyResponse,
 } from "@pi-code/protocol";
@@ -209,17 +207,17 @@ export function ackAgent(id: AgentId): Promise<void> {
 /**
  * The agent's project diff: uncommitted changes against `HEAD`, or with `base` the branch's changes
  * since its merge-base with `origin/<base>`, else the local branch (`uncommitted` adds the working
- * tree and untracked files), or with `pr` the attached PR's pinned base to its pinned head.
+ * tree and untracked files), or with `pr` an open PR's pinned base to its pinned head.
  * `not_a_git_repo` outside a repository. `previous` (the cached diff of the same query) comes back
  * as is when unchanged.
  */
 export function getGitDiff(
   id: AgentId,
-  { base, uncommitted, pr }: { base?: string; uncommitted?: boolean; pr?: boolean } = {},
+  { base, uncommitted, pr }: { base?: string; uncommitted?: boolean; pr?: number } = {},
   previous?: Revalidatable<GitDiffResponse>,
 ): Promise<Revalidatable<GitDiffResponse>> {
   const params = new URLSearchParams();
-  if (pr) params.set("pr", "1");
+  if (pr !== undefined) params.set("pr", String(pr));
   else if (base !== undefined) {
     params.set("base", base);
     if (uncommitted) params.set("uncommitted", "1");
@@ -264,45 +262,27 @@ export function getFileContent(
 // Pull requests
 
 /**
- * `/pr`: attaches the conversation to a PR (a URL or number; without one, the current branch's)
- * and sends the agent its context. `pr_not_found`, `pr_attached`, `not_a_github_repo`, … when
- * it can't.
+ * Opens PR `number` in the conversation, fetched and pinned when it isn't open yet; the agent is
+ * told nothing. `pr_not_found` when the number isn't a PR.
  */
-export async function attachPr(id: AgentId, pr?: string): Promise<PrAttachment> {
-  return (await request<PrResponse>("POST", agentPath(id, "/pr"), pr ? { pr } : {})).pr;
+export async function openPr(id: AgentId, number: number): Promise<PrAttachment> {
+  const body: OpenPrBody = { number };
+  return (await request<PrResponse>("POST", agentPath(id, "/prs"), body)).pr;
 }
 
-/**
- * Re-pins the attached PR to its latest commits and sends the agent what changed; in a review
- * worktree, `worktreeWarning` says when the checkout couldn't follow.
- */
-export function refreshPr(id: AgentId): Promise<PrRefreshResponse> {
-  return request<PrRefreshResponse>("POST", agentPath(id, "/pr/refresh"), {});
+/** Closes PR `number` in the conversation; the agent is told nothing. */
+export function closePr(id: AgentId, number: number): Promise<void> {
+  return request<void>("DELETE", agentPath(id, `/prs/${number}`));
 }
 
-/**
- * Starts a PR review from its URL: the server creates the review worktree, opens a conversation
- * there and attaches it to the PR. `repo_not_found`, `worktree_exists`, `branch_exists`, … when
- * it can't.
- */
-export async function startPrReview(url: string): Promise<AgentInfo> {
-  const body: StartPrReviewBody = { url };
-  return (await request<AgentResponse>("POST", "/api/pr-reviews", body)).agent;
+/** Re-fetches PR `number` and re-pins it to its latest commits; the agent is told nothing. */
+export async function refreshPr(id: AgentId, number: number): Promise<PrAttachment> {
+  return (await request<PrResponse>("POST", agentPath(id, `/prs/${number}/refresh`), {})).pr;
 }
 
-/** The attached PR's guide: generating, failed, or ready with its units. */
-export function getPrGuide(id: AgentId): Promise<PrGuideResponse> {
-  return request<PrGuideResponse>("GET", agentPath(id, "/pr/guide"));
-}
-
-/** Regenerates the attached PR's guide; its end arrives as a `guide` frame. */
-export function retryPrGuide(id: AgentId): Promise<PrGuideResponse> {
-  return request<PrGuideResponse>("POST", agentPath(id, "/pr/guide/retry"), {});
-}
-
-/** Checks the attached PR for new pushes; the result arrives as a `prs` frame. */
-export function pollPr(id: AgentId): Promise<void> {
-  return request<void>("POST", agentPath(id, "/pr/poll"), {});
+/** Checks the conversation's PRs for new pushes; the result arrives as a `prs` frame. */
+export function pollPrs(id: AgentId): Promise<void> {
+  return request<void>("POST", agentPath(id, "/prs/poll"), {});
 }
 
 /** `GET /api/stream` URL opening each conversation in `cursors` (status and catalog only when empty). */

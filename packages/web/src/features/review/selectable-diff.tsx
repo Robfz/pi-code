@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { DiffViewer, type DiffViewerProps, type LineSelection } from "@/components/diff";
 import { Button } from "@/components/ui/button";
-import { CODE_REF_COLOR } from "@/lib/code-refs";
+import { REF_COLOR } from "@/lib/refs";
 import { useIsDesktop } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import { useConversation } from "@/store/context";
@@ -146,7 +146,7 @@ function AddToChatBar({
       className="fixed inset-x-0 bottom-0 z-50 flex items-center gap-2 border-t bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-lg"
     >
       {reference ? (
-        <span className={cn("min-w-0 flex-1 truncate font-mono text-sm", CODE_REF_COLOR)}>
+        <span className={cn("min-w-0 flex-1 truncate font-mono text-sm", REF_COLOR)}>
           {reference}
         </span>
       ) : (

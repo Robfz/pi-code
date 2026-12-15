@@ -1,10 +1,15 @@
+import { fileURLToPath } from "node:url";
 import type {
   BeforeAgentStartEvent,
   ExtensionAPI,
   ExtensionCommandContext,
   ProjectTrustEventResult,
+  ResourcesDiscoverResult,
 } from "@earendil-works/pi-coding-agent";
 import { registerAutoName } from "./auto-name.ts";
+
+/** The extension's skills (`packages/pi-extension/skills`), such as `pi-code-prs`. */
+export const SKILLS_DIR = fileURLToPath(new URL("../skills", import.meta.url));
 
 /** Asks the model to write line references the web client can parse and link. */
 export const REFERENCE_GUIDELINE =
@@ -16,6 +21,7 @@ export const REFERENCE_GUIDELINE =
  */
 export default function piCodeExtension(pi: ExtensionAPI): void {
   pi.on("project_trust", projectTrust);
+  pi.on("resources_discover", discoverResources);
   pi.on("before_agent_start", addReferenceGuideline);
   pi.registerCommand("pi-code-tree", {
     description: "Internal: pi-code tree navigation",
@@ -29,6 +35,11 @@ export function projectTrust(): ProjectTrustEventResult {
   const decision = process.env.PI_CODE_TRUST;
   if (decision === "yes" || decision === "no") return { trusted: decision, remember: true };
   return { trusted: "undecided" };
+}
+
+/** Offers the agent the extension's skills. */
+export function discoverResources(): ResourcesDiscoverResult {
+  return { skillPaths: [SKILLS_DIR] };
 }
 
 /**

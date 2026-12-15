@@ -1,4 +1,4 @@
-import { prBlockLabel, prGuideBlockLabel, splitUserMessage } from "@pi-code/protocol";
+import { prBlockLabel, splitUserMessage } from "@pi-code/protocol";
 import { UndoIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -8,11 +8,10 @@ import { useConversation } from "@/store/context";
 import { useDrafts } from "@/store/drafts";
 import { selectQueue } from "@/store/selectors";
 
-/** A queued text as shown: a `<pr>` or `<pr-guide>` prompt by its label, any other text as is. */
+/** A queued text as shown: a `<pr>` prompt by its label, any other text as is. */
 function queuedLabel(text: string): string {
-  const { prs, guides } = splitUserMessage(text);
+  const { prs } = splitUserMessage(text);
   if (prs[0] !== undefined) return prBlockLabel(prs[0]);
-  if (guides[0] !== undefined) return prGuideBlockLabel(guides[0]);
   return text;
 }
 

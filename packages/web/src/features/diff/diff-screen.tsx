@@ -8,7 +8,7 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { ChevronLeftIcon } from "lucide-react";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { useConversationPr } from "@/features/review/pr";
+import { useConversationPrs } from "@/features/review/pr";
 import { ReviewPanel } from "@/features/review/review-panel";
 import {
   DEFAULT_REVIEW,
@@ -23,22 +23,22 @@ export function DiffScreen() {
   const { agentId = "" } = useParams({ strict: false }) as { agentId?: string };
   const navigate = useNavigate();
   const desktop = useIsDesktop();
-  const attached = useConversationPr() !== undefined;
+  const prs = useConversationPrs();
 
   useEffect(() => {
     if (!desktop) return;
     const review = useReviewStore.getState();
     const entry = review.reviews[agentId] ?? DEFAULT_REVIEW;
     // The tab the page would show: the pane's own, or Changes in place of Tree.
-    review.openPane(agentId, tabOf(entry, paneTabs(attached)) === "tree" ? "changes" : undefined);
+    review.openPane(agentId, tabOf(entry, paneTabs(prs)) === "tree" ? "changes" : undefined);
     void navigate({ to: "/agents/$agentId", params: { agentId }, replace: true });
-  }, [desktop, agentId, navigate, attached]);
+  }, [desktop, agentId, navigate, prs]);
 
   if (desktop) return null;
   return (
     <ReviewPanel
       agentId={agentId}
-      tabs={pageTabs(attached)}
+      tabs={pageTabs(prs)}
       className="h-dvh w-full"
       leading={
         <Button variant="ghost" size="icon" asChild>

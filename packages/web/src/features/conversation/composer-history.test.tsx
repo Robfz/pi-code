@@ -1,15 +1,11 @@
-import {
-  formatFileBlock,
-  formatPrBlock,
-  formatPrGuideBlock,
-  type SessionEntry,
-} from "@pi-code/protocol";
+import { formatFileBlock, type SessionEntry } from "@pi-code/protocol";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { useDrafts } from "@/store/drafts";
 import { promptHistory } from "@/store/selectors";
+import { formatPrBlock } from "@/test/fixtures";
 import { hydratedStore, renderWithStore, stubFetch } from "@/test/render";
 import { Composer } from "./composer";
 
@@ -85,7 +81,7 @@ describe("promptHistory", () => {
     expect(history).toEqual(["again", "once", "again"]);
   });
 
-  it("skips PR review's prompts, which the user didn't type", () => {
+  it("skips messages led by PR blocks, which the user didn't type", () => {
     const block = formatPrBlock({
       number: 12,
       title: "t",
@@ -94,12 +90,9 @@ describe("promptHistory", () => {
       update: false,
       text: "context",
     });
-    const guide = formatPrGuideBlock({ number: 12, title: "t", url: "u", text: "guide" });
-    expect(
-      promptHistory(
-        chain([user("mine"), user(`${block}Give me an overview`), user(`${guide}Use it as a map`)]),
-      ),
-    ).toEqual(["mine"]);
+    expect(promptHistory(chain([user("mine"), user(`${block}Give me an overview`)]))).toEqual([
+      "mine",
+    ]);
   });
 
   it("recalls an expanded skill as its command, without attached files", () => {

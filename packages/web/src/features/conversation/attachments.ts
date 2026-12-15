@@ -1,6 +1,7 @@
 import type { ImageContent } from "@pi-code/protocol";
 import { prepareImage } from "@/lib/image-resize";
 import { readTextFile } from "@/lib/text-file";
+import { splitSkillCommand } from "./slash-commands";
 
 /** A file attached to a composer draft. */
 export type Attachment = { key: string; name: string } & (
@@ -22,13 +23,12 @@ export async function prepareAttachment(file: File, supportsImages: boolean): Pr
 
 /**
  * The prompt message for `typed` text with attached files' `<file>` blocks: the blocks first,
- * except after a `/skill:name` command, which pi expands only at the start of the message and
- * names up to the first space. The command stays first, so pi sends the skill ahead of the files
- * and the args.
+ * except after a `/skill:name` command, which stays first, so pi sends the skill ahead of the
+ * files and the args.
  */
 export function composePromptMessage(typed: string, fileBlocks: string): string {
-  const skill = /^(\/skill:\S+)\s*([\s\S]*)$/.exec(typed);
+  const skill = splitSkillCommand(typed);
   if (!skill) return fileBlocks + typed;
-  const rest = fileBlocks + (skill[2] as string);
-  return rest === "" ? (skill[1] as string) : `${skill[1]} ${rest}`;
+  const rest = fileBlocks + skill.args;
+  return rest === "" ? skill.command : `${skill.command} ${rest}`;
 }

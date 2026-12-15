@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-router";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadedDiff, stubCanvas } from "@/components/diff/testing";
 import { useReviewStore } from "@/features/review/review-state";
@@ -26,7 +27,7 @@ const editPatch = fixtureEditPatch;
 
 const gitPatch = () => `diff --git a/notes.txt b/notes.txt\nindex 1..2 100644\n${editPatch()}`;
 
-/** The conversation's session file, which `prs` may attach to a PR. */
+/** The conversation's session file, which `prs` may give open PRs. */
 const SESSION_FILE = "/sessions/s.jsonl";
 
 async function renderScreen(agentId = "a1", prs: PrAttachments = {}) {
@@ -232,39 +233,89 @@ describe("DiffScreen", () => {
     expect(await screen.findByText(/No changes/)).toBeInTheDocument();
   });
 
-  it("opens an attached conversation on its Guide, then Changes shows the PR diff", async () => {
+  it("shows a tab per open PR: its header, title, description and pinned diff", async () => {
     const pr = makePr();
-    const { calls } = stubFetch((call) =>
-      call.url.endsWith("/pr/guide")
-        ? [200, { key: "o/r#12@a..b", state: "generating" }]
-        : [200, { files: [file({ patch: gitPatch() })], oldRev: "aaaaaaa", newRev: "bbbbbbb" }],
-    );
-    await renderScreen("p1", { [SESSION_FILE]: pr });
-    expect(await screen.findByText("Writing the review guide…")).toBeInTheDocument();
+    const { calls } = stubFetch(() => [
+      200,
+      { files: [file({ patch: gitPatch() })], oldRev: "aaaaaaa", newRev: "bbbbbbb" },
+    ]);
+    await renderScreen("p1", { [SESSION_FILE]: [pr, makePr({ number: 7, title: "Other" })] });
+    const tab = await screen.findByRole("tab", { name: "#12" });
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Guide",
       "Changes",
       "Files",
+      "#12",
+      "#7",
     ]);
-    expect(screen.getByRole("tab", { name: "Guide" })).toHaveAttribute("aria-selected", "true");
-    expect(
-      within(screen.getByTestId("pr-header")).getByRole("link", { name: "#12" }),
-    ).toBeVisible();
+    expect(tab).toHaveAttribute("title", "Speed up the parser");
 
-    await userEvent.setup().click(screen.getByRole("tab", { name: "Changes" }));
+    await userEvent.setup().click(tab);
+    expect(useReviewStore.getState().reviews.p1?.tab).toBe("pr:12");
     expect(await screen.findByTestId("diff-file")).toBeInTheDocument();
-    expect(calls.map((call) => call.url + call.search)).toEqual([
-      "/api/agents/p1/pr/guide",
-      "/api/agents/p1/git/diff?pr=1",
-    ]);
-    expect(screen.getByRole("radio", { name: "PR" })).toHaveAttribute("aria-checked", "true");
+    expect(calls.map((call) => call.url + call.search)).toContain("/api/agents/p1/git/diff?pr=12");
     const header = screen.getByTestId("pr-header");
     expect(within(header).getByRole("link", { name: "#12" })).toHaveAttribute("href", pr.url);
-    expect(header).toHaveTextContent("Speed up the parser");
+    expect(within(header).getByRole("link", { name: "Open on GitHub" })).toHaveAttribute(
+      "href",
+      pr.url,
+    );
+    expect(header).not.toHaveTextContent("Outdated");
+    const description = screen.getByRole("region", { name: "Description" });
+    expect(within(description).getByRole("heading", { name: "Speed up the parser" })).toBeVisible();
+    expect(within(description).getByText("faster")).toHaveAttribute("data-streamdown", "strong");
   });
 
-  it("shows a stored Guide tab without an attachment as Changes", async () => {
-    useReviewStore.getState().setTab("a1", "guide");
+  it("says when a PR has no description, and offers Refresh when it's outdated", async () => {
+    useReviewStore.getState().setTab("p1", "pr:12");
+    const { calls } = stubFetch((call) =>
+      call.url.endsWith("/refresh") ? [200, { pr: makePr() }] : [200, { files: [] }],
+    );
+    await renderScreen("p1", {
+      [SESSION_FILE]: [makePr({ body: " ", remoteHeadSha: "c".repeat(40), state: "merged" })],
+    });
+    expect(await screen.findByText("No changes in this PR")).toBeInTheDocument();
+    expect(screen.getByText("No description")).toBeInTheDocument();
+    const header = screen.getByTestId("pr-header");
+    expect(header).toHaveTextContent("Merged");
+    await userEvent.setup().click(within(header).getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(calls.map((call) => call.url)).toContain("/api/agents/p1/prs/12/refresh"),
+    );
+  });
+
+  it("closes a PR from its tab, falling back to Changes", async () => {
+    useReviewStore.getState().setTab("p1", "pr:12");
+    const { calls } = stubFetch(() => [200, { files: [] }]);
+    await renderScreen("p1", { [SESSION_FILE]: [makePr()] });
+    expect(await screen.findByText("No changes in this PR")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Close #12" }));
+    await waitFor(() =>
+      expect(calls.find((call) => call.method === "DELETE")?.url).toBe("/api/agents/p1/prs/12"),
+    );
+    expect(useReviewStore.getState().reviews.p1?.tab).toBe("changes");
+  });
+
+  it("keeps a PR's tab and toasts why closing it failed", async () => {
+    useReviewStore.getState().setTab("p1", "pr:12");
+    const error = vi.spyOn(toast, "error").mockImplementation(() => "");
+    stubFetch((call) =>
+      call.method === "DELETE"
+        ? [409, { error: { code: "agent_busy", message: "the agent has no session yet" } }]
+        : [200, { files: [] }],
+    );
+    await renderScreen("p1", { [SESSION_FILE]: [makePr()] });
+    expect(await screen.findByText("No changes in this PR")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Close #12" }));
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith("Couldn't close #12: the agent has no session yet"),
+    );
+    expect(useReviewStore.getState().reviews.p1?.tab).toBe("pr:12");
+    expect(screen.getByRole("button", { name: "Close #12" })).toBeEnabled();
+    error.mockRestore();
+  });
+
+  it("shows a stored PR tab whose PR isn't open as Changes", async () => {
+    useReviewStore.getState().setTab("a1", "pr:12");
     stubFetch(() => [200, { files: [] }]);
     await renderScreen();
     expect(await screen.findByText(/No changes/)).toBeInTheDocument();

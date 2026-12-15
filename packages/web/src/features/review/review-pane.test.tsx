@@ -34,7 +34,7 @@ async function reloadReviewState() {
 
 /**
  * The app at `path` with agent a1 open; one changed file, an empty file search; `attached`, its
- * conversation is attached to a PR whose guide is being written.
+ * conversation has PR 12 open.
  */
 async function renderApp(
   path: string,
@@ -48,7 +48,6 @@ async function renderApp(
   const agent = makeAgent({ id: "a1", ...(attached && { sessionFile: SESSION_FILE }) });
   const { calls } = stubFetch((call) => {
     if (call.url === "/api/agents/a1/snapshot") return [200, makeSnapshot({ agent, ...snapshot })];
-    if (call.url === "/api/agents/a1/pr/guide") return [200, { key: "k", state: "generating" }];
     if (call.url === "/api/agents/a1/rpc")
       return [200, { data: { text: "Build the thing", cancelled: false } }];
     if (call.url === "/api/agents/a1/git/diff")
@@ -79,7 +78,7 @@ async function renderApp(
       sessions: [],
       branches: {},
       sidebar: { pinned: [], collapsed: [], mains: {} },
-      prs: { [SESSION_FILE]: makePr() },
+      prs: { [SESSION_FILE]: [makePr()] },
     });
   } else sendBaseline([agent]);
   return { router, calls };
@@ -161,20 +160,19 @@ describe("review pane on desktop", () => {
     expect(within(header).queryByRole("button", { name: "More" })).toBeNull();
   });
 
-  it("an attached conversation's pane offers Guide first and opens on it over a persisted tab", async () => {
-    useReviewStore.getState().openPane("a1", "files");
+  it("the pane offers a tab per open PR after Tree, and reopens on a persisted PR tab", async () => {
+    useReviewStore.getState().openPane("a1", "pr:12");
     await reloadReviewState();
 
     await renderApp("/agents/a1", { desktop: true, attached: true });
     const shown = await screen.findByRole("complementary", { name: "Review" });
-    await waitFor(() => expect(selectedTab(shown)).toBe("Guide"));
+    await waitFor(() => expect(selectedTab(shown)).toBe("#12"));
     expect(
       within(shown)
         .getAllByRole("tab")
         .map((tab) => tab.textContent),
-    ).toEqual(["Guide", "Changes", "Files", "Tree"]);
-    expect(await within(shown).findByText("Writing the review guide…")).toBeInTheDocument();
-    expect(within(shown).queryByRole("button", { name: "Refresh" })).toBeNull();
+    ).toEqual(["Changes", "Files", "Tree", "#12"]);
+    expect(await within(shown).findByTestId("pr-header")).toHaveTextContent("Speed up the parser");
 
     // Picking a tab sticks through closing and reopening from the toggle.
     const user = userEvent.setup();
@@ -219,11 +217,11 @@ describe("review pane on desktop", () => {
     expect(router.state.location.pathname).toBe("/agents/a1");
   });
 
-  it("/diff on an attached conversation's pane showing its default Guide switches to Changes", async () => {
-    useReviewStore.getState().togglePane("a1");
+  it("/diff on a pane showing a PR tab switches to Changes", async () => {
+    useReviewStore.getState().openPane("a1", "pr:12");
     await renderApp("/agents/a1", { desktop: true, attached: true });
     const shown = await screen.findByRole("complementary", { name: "Review" });
-    await waitFor(() => expect(selectedTab(shown)).toBe("Guide"));
+    await waitFor(() => expect(selectedTab(shown)).toBe("#12"));
     await waitFor(() => expect(box()).toBeEnabled());
     const user = userEvent.setup();
     await user.type(box(), "/diff");
@@ -327,19 +325,17 @@ describe("review page on phones", () => {
     expect(pane()).toBeNull();
   });
 
-  it("an attached conversation's page offers Guide, Changes and Files, on Guide", async () => {
-    useReviewStore.getState().openPane("a1", "files");
-    await reloadReviewState();
+  it("the page offers Changes, Files and the open PRs' tabs", async () => {
     await renderApp("/agents/a1/diff", { desktop: false, attached: true });
     await waitFor(() =>
       expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-        "Guide",
         "Changes",
         "Files",
+        "#12",
       ]),
     );
-    expect(screen.getByRole("tab", { name: "Guide" })).toHaveAttribute("aria-selected", "true");
-    expect(await screen.findByText("Writing the review guide…")).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole("tab", { name: "#12" }));
+    expect(await screen.findByTestId("pr-header")).toHaveTextContent("Speed up the parser");
   });
 
   it("the page offers Changes and Files, showing Changes for the pane's Tree", async () => {

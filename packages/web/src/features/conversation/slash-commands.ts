@@ -62,12 +62,6 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
   { name: "session", description: "Show session info and stats", source: "builtin" },
   { name: "copy", description: "Copy last agent message to clipboard", source: "builtin" },
   { name: "diff", description: "Show the project's git diff", source: "builtin" },
-  {
-    name: "pr",
-    description: "Review a GitHub pull request with the agent",
-    argumentHint: "[url|number]",
-    source: "builtin",
-  },
   ...(
     [
       ["settings", "Open settings menu"],
@@ -93,16 +87,6 @@ export const BUILTIN_COMMANDS: readonly BuiltinCommand[] = [
     }),
   ),
 ];
-
-/** The built-ins the server refuses for a conversation attached to a PR. */
-const BRANCHING_COMMANDS: ReadonlySet<string> = new Set(["tree", "fork"]);
-
-/** The built-ins to suggest: without `/tree` and `/fork` when attached to a PR. */
-export function builtinCommands(prAttached: boolean): readonly BuiltinCommand[] {
-  return prAttached
-    ? BUILTIN_COMMANDS.filter((c) => !BRANCHING_COMMANDS.has(c.name))
-    : BUILTIN_COMMANDS;
-}
 
 const builtinByName = new Map(BUILTIN_COMMANDS.map((c) => [c.name, c]));
 
@@ -158,6 +142,15 @@ export function parseSlash(text: string): { name: string; args: string } | null 
   const match = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(text.trim());
   if (!match) return null;
   return { name: match[1] ?? "", args: (match[2] ?? "").trim() };
+}
+
+/**
+ * `typed` text's leading `/skill:name` command and the args after it, if it starts with one. pi
+ * expands the command only at the start of the message and names it up to the first space.
+ */
+export function splitSkillCommand(typed: string): { command: string; args: string } | undefined {
+  const skill = /^(\/skill:\S+)\s*([\s\S]*)$/.exec(typed);
+  return skill ? { command: skill[1] as string, args: skill[2] as string } : undefined;
 }
 
 /** `!cmd` → bash; `!!cmd` → bash excluded from the context. */

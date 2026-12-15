@@ -1,8 +1,8 @@
 /**
  * Per-conversation review state (`docs/design/07-code-review.md`, "Review state"): the desktop
- * pane, the active tab, the Changes mode, the Files search and open file, and the Tree tab's
- * collapsed branch points. Only open panes and their tab are persisted (`pi-code:review`); the
- * rest lasts for the tab's lifetime.
+ * pane, the active tab (a static one or an open PR's, `docs/design/10-pr-review.md`), the Changes
+ * mode, the Files search and open file, and the Tree tab's collapsed branch points. Only open
+ * panes and their tab are persisted (`pi-code:review`); the rest lasts for the tab's lifetime.
  */
 
 import { create } from "zustand";
@@ -11,61 +11,55 @@ import { createJSONStorage, persist } from "zustand/middleware";
 /** The desktop pane's element id, which the conversation header's side-pane toggle controls. */
 export const REVIEW_PANE_ID = "review-pane";
 
-export const REVIEW_TABS = ["guide", "changes", "files", "tree"] as const;
-export type ReviewTab = (typeof REVIEW_TABS)[number];
+/** The tabs every review panel has, before its PRs' (`pr:<number>`). */
+export const STATIC_TABS = ["changes", "files", "tree"] as const;
+export type StaticTab = (typeof STATIC_TABS)[number];
+/** A static tab, or an open PR's tab. */
+export type ReviewTab = StaticTab | `pr:${number}`;
 
-export const TAB_LABEL: Record<ReviewTab, string> = {
-  guide: "Guide",
+export const TAB_LABEL: Record<StaticTab, string> = {
   changes: "Changes",
   files: "Files",
   tree: "Tree",
 };
 
-/** The desktop pane's tabs: Guide only for a conversation attached to a PR. */
-export function paneTabs(attached: boolean): readonly ReviewTab[] {
-  return attached ? REVIEW_TABS : REVIEW_TABS.filter((tab) => tab !== "guide");
+/** The tab of PR `number`. */
+export function prTab(number: number): ReviewTab {
+  return `pr:${number}`;
+}
+
+/** The PR number of a PR tab; `undefined` for a static tab. */
+export function prNumberOf(tab: ReviewTab): number | undefined {
+  return tab.startsWith("pr:") ? Number(tab.slice(3)) : undefined;
+}
+
+/** The desktop pane's tabs: the static ones, then one per open PR (`prs`, in tab order). */
+export function paneTabs(prs: readonly { number: number }[]): readonly ReviewTab[] {
+  return [...STATIC_TABS, ...prs.map((pr) => prTab(pr.number))];
 }
 
 /** The phone page's tabs: the pane's but Tree, which has a page of its own. */
-export function pageTabs(attached: boolean): readonly ReviewTab[] {
-  return paneTabs(attached).filter((tab) => tab !== "tree");
+export function pageTabs(prs: readonly { number: number }[]): readonly ReviewTab[] {
+  return paneTabs(prs).filter((tab) => tab !== "tree");
 }
 
-/**
- * The tab a host offering `tabs` shows: Guide for a conversation attached to a PR until a tab is
- * picked (picks live in memory, so every reload gets the default), else the stored tab, or Changes
- * when the host doesn't offer it.
- */
-export function tabOf(
-  { tab, tabPicked }: Pick<ReviewState, "tab" | "tabPicked">,
-  tabs: readonly ReviewTab[],
-): ReviewTab {
-  if (!tabPicked && tabs.includes("guide")) return "guide";
+/** The tab a host offering `tabs` shows: the stored tab, or Changes when it isn't offered. */
+export function tabOf({ tab }: Pick<ReviewState, "tab">, tabs: readonly ReviewTab[]): ReviewTab {
   return tabs.includes(tab) ? tab : "changes";
 }
 
 const isReviewTab = (value: unknown): value is ReviewTab =>
-  REVIEW_TABS.includes(value as ReviewTab);
+  STATIC_TABS.includes(value as StaticTab) ||
+  (typeof value === "string" && /^pr:[1-9][0-9]*$/.test(value));
 
-export type DiffModeName = "uncommitted" | "branch" | "pr";
+export type DiffModeName = "uncommitted" | "branch";
 
 export interface DiffMode {
-  /** Unset until one is picked: see `diffModeOf`. */
-  mode?: DiffModeName;
+  mode: DiffModeName;
   /** The chosen base branch; the detected default applies until one is chosen. */
   base?: string;
   /** Branch mode: include uncommitted and untracked changes. */
   uncommitted: boolean;
-}
-
-/**
- * The mode the Changes tab shows: the picked one, by default PR mode for a conversation attached
- * to a PR (the mode lives in memory per agent id, so every reopen gets the default) and
- * uncommitted otherwise. PR mode needs the attachment.
- */
-export function diffModeOf(diff: DiffMode, attached: boolean): DiffModeName {
-  const mode = diff.mode ?? (attached ? "pr" : "uncommitted");
-  return mode === "pr" && !attached ? "uncommitted" : mode;
 }
 
 /** New-side lines to highlight; a new `nonce` scrolls to them again. */
@@ -80,8 +74,6 @@ export interface ReviewState {
   paneOpen: boolean;
   /** The tab last picked, else the persisted one: see `tabOf`. */
   tab: ReviewTab;
-  /** Whether `tab` was picked since the page loaded. */
-  tabPicked: boolean;
   diff: DiffMode;
   /** The open file, as committed in `rev` when set, else its working-tree copy. */
   files: { query: string; path?: string; rev?: string; target?: FileTarget };
@@ -92,8 +84,7 @@ export interface ReviewState {
 export const DEFAULT_REVIEW: ReviewState = {
   paneOpen: false,
   tab: "changes",
-  tabPicked: false,
-  diff: { uncommitted: false },
+  diff: { mode: "uncommitted", uncommitted: false },
   files: { query: "" },
   tree: { collapsed: [] },
 };
@@ -106,6 +97,8 @@ interface ReviewStore {
   /** Opens the pane on `tab`, or closes it when it already shows `tab` (offering `tabs`). */
   toggleTab(agentId: string, tab: ReviewTab, tabs: readonly ReviewTab[]): void;
   setTab(agentId: string, tab: ReviewTab): void;
+  /** Leaves `tab` (a closed PR's) for Changes when it's the conversation's tab. */
+  leaveTab(agentId: string, tab: ReviewTab): void;
   setDiffMode(agentId: string, diff: Partial<DiffMode>): void;
   /** Shows `path` (as committed in `rev`, if given) in the Files tab, `target` lines highlighted. */
   openFile(agentId: string, path: string, target?: Omit<FileTarget, "nonce">, rev?: string): void;
@@ -129,21 +122,21 @@ export const useReviewStore = create<ReviewStore>()(
       return {
         reviews: {},
         openPane: (agentId, tab) =>
-          update(agentId, () => ({ paneOpen: true, ...(tab && { tab, tabPicked: true }) })),
+          update(agentId, () => ({ paneOpen: true, ...(tab && { tab }) })),
         togglePane: (agentId) => update(agentId, (review) => ({ paneOpen: !review.paneOpen })),
         toggleTab: (agentId, tab, tabs) =>
           update(agentId, (review) => ({
             paneOpen: !(review.paneOpen && tabOf(review, tabs) === tab),
             tab,
-            tabPicked: true,
           })),
-        setTab: (agentId, tab) => update(agentId, () => ({ tab, tabPicked: true })),
+        setTab: (agentId, tab) => update(agentId, () => ({ tab })),
+        leaveTab: (agentId, tab) =>
+          update(agentId, (review) => (review.tab === tab ? { tab: "changes" } : {})),
         setDiffMode: (agentId, diff) =>
           update(agentId, (review) => ({ diff: { ...review.diff, ...diff } })),
         openFile: (agentId, path, target, rev) =>
           update(agentId, (review) => ({
             tab: "files",
-            tabPicked: true,
             files: {
               query: review.files.query,
               path,
@@ -193,15 +186,4 @@ export const useReviewStore = create<ReviewStore>()(
 /** The conversation's review state, with defaults. */
 export function useReview(agentId: string): ReviewState {
   return useReviewStore((state) => state.reviews[agentId] ?? DEFAULT_REVIEW);
-}
-
-/**
- * Shows a conversation just attached to a PR on its guide, as `/pr` and "Review PR" do: the
- * Changes tab in PR mode, and the pane opened on Guide (desktop) or the Guide tab picked (phone).
- */
-export function openPrGuide(agentId: string, desktop: boolean): void {
-  const review = useReviewStore.getState();
-  review.setDiffMode(agentId, { mode: "pr" });
-  if (desktop) review.openPane(agentId, "guide");
-  else review.setTab(agentId, "guide");
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatPrBlock, type PrBlock, prBlockLabel, splitPrBlocks } from "./pr-blocks.ts";
+import { type PrBlock, prBlockLabel, splitPrBlocks } from "./pr-blocks.ts";
+import { formatPrBlock } from "./testing/pr-blocks.ts";
 
 const BLOCK: PrBlock = {
   number: 12,
@@ -10,18 +11,13 @@ const BLOCK: PrBlock = {
   text: "Pull request o/r#12\nBase: main",
 };
 
-describe("formatPrBlock", () => {
-  it("writes the attributes escaped, then the content and its length", () => {
-    expect(formatPrBlock(BLOCK)).toBe(
-      '<pr number="12" state="open" title="Fix &quot;quotes&quot; &amp; &lt;tags>" url="https://github.com/o/r/pull/12" length="30">\nPull request o/r#12\nBase: main\n</pr>\n',
-    );
-    expect(formatPrBlock({ ...BLOCK, update: true, text: "" })).toContain(
-      ' update="true" length="0">',
-    );
-  });
-});
-
 describe("splitPrBlocks", () => {
+  it("reads the attributes unescaped, then the content of the given length", () => {
+    const block =
+      '<pr number="12" state="open" title="Fix &quot;quotes&quot; &amp; &lt;tags>" url="https://github.com/o/r/pull/12" length="30">\nPull request o/r#12\nBase: main\n</pr>\n';
+    expect(splitPrBlocks(`${block}Look at it`)).toEqual({ prs: [BLOCK], body: "Look at it" });
+  });
+
   it("round-trips a block followed by the request", () => {
     const update = { ...BLOCK, state: "merged" as const, update: true, text: "a\n</pr>\nb" };
     expect(splitPrBlocks(`${formatPrBlock(BLOCK)}${formatPrBlock(update)}Look at it`)).toEqual({

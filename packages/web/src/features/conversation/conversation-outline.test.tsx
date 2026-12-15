@@ -1,14 +1,9 @@
-import {
-  formatFileBlock,
-  formatPrBlock,
-  formatPrGuideBlock,
-  initialLiveState,
-  type SessionEntry,
-} from "@pi-code/protocol";
+import { formatFileBlock, initialLiveState, type SessionEntry } from "@pi-code/protocol";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DESKTOP_QUERY } from "@/lib/use-media-query";
 import { stubMatchMedia } from "@/test/dom-stubs";
+import { formatPrBlock } from "@/test/fixtures";
 import { hydratedStore, renderWithStore } from "@/test/render";
 import { promptTitle } from "./conversation-outline";
 import { ConversationScreen } from "./conversation-screen";
@@ -72,7 +67,7 @@ describe("promptTitle", () => {
     expect(promptTitle([{ type: "image", data: "AAAA", mimeType: "image/png" }])).toBe("");
   });
 
-  it("names a PR review prompt by its PR", () => {
+  it("names a message led by a PR block by its PR", () => {
     const pr = (update: boolean) =>
       formatPrBlock({
         number: 12,
@@ -84,8 +79,6 @@ describe("promptTitle", () => {
       });
     expect(promptTitle(`${pr(false)}Give me an overview`)).toBe("#12 Speed up");
     expect(promptTitle(`${pr(true)}Tell me what changed`)).toBe("#12 Speed up (updated)");
-    const guide = formatPrGuideBlock({ number: 12, title: "Speed up", url: "u", text: "guide" });
-    expect(promptTitle(`${guide}Use it as a map`)).toBe("Review guide · #12 Speed up");
   });
 
   it("skips an expanded skill, else names it", () => {

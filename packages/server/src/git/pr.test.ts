@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,17 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { git } from "../testing/layout-repo.ts";
 import { makePrRepo, type PrRepo, pushToPr, REPO } from "../testing/pr-repo.ts";
 import { hasCommit } from "./git.ts";
-import {
-  commitsBetween,
-  diffStat,
-  fetchPr,
-  gitCommonDir,
-  originRepo,
-  pinBase,
-  remotePrHead,
-  repoFolder,
-  syncPrRefs,
-} from "./pr.ts";
+import { fetchPr, gitCommonDir, originRepo, pinBase, remotePrHeads, syncPrRefs } from "./pr.ts";
 import { fetchOrigin } from "./refs.ts";
 
 let root: string;
@@ -51,14 +40,6 @@ describe("originRepo", () => {
       code: "not_a_github_repo",
       message: "this repository has no origin remote",
     });
-  });
-});
-
-describe("repoFolder", () => {
-  it("is empty at the top level and the relative folder below it", async () => {
-    mkdirSync(join(clone, "sub", "dir"), { recursive: true });
-    expect(await repoFolder(clone)).toBe("");
-    expect(await repoFolder(join(clone, "sub", "dir"))).toBe("sub/dir/");
   });
 });
 
@@ -136,9 +117,6 @@ describe("fetchPr and pinBase", () => {
 
   it("fails with git_failed on missing commits", async () => {
     const missing = "f".repeat(40);
-    await expect(diffStat(clone, repo.root, missing)).rejects.toMatchObject({
-      code: "git_failed",
-    });
     await expect(
       pinBase(clone, {
         state: "open",
@@ -162,68 +140,17 @@ describe("fetchPr and pinBase", () => {
   });
 });
 
-describe("remotePrHead", () => {
-  it("reads the PR head on origin, and sees new pushes", async () => {
-    expect(await remotePrHead(clone, 7)).toBe(repo.head);
+describe("remotePrHeads", () => {
+  it("reads several PR heads on origin in one call, and sees new pushes", async () => {
+    expect(await remotePrHeads(clone, [7, 8, 99])).toEqual(
+      new Map([
+        [7, repo.head],
+        [8, repo.mergedHead],
+      ]),
+    );
     const pushed = pushToPr(repo, root);
-    expect(await remotePrHead(clone, 7)).toBe(pushed);
-    expect(await remotePrHead(clone, 99)).toBeUndefined();
-  });
-});
-
-describe("diffStat and commitsBetween", () => {
-  it("counts lines per file and lists new commits, or null after a force-push", async () => {
-    await fetchPr(clone, 7, "main");
-    expect(await diffStat(clone, repo.root, repo.head)).toEqual([
-      { path: "a.txt", additions: 1, deletions: 1 },
-      { path: "b.txt", additions: 1, deletions: 0 },
-    ]);
-    const list = await commitsBetween(clone, repo.root, repo.head);
-    expect(list?.commits.map((c) => c.slice(8))).toEqual(["add b", "change a"]);
-    expect(list?.total).toBe(2);
-    expect(await commitsBetween(clone, repo.head, repo.mergedBase)).toBeNull();
-  });
-
-  it("counts a merge of the base branch once, and lists at most 50 commits", async () => {
-    // main gets 60 commits and is merged into the PR branch.
-    const work = join(root, "work");
-    git(root, "clone", "-q", repo.origin, work);
-    for (let i = 0; i < 60; i++) git(work, "commit", "-q", "--allow-empty", "-m", `main ${i}`);
-    git(work, "fetch", "-q", "origin", "refs/pull/7/head");
-    git(work, "checkout", "-q", "-b", "pr", "FETCH_HEAD");
-    git(work, "merge", "-q", "--no-ff", "-m", "merge main", "main");
-    git(work, "push", "-q", "origin", "main", "HEAD:refs/pull/7/head");
-    const { headSha } = await fetchPr(clone, 7, "main");
-    expect(await commitsBetween(clone, repo.head, headSha)).toEqual({
-      commits: [expect.stringMatching(/ merge main$/)],
-      total: 1,
-    });
-
-    git(clone, "fetch", "-q", "origin");
-    const many = await commitsBetween(clone, repo.root, "refs/remotes/origin/main");
-    expect(many?.commits).toHaveLength(50);
-    expect(many?.total).toBe(62);
-  }, 30_000);
-});
-
-describe("the agent's one-file diff command", () => {
-  /** `git diff <range> -- <pathspec>` through a shell, as the context message has the agent run it. */
-  const diff = (cwd: string, pathspec: string) =>
-    execFileSync("sh", ["-c", `git diff HEAD~1..HEAD -- ${pathspec}`], { cwd, encoding: "utf8" });
-
-  it("matches the named file literally, from a subfolder too", () => {
-    writeFileSync(join(clone, "a*b.ts"), "star\n");
-    writeFileSync(join(clone, "aXb.ts"), "x\n");
-    git(clone, "add", "-A");
-    git(clone, "commit", "-qm", "add a*b.ts and aXb.ts");
-    const sub = join(clone, "sub");
-    mkdirSync(sub);
-
-    const literal = diff(sub, "':(top,literal)a*b.ts'");
-    expect(literal).toContain("a*b.ts");
-    expect(literal).not.toContain("aXb.ts");
-    // Without `literal`, the name is a glob that matches both.
-    expect(diff(sub, ":/'a*b.ts'")).toContain("aXb.ts");
+    expect(await remotePrHeads(clone, [7])).toEqual(new Map([[7, pushed]]));
+    expect(await remotePrHeads(clone, [99])).toEqual(new Map());
   });
 });
 
