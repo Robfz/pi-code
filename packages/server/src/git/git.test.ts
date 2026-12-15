@@ -6,7 +6,13 @@ import { join } from "node:path";
 import type { GitFileDiff } from "@pi-code/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isApiError } from "../errors.ts";
-import { FILE_DIFF_CONCURRENCY, gitDiff, gitStatus, MAX_PATCH_BYTES } from "./git.ts";
+import {
+  FILE_DIFF_CONCURRENCY,
+  gitDiff,
+  gitStatus,
+  MAX_PATCH_BYTES,
+  parseGithubRemote,
+} from "./git.ts";
 
 // Spied on to count the git processes a diff spawns.
 vi.mock("node:child_process", async (importOriginal) => {
@@ -568,5 +574,39 @@ describe("gitStatus", () => {
     const sha = git("rev-parse", "--short", "HEAD").trim();
     git("checkout", "-q", "--detach");
     expect(await gitStatus(repo)).toEqual({ branch: sha, dirty: false });
+  });
+
+  it("names origin's GitHub repo, and nothing for another host", async () => {
+    git("remote", "add", "origin", "git@github.com:octo/repo.git");
+    expect(await gitStatus(repo)).toEqual({ branch: "main", dirty: false, repo: "octo/repo" });
+    git("remote", "set-url", "origin", "https://gitlab.com/octo/repo.git");
+    expect(await gitStatus(repo)).toEqual({ branch: "main", dirty: false });
+  });
+});
+
+describe("parseGithubRemote", () => {
+  it.each([
+    ["git@github.com:octo/repo.git", "octo/repo"],
+    ["git@github.com:octo/repo", "octo/repo"],
+    ["github.com:octo/repo.git", "octo/repo"],
+    ["ssh://git@github.com/octo/repo.git", "octo/repo"],
+    ["ssh://git@github.com:22/octo/repo", "octo/repo"],
+    ["https://github.com/octo/repo.git", "octo/repo"],
+    ["https://github.com/octo/repo", "octo/repo"],
+    ["https://github.com/octo/repo/", "octo/repo"],
+    ["https://user@github.com/octo/my.repo.git", "octo/my.repo"],
+    ["git://github.com/octo/repo.git", "octo/repo"],
+  ])("reads %s", (url, repo) => {
+    expect(parseGithubRemote(url)).toBe(repo);
+  });
+
+  it.each([
+    "git@gitlab.com:octo/repo.git",
+    "https://github.com/octo",
+    "https://github.com/octo/repo/tree/main",
+    "https://notgithub.com/octo/repo",
+    "/srv/git/repo.git",
+  ])("rejects %s", (url) => {
+    expect(parseGithubRemote(url)).toBeUndefined();
   });
 });

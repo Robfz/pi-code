@@ -76,7 +76,7 @@ phone (<1024px)
 
 The review pane ([`07-code-review.md`](07-code-review.md), "Desktop pane") opens from one header button, `PaneToggle` (`header.tsx`):
 
-- **Desktop**: a ghost icon button "Toggle side pane", `aria-expanded` following `paneOpen`, `aria-controls` the pane (`ReviewPane`'s `<aside id="review-pane">`), `PanelRightOpenIcon` while closed and `PanelRightCloseIcon` while open. It calls `togglePane(agentId)`: the pane opens on `tabOf(review, paneTabs(prs))` (the stored tab, else Changes). The pane's own tabs (Changes, Files, Tree, then one per open PR) switch it. The pane's Close moves focus to this button.
+- **Desktop**: a ghost icon button "Toggle side pane", `aria-expanded` following `paneOpen`, `aria-controls` the pane (`ReviewPane`'s `<aside id="review-pane">`), `PanelRightOpenIcon` while closed and `PanelRightCloseIcon` while open. It calls `togglePane(agentId)`: the pane opens on `tabOf(review, paneTabs(prs, opening))` (the stored tab, else Changes). The pane's own tabs (Changes, Files, Tree, then one per open or opening PR) switch it. The pane's Close moves focus to this button.
 - **Phone**: a link "Side pane" to `/agents/$agentId/diff`, the review page ([`07-code-review.md`](07-code-review.md), "Phone page").
 - While `gitStatus.dirty`, a `status-input` dot (`data-testid="pane-dirty"`) sits on its top-right corner and its name ends in ", uncommitted changes".
 

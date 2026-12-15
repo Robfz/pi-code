@@ -7,6 +7,7 @@ import {
   prNumberOf,
   prTab,
   tabOf,
+  useOpeningPrs,
   useReview,
   useReviewStore,
 } from "./review-state";
@@ -36,21 +37,43 @@ describe("review state", () => {
 
   it("offers a tab per open PR after the static ones; the phone page has no Tree", () => {
     const prs = [{ number: 12 }, { number: 7 }];
-    expect(paneTabs([])).toEqual(["changes", "files", "tree"]);
-    expect(paneTabs(prs)).toEqual(["changes", "files", "tree", "pr:12", "pr:7"]);
-    expect(pageTabs([])).toEqual(["changes", "files"]);
-    expect(pageTabs(prs)).toEqual(["changes", "files", "pr:12", "pr:7"]);
+    expect(paneTabs([], [])).toEqual(["changes", "files", "tree"]);
+    expect(paneTabs(prs, [])).toEqual(["changes", "files", "tree", "pr:12", "pr:7"]);
+    expect(pageTabs([], [])).toEqual(["changes", "files"]);
+    expect(pageTabs(prs, [])).toEqual(["changes", "files", "pr:12", "pr:7"]);
     expect(prTab(12)).toBe("pr:12");
     expect(prNumberOf("pr:12")).toBe(12);
     expect(prNumberOf("files")).toBeUndefined();
   });
 
+  it("offers the PRs being opened after the open ones, each once", () => {
+    const prs = [{ number: 12 }];
+    expect(paneTabs(prs, [3, 12])).toEqual(["changes", "files", "tree", "pr:12", "pr:3"]);
+    expect(pageTabs(prs, [3])).toEqual(["changes", "files", "pr:12", "pr:3"]);
+    expect(tabOf({ tab: "pr:3" }, paneTabs([], [3]))).toBe("pr:3");
+  });
+
+  it("tracks the PRs being opened per conversation, not persisted", () => {
+    const { addOpening, removeOpening, openPane } = useReviewStore.getState();
+    const opening = (agentId: string) => useReviewStore.getState().opening[agentId];
+    addOpening("a1", [3, 4]);
+    addOpening("a1", [4, 5]);
+    openPane("a1");
+    expect(opening("a1")).toEqual([3, 4, 5]);
+    expect(opening("a2")).toBeUndefined();
+    removeOpening("a1", [3, 5]);
+    expect(opening("a1")).toEqual([4]);
+    expect(stored()).toEqual({ reviews: { a1: { paneOpen: true, tab: "changes" } } });
+    const { result } = renderHook(() => useOpeningPrs("a2"));
+    expect(result.current).toEqual([]);
+  });
+
   it("shows the stored tab, or Changes when the host doesn't offer it", () => {
-    expect(tabOf({ tab: "files" }, paneTabs([]))).toBe("files");
-    expect(tabOf({ tab: "pr:12" }, paneTabs([{ number: 12 }]))).toBe("pr:12");
+    expect(tabOf({ tab: "files" }, paneTabs([], []))).toBe("files");
+    expect(tabOf({ tab: "pr:12" }, paneTabs([{ number: 12 }], []))).toBe("pr:12");
     // A PR that isn't open (any more), and Tree on the phone page.
-    expect(tabOf({ tab: "pr:12" }, paneTabs([{ number: 7 }]))).toBe("changes");
-    expect(tabOf({ tab: "tree" }, pageTabs([]))).toBe("changes");
+    expect(tabOf({ tab: "pr:12" }, paneTabs([{ number: 7 }], []))).toBe("changes");
+    expect(tabOf({ tab: "tree" }, pageTabs([], []))).toBe("changes");
   });
 
   it("leaves a closed PR's tab for Changes, only when it's the conversation's tab", () => {
@@ -109,7 +132,7 @@ describe("review state", () => {
 
   it("toggles a tab: opens the pane on it, closes the pane when it already shows it", () => {
     const { toggleTab } = useReviewStore.getState();
-    const tabs = paneTabs([]);
+    const tabs = paneTabs([], []);
     toggleTab("a1", "tree", tabs);
     expect(review("a1")).toMatchObject({ paneOpen: true, tab: "tree" });
     toggleTab("a1", "files", tabs);
@@ -122,7 +145,7 @@ describe("review state", () => {
 
   it("toggles from the tab shown: a pane on a PR's tab switches to Changes", () => {
     const { openPane, toggleTab } = useReviewStore.getState();
-    const tabs = paneTabs([{ number: 7 }]);
+    const tabs = paneTabs([{ number: 7 }], []);
     openPane("a1", prTab(7));
     toggleTab("a1", "changes", tabs);
     expect(review("a1")).toMatchObject({ paneOpen: true, tab: "changes" });
@@ -130,7 +153,7 @@ describe("review state", () => {
     expect(review("a1").paneOpen).toBe(false);
     // A closed PR's tab shows as Changes, which the toggle then closes.
     openPane("a1", prTab(7));
-    toggleTab("a1", "changes", paneTabs([]));
+    toggleTab("a1", "changes", paneTabs([], []));
     expect(review("a1").paneOpen).toBe(false);
   });
 

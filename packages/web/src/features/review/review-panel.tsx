@@ -1,23 +1,25 @@
 /**
  * The review panel (`docs/design/07-code-review.md`, "Review panel"): one strip of tabs (Changes
- * and Files, plus Tree in the desktop pane, then a tab per open PR, `docs/design/10-pr-review.md`),
- * diff text size buttons, Refresh for the Changes, Files and PR tabs, and the active tab's view.
- * The desktop pane and the phone page host it, each adding its own controls to the header.
+ * and Files, plus Tree in the desktop pane, then a tab per open or opening PR,
+ * `docs/design/10-pr-review.md`), diff text size buttons, Refresh for the Changes, Files and PR
+ * tabs, and the active tab's view. The desktop pane and the phone page host it, each adding its
+ * own controls to the header.
  */
 
 import type { PrAttachment } from "@pi-code/protocol";
 import { type QueryKey, useIsFetching, useMutation, useQueryClient } from "@tanstack/react-query";
-import { RefreshCwIcon, XIcon } from "lucide-react";
+import { LoaderIcon, RefreshCwIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { DiffFontSizeControl } from "@/components/diff";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { TreeView } from "@/features/tree/tree-view";
 import { closePr, errorMessage } from "@/lib/api";
 import { queryKeys } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 import { ScreenHeader } from "@/routes/placeholder";
-import { ChangesView } from "./changes-view";
+import { ChangesView, Loading } from "./changes-view";
 import { FilesView } from "./files-view";
 import { PR_STATE, useConversationPrs } from "./pr";
 import { PrView } from "./pr-view";
@@ -48,7 +50,7 @@ function tabQueries(agentId: string, tab: ReviewTab): QueryKey[] {
 
 /**
  * A PR's tab: `#N` in its state's colour, its title as the tooltip, and a close button that closes
- * the PR. `pr` is undefined until the PR's attachment arrives.
+ * the PR. `pr` is undefined while the PR is being opened, which a spinner shows.
  */
 function PrTabButton({
   agentId,
@@ -85,6 +87,9 @@ function PrTabButton({
         )}
       >
         #{number}
+        {pr === undefined && (
+          <LoaderIcon aria-hidden className="ml-1 inline size-3 animate-spin align-[-0.125em]" />
+        )}
       </button>
       <Button
         variant="ghost"
@@ -96,6 +101,18 @@ function PrTabButton({
       >
         <XIcon />
       </Button>
+    </div>
+  );
+}
+
+/** An opening PR's tab: its header and diff loading. */
+function PrOpening() {
+  return (
+    <div data-testid="pr-opening" aria-busy="true" className="flex flex-col">
+      <div className="flex h-9 items-center gap-2 border-b px-3">
+        <Skeleton className="h-3.5 w-2/3" />
+      </div>
+      <Loading />
     </div>
   );
 }
@@ -204,6 +221,7 @@ export function ReviewPanel({
             <PrView key={pr.number} agentId={agentId} pr={pr} {...(onAdded && { onAdded })} />
           </div>
         )}
+        {prNumber !== undefined && pr === undefined && <PrOpening />}
       </div>
     </div>
   );

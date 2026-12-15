@@ -1,6 +1,6 @@
 /**
- * GitHub access for PR review (design/10-pr-review.md): parsing `origin` URLs, and the `gh`
- * calls, run directly (no shell) through an injectable runner.
+ * GitHub access for PR review (design/10-pr-review.md): the `gh` calls, run directly (no shell)
+ * through an injectable runner.
  */
 import { execFile } from "node:child_process";
 import type { PrState } from "@pi-code/protocol";
@@ -52,20 +52,6 @@ export const runGh: GhRunner = (cwd, args) =>
     // Nothing to read: an open stdin could keep a command waiting for input.
     child.stdin?.end();
   });
-
-const NAME = "[\\w.-]+";
-
-/**
- * `owner/name` of a GitHub remote URL (`git@github.com:o/r.git`, `ssh://git@github.com/o/r`,
- * `https://github.com/o/r.git`, …), else `undefined`.
- */
-export function parseGithubRemote(url: string): string | undefined {
-  const match = new RegExp(
-    `^(?:(?:https?|git|ssh)://(?:[^@/]+@)?github\\.com(?::\\d+)?/|(?:[^@/:]+@)?github\\.com:)(${NAME})/(${NAME}?)(?:\\.git)?/?$`,
-    "i",
-  ).exec(url.trim());
-  return match ? `${match[1]}/${match[2]}` : undefined;
-}
 
 export interface PrView {
   number: number;

@@ -42,6 +42,6 @@ afterEach(() => {
   FakeEventSource.instances = [];
   useDrafts.setState({ drafts: {} });
   useLineSelection.setState({ pending: null });
-  useReviewStore.setState({ reviews: {} });
+  useReviewStore.setState({ reviews: {}, opening: {} });
   localStorage.removeItem("pi-code:review");
 });

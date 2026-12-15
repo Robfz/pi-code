@@ -1,6 +1,7 @@
 /**
- * Git diff and status for an agent's cwd (design/01-server.md, "Git"), and `runGit`, which runs
- * `git` directly (no shell) with a timeout (10 s by default).
+ * Git diff and status for an agent's cwd (design/01-server.md, "Git"), its `origin` remote's
+ * GitHub repo, and `runGit`, which runs `git` directly (no shell) with a timeout (10 s by
+ * default).
  */
 import { spawn } from "node:child_process";
 import { lstat } from "node:fs/promises";
@@ -155,21 +156,55 @@ export async function hasCommit(cwd: string, sha: string): Promise<boolean> {
   return code === 0;
 }
 
-/** `{ branch, dirty }`, or `null` outside a git work tree. */
-export async function gitStatus(cwd: string): Promise<GitStatus | null> {
-  const top = await gitTopLevel(cwd);
-  if (top === null) return null;
-  let branch: string | null = null;
+/** The checked-out branch, the short commit id on a detached HEAD, `null` before a first commit. */
+async function currentBranch(top: string): Promise<string | null> {
   const symbolic = await runGit(top, ["symbolic-ref", "--short", "-q", "HEAD"], {
     okCodes: [0, 1, 128],
   });
-  if (symbolic.code === 0) branch = symbolic.stdout.trim() || null;
-  else if (await hasHead(top)) {
-    // Detached HEAD: the short commit id.
-    branch = (await runGit(top, ["rev-parse", "--short", "HEAD"])).stdout.trim() || null;
+  if (symbolic.code === 0) return symbolic.stdout.trim() || null;
+  if (!(await hasHead(top))) return null;
+  return (await runGit(top, ["rev-parse", "--short", "HEAD"])).stdout.trim() || null;
+}
+
+const NAME = "[\\w.-]+";
+
+/**
+ * `owner/name` of a GitHub remote URL (`git@github.com:o/r.git`, `ssh://git@github.com/o/r`,
+ * `https://github.com/o/r.git`, …), else `undefined`.
+ */
+export function parseGithubRemote(url: string): string | undefined {
+  const match = new RegExp(
+    `^(?:(?:https?|git|ssh)://(?:[^@/]+@)?github\\.com(?::\\d+)?/|(?:[^@/:]+@)?github\\.com:)(${NAME})/(${NAME}?)(?:\\.git)?/?$`,
+    "i",
+  ).exec(url.trim());
+  return match ? `${match[1]}/${match[2]}` : undefined;
+}
+
+/**
+ * The `origin` remote's URL as configured (not rewritten by `insteadOf`); `undefined` without
+ * one. Fails with `git_failed`.
+ */
+export async function originUrl(cwd: string): Promise<string | undefined> {
+  const args = ["config", "--get", "remote.origin.url"];
+  try {
+    const { code, stdout } = await runGit(cwd, args, { okCodes: [0, 1] });
+    return (code === 0 && stdout.trim()) || undefined;
+  } catch (e) {
+    throw gitFailed(args, e);
   }
-  const status = await runGit(top, ["status", "--porcelain=v1", "-uno"]);
-  return { branch, dirty: status.stdout.trim() !== "" };
+}
+
+/** `{ branch, dirty, repo }`, or `null` outside a git work tree. */
+export async function gitStatus(cwd: string): Promise<GitStatus | null> {
+  const top = await gitTopLevel(cwd);
+  if (top === null) return null;
+  const [branch, status, origin] = await Promise.all([
+    currentBranch(top),
+    runGit(top, ["status", "--porcelain=v1", "-uno"]),
+    originUrl(top),
+  ]);
+  const repo = origin === undefined ? undefined : parseGithubRemote(origin);
+  return { branch, dirty: status.stdout.trim() !== "", ...(repo !== undefined && { repo }) };
 }
 
 interface ChangedFile {

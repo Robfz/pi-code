@@ -1,8 +1,9 @@
 /**
  * Per-conversation review state (`docs/design/07-code-review.md`, "Review state"): the desktop
- * pane, the active tab (a static one or an open PR's, `docs/design/10-pr-review.md`), the Changes
- * mode, the Files search and open file, and the Tree tab's collapsed branch points. Only open
- * panes and their tab are persisted (`pi-code:review`); the rest lasts for the tab's lifetime.
+ * pane, the active tab (a static one or a PR's, `docs/design/10-pr-review.md`), the Changes
+ * mode, the Files search and open file, and the Tree tab's collapsed branch points; and the PRs
+ * being opened. Only open panes and their tab are persisted (`pi-code:review`); the rest lasts
+ * for the tab's lifetime.
  */
 
 import { create } from "zustand";
@@ -14,7 +15,7 @@ export const REVIEW_PANE_ID = "review-pane";
 /** The tabs every review panel has, before its PRs' (`pr:<number>`). */
 export const STATIC_TABS = ["changes", "files", "tree"] as const;
 export type StaticTab = (typeof STATIC_TABS)[number];
-/** A static tab, or an open PR's tab. */
+/** A static tab, or a PR's tab. */
 export type ReviewTab = StaticTab | `pr:${number}`;
 
 export const TAB_LABEL: Record<StaticTab, string> = {
@@ -33,14 +34,25 @@ export function prNumberOf(tab: ReviewTab): number | undefined {
   return tab.startsWith("pr:") ? Number(tab.slice(3)) : undefined;
 }
 
-/** The desktop pane's tabs: the static ones, then one per open PR (`prs`, in tab order). */
-export function paneTabs(prs: readonly { number: number }[]): readonly ReviewTab[] {
-  return [...STATIC_TABS, ...prs.map((pr) => prTab(pr.number))];
+/**
+ * The desktop pane's tabs: the static ones, then one per open PR (`prs`, in tab order), then one
+ * per PR being opened (`opening`) and not open yet.
+ */
+export function paneTabs(
+  prs: readonly { number: number }[],
+  opening: readonly number[],
+): readonly ReviewTab[] {
+  const numbers = prs.map((pr) => pr.number);
+  const pending = opening.filter((number) => !numbers.includes(number));
+  return [...STATIC_TABS, ...[...numbers, ...pending].map(prTab)];
 }
 
 /** The phone page's tabs: the pane's but Tree, which has a page of its own. */
-export function pageTabs(prs: readonly { number: number }[]): readonly ReviewTab[] {
-  return paneTabs(prs).filter((tab) => tab !== "tree");
+export function pageTabs(
+  prs: readonly { number: number }[],
+  opening: readonly number[],
+): readonly ReviewTab[] {
+  return paneTabs(prs, opening).filter((tab) => tab !== "tree");
 }
 
 /** The tab a host offering `tabs` shows: the stored tab, or Changes when it isn't offered. */
@@ -91,6 +103,12 @@ export const DEFAULT_REVIEW: ReviewState = {
 
 interface ReviewStore {
   reviews: Record<string, ReviewState>;
+  /** Per conversation, the PRs whose open request is in flight, in the order they started. */
+  opening: Record<string, readonly number[]>;
+  /** Marks PRs `numbers` as being opened. */
+  addOpening(agentId: string, numbers: readonly number[]): void;
+  /** Marks PRs `numbers` as no longer being opened, opened or not. */
+  removeOpening(agentId: string, numbers: readonly number[]): void;
   /** Opens the pane, on `tab` or the stored one. */
   openPane(agentId: string, tab?: ReviewTab): void;
   togglePane(agentId: string): void;
@@ -111,6 +129,8 @@ interface ReviewStore {
 
 let nextNonce = 1;
 
+const NO_NUMBERS: readonly number[] = [];
+
 export const useReviewStore = create<ReviewStore>()(
   persist(
     (set) => {
@@ -119,8 +139,17 @@ export const useReviewStore = create<ReviewStore>()(
           const review = state.reviews[agentId] ?? DEFAULT_REVIEW;
           return { reviews: { ...state.reviews, [agentId]: { ...review, ...change(review) } } };
         });
+      const setOpening = (agentId: string, change: (numbers: readonly number[]) => number[]) =>
+        set((state) => ({
+          opening: { ...state.opening, [agentId]: change(state.opening[agentId] ?? NO_NUMBERS) },
+        }));
       return {
         reviews: {},
+        opening: {},
+        addOpening: (agentId, numbers) =>
+          setOpening(agentId, (opening) => [...new Set([...opening, ...numbers])]),
+        removeOpening: (agentId, numbers) =>
+          setOpening(agentId, (opening) => opening.filter((number) => !numbers.includes(number))),
         openPane: (agentId, tab) =>
           update(agentId, () => ({ paneOpen: true, ...(tab && { tab }) })),
         togglePane: (agentId) => update(agentId, (review) => ({ paneOpen: !review.paneOpen })),
@@ -186,4 +215,9 @@ export const useReviewStore = create<ReviewStore>()(
 /** The conversation's review state, with defaults. */
 export function useReview(agentId: string): ReviewState {
   return useReviewStore((state) => state.reviews[agentId] ?? DEFAULT_REVIEW);
+}
+
+/** The PRs being opened in the conversation (`opening`). */
+export function useOpeningPrs(agentId: string): readonly number[] {
+  return useReviewStore((state) => state.opening[agentId] ?? NO_NUMBERS);
 }

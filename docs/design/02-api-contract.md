@@ -88,7 +88,7 @@ interface SidebarView extends SidebarState {
   mains: Record<string, string>; // pinned repo → its main checkout; absent when it doesn't resolve
 }
 
-interface GitStatus { branch: string | null; dirty: boolean }
+interface GitStatus { branch: string | null; dirty: boolean; repo?: string } // repo: `owner/name` of a GitHub `origin`
 
 /** A GitHub PR open in a conversation, pinned to two commits (10-pr-review.md). */
 interface PrAttachment {

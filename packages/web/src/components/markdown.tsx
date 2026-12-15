@@ -180,7 +180,6 @@ function rehypeLinks() {
 }
 
 const REHYPE_PLUGINS: RehypePlugins = [...rehypePlugins(), rehypeLinks];
-const REHYPE_PLUGINS_WITH_REFS: RehypePlugins = [...REHYPE_PLUGINS, rehypeRefs];
 
 const PLUGINS = { code: lazyCodePlugin };
 
@@ -194,26 +193,35 @@ const CONTROLS: ControlsConfig = { code: { copy: true, download: false } };
  * chrome and the prose styles live in `index.css` (`.markdown`). Tables grow to their full
  * height (no inner vertical scroll) and scroll sideways when wide.
  * `refs` marks line references as `span[data-code-ref]` and PR references as
- * `span[data-pr-ref]` (`rehypeRefs`); the caller handles their clicks.
+ * `span[data-pr-ref]` (`rehypeRefs`), links to `repo`'s PRs on GitHub included; the caller
+ * handles their clicks.
  *
  * Text that mounts streaming keeps Streamdown's streaming mode once it finishes: static mode
  * renders it as one tree, so switching would replace its DOM and highlight its code blocks again.
  * Streaming mode renders it block by block, and only the blocks that change re-render, as long as
- * the rehype plugins stay the same (a caller keeps `refs` fixed). A finished text with
- * definitions is the exception: it becomes one block (`parseFinishedBlocks`), rendered again once.
+ * the rehype plugins stay the same (a caller keeps `refs` fixed; `repo` changes rarely). A
+ * finished text with definitions is the exception: it becomes one block (`parseFinishedBlocks`),
+ * rendered again once.
  */
 export const Markdown = memo(function Markdown({
   text,
   streaming = false,
   refs = false,
+  repo,
   className,
 }: {
   text: string;
   streaming?: boolean;
   refs?: boolean;
+  /** The conversation's GitHub repo (`owner/name`), with `refs`. */
+  repo?: string | undefined;
   className?: string;
 }) {
   const [mode] = useState<StreamdownProps["mode"]>(streaming ? "streaming" : "static");
+  const rehype = useMemo<RehypePlugins>(
+    () => (refs ? [...REHYPE_PLUGINS, [rehypeRefs, { repo }]] : REHYPE_PLUGINS),
+    [refs, repo],
+  );
   return (
     <Streamdown
       className={cn(
@@ -225,7 +233,7 @@ export const Markdown = memo(function Markdown({
       parseIncompleteMarkdown={streaming}
       parseMarkdownIntoBlocksFn={streaming ? parseMarkdownIntoBlocks : parseFinishedBlocks}
       components={COMPONENTS}
-      rehypePlugins={refs ? REHYPE_PLUGINS_WITH_REFS : REHYPE_PLUGINS}
+      rehypePlugins={rehype}
       plugins={PLUGINS}
       controls={CONTROLS}
       tableMaxHeight="none"

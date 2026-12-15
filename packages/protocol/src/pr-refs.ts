@@ -2,7 +2,8 @@
  * Pull request references in prompt and reply text: `#<number>`, a positive number without a
  * leading zero, not followed by a word character. They match anywhere in a text but within a line
  * reference (`@docs/#12-notes.md:3` names a file, not PR 12). pi-code colors them and opens the
- * PR's tab (`docs/design/10-pr-review.md`); the agent reads the text as typed.
+ * PR's tab (`docs/design/10-pr-review.md`); the agent reads the text as typed. A link to one of
+ * the repo's PRs on GitHub opens it too (`prNumberOfUrl`).
  */
 
 import { type CodeRefMatch, findCodeRefs } from "./code-refs.ts";
@@ -40,4 +41,17 @@ export function findPrRefs(text: string, lineRefs?: readonly CodeRefMatch[]): Pr
 /** The distinct PRs `text` names, in order. */
 export function prRefNumbers(text: string): number[] {
   return [...new Set(findPrRefs(text).map((ref) => ref.number))];
+}
+
+const PR_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9][0-9]*)(?:[/?#].*)?$/i;
+
+/**
+ * The number of the PR `url` links to on GitHub (`https://github.com/<repo>/pull/<number>`, then
+ * maybe a `/`, `?` or `#` part), when it is one of `repo`'s (`owner/name`, in any case).
+ */
+export function prNumberOfUrl(url: string, repo: string): number | undefined {
+  const [, owner, digits] = PR_URL.exec(url) ?? [];
+  if (owner?.toLowerCase() !== repo.toLowerCase()) return undefined;
+  const number = Number(digits);
+  return number > MAX_PR_NUMBER ? undefined : number;
 }

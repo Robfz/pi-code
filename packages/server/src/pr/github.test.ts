@@ -1,33 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isApiError } from "../errors.ts";
-import { GhError, type GhRunner, parseGithubRemote, viewPr } from "./github.ts";
-
-describe("parseGithubRemote", () => {
-  it.each([
-    ["git@github.com:octo/repo.git", "octo/repo"],
-    ["git@github.com:octo/repo", "octo/repo"],
-    ["github.com:octo/repo.git", "octo/repo"],
-    ["ssh://git@github.com/octo/repo.git", "octo/repo"],
-    ["ssh://git@github.com:22/octo/repo", "octo/repo"],
-    ["https://github.com/octo/repo.git", "octo/repo"],
-    ["https://github.com/octo/repo", "octo/repo"],
-    ["https://github.com/octo/repo/", "octo/repo"],
-    ["https://user@github.com/octo/my.repo.git", "octo/my.repo"],
-    ["git://github.com/octo/repo.git", "octo/repo"],
-  ])("reads %s", (url, repo) => {
-    expect(parseGithubRemote(url)).toBe(repo);
-  });
-
-  it.each([
-    "git@gitlab.com:octo/repo.git",
-    "https://github.com/octo",
-    "https://github.com/octo/repo/tree/main",
-    "https://notgithub.com/octo/repo",
-    "/srv/git/repo.git",
-  ])("rejects %s", (url) => {
-    expect(parseGithubRemote(url)).toBeUndefined();
-  });
-});
+import { GhError, type GhRunner, viewPr } from "./github.ts";
 
 const VIEW = {
   number: 7,

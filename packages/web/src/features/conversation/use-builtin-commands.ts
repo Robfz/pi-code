@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { toast } from "sonner";
 import { useConversationPrs } from "@/features/review/pr";
-import { paneTabs, useReviewStore } from "@/features/review/review-state";
+import { paneTabs, useOpeningPrs, useReviewStore } from "@/features/review/review-state";
 import { rpc } from "@/lib/api";
 import { queryKeys } from "@/lib/query-client";
 import { useIsDesktop } from "@/lib/use-media-query";
@@ -27,6 +27,7 @@ export function useBuiltinCommands(): (name: string, args: string) => Promise<bo
   const openSheet = useOpenSheet();
   const desktop = useIsDesktop();
   const prs = useConversationPrs();
+  const opening = useOpeningPrs(agentId);
 
   return useCallback(
     async (name: string, args: string) => {
@@ -101,7 +102,8 @@ export function useBuiltinCommands(): (name: string, args: string) => Promise<bo
           await actions.copyLastAssistantText();
           break;
         case "diff":
-          if (desktop) useReviewStore.getState().toggleTab(agentId, "changes", paneTabs(prs));
+          if (desktop)
+            useReviewStore.getState().toggleTab(agentId, "changes", paneTabs(prs, opening));
           else void navigate({ to: "/agents/$agentId/diff", params: { agentId } });
           break;
         default:
@@ -109,6 +111,6 @@ export function useBuiltinCommands(): (name: string, args: string) => Promise<bo
       }
       return true;
     },
-    [actions, agentId, cwd, desktop, navigate, openSheet, prs, queryClient],
+    [actions, agentId, cwd, desktop, navigate, opening, openSheet, prs, queryClient],
   );
 }

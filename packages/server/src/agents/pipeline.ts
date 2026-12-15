@@ -667,7 +667,10 @@ export class AgentPipeline {
     const same =
       status === null
         ? current === null
-        : current !== null && current.branch === status.branch && current.dirty === status.dirty;
+        : current !== null &&
+          current.branch === status.branch &&
+          current.dirty === status.dirty &&
+          current.repo === status.repo;
     if (!same) this.publish({ type: "git_status", status });
   }
 
