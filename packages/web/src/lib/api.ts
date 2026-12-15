@@ -86,7 +86,7 @@ export function isNetworkError(error: unknown): boolean {
 
 /** Human-readable message for any thrown value. */
 export function errorMessage(error: unknown): string {
-  if (isNetworkError(error)) return "Can't reach the pi-code server.";
+  if (isNetworkError(error)) return "Can't reach the Pi Code server.";
   if (error instanceof Error) return error.message;
   return String(error);
 }

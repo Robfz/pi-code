@@ -42,7 +42,7 @@ describe("offline banner", () => {
     });
     renderAt();
     const banner = await screen.findByTestId("offline-banner", {}, { timeout: 3_000 });
-    expect(banner).toHaveTextContent("Can't reach the pi-code server");
+    expect(banner).toHaveTextContent("Can't reach the Pi Code server");
     expect(banner).toHaveAttribute("data-state", "unreachable");
 
     reachable = true;

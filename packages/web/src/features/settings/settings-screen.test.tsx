@@ -52,7 +52,7 @@ describe("Settings · notifications", () => {
     stubPushApi();
     renderSettings();
     expect(await screen.findByTestId("push-state")).toHaveTextContent("Unsupported");
-    expect(screen.getByText(/add pi-code to the Home Screen/)).toBeInTheDocument();
+    expect(screen.getByText(/add Pi Code to the Home Screen/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Enable notifications/ })).toBeNull();
   });
 

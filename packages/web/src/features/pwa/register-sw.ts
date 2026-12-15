@@ -15,7 +15,7 @@ export function registerServiceWorker(): void {
   const update = registerSW({
     immediate: true,
     onNeedRefresh() {
-      toast("A new version of pi-code is available.", {
+      toast("A new version of Pi Code is available.", {
         id: "sw-update",
         duration: Number.POSITIVE_INFINITY,
         position: "bottom-center",

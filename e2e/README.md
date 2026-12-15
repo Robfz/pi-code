@@ -1,6 +1,6 @@
 # End-to-end tests
 
-Playwright tests of pi-code in a real Chromium against the real server and the production web build, with the fake pi (`test/fake-pi.ts`) instead of a model. Two suites:
+Playwright tests of Pi Code in a real Chromium against the real server and the production web build, with the fake pi (`test/fake-pi.ts`) instead of a model. Two suites:
 
 - **Regression** (`tests/`): what users do, on a desktop and a phone, asserted on the DOM and on the server's state.
 - **Perf** (`perf/`): timings of the same flows (main-thread time, long tasks, frames, heap, load), for before/after comparisons. See [`perf/README.md`](perf/README.md).

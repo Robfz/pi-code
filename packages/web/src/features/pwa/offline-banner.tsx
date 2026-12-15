@@ -26,7 +26,7 @@ export function OfflineBanner() {
           <CloudOffIcon className="size-3.5 shrink-0 text-destructive" />
         )}
         <span className="min-w-0 truncate">
-          {offline ? "You're offline" : "Can't reach the pi-code server"}
+          {offline ? "You're offline" : "Can't reach the Pi Code server"}
         </span>
         <Button
           size="icon-xs"

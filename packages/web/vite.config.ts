@@ -38,7 +38,7 @@ const VENDOR_CHUNKS: Rolldown.CodeSplittingGroup[] = [
 /**
  * Per-instance build options, from the environment or the repo root's `.env.local` (one install
  * per host, each its own installable app):
- * - `PI_CODE_INSTANCE`: name shown after "pi-code" (`pi-code - M3`); alone as the short name.
+ * - `PI_CODE_INSTANCE`: name shown after "Pi Code" (`Pi Code · M3`); alone as the short name.
  * - `PI_CODE_ICON`: icon variant, `dark` (default) or `light`.
  */
 function instanceOptions(mode: string): { name: string; shortName: string; icon: IconVariant } {
@@ -49,8 +49,8 @@ function instanceOptions(mode: string): { name: string; shortName: string; icon:
     throw new Error(`PI_CODE_ICON must be one of ${ICON_VARIANTS.join(", ")} (got "${icon}")`);
   }
   return instance
-    ? { name: `pi-code - ${instance}`, shortName: instance, icon }
-    : { name: "pi-code", shortName: "pi-code", icon };
+    ? { name: `Pi Code · ${instance}`, shortName: instance, icon }
+    : { name: "Pi Code", shortName: "Pi Code", icon };
 }
 
 /** Serves the generated icons in dev and writes them into the build, at the paths the manifest uses. */

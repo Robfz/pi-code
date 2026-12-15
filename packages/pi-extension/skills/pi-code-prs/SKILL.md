@@ -1,10 +1,10 @@
 ---
 name: pi-code-prs
 # Quoted: unquoted, the " #" would start a YAML comment and cut the description short.
-description: "How to read the GitHub pull requests the user refers to as #<number> (e.g. #123) in pi-code. Use whenever a message mentions one."
+description: "How to read the GitHub pull requests the user refers to as #<number> (e.g. #123) in Pi Code. Use whenever a message mentions one."
 ---
 
-# Pull requests in pi-code
+# Pull requests in Pi Code
 
 `#N` means pull request N of this repository's `origin` remote on GitHub. The user reads it in a PR tab beside this conversation and discusses it with you.
 

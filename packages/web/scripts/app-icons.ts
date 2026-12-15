@@ -1,7 +1,8 @@
 /**
- * Draws the PWA icons with Node built-ins only (zlib for PNG compression): a "π" whose right leg
- * hooks into a prompt underscore that fades out, on a square tile. The `appIcons` plugin in
- * `vite.config.ts` serves them in dev and writes them into the build.
+ * Draws the PWA icons with Node built-ins only (zlib for PNG compression): three left-aligned
+ * lines of decreasing length, like text streaming in, the last one fading in from the accent,
+ * on a square tile. The `appIcons` plugin in `vite.config.ts` serves them in dev and writes them
+ * into the build.
  *
  * - `icons/icon-{192,512}.png`: rounded square with a hairline edge, transparent corners
  *   (purpose "any").
@@ -17,23 +18,27 @@ type Rgb = readonly [number, number, number];
 interface Colors {
   bg: Rgb;
   fg: Rgb;
-  fade: Rgb;
+  /** The line still arriving: starts in this colour and fades into `bg`. */
+  accent: Rgb;
   /** The --border hairline composited over `bg`; keeps the tile visible on same-tone surfaces. */
   edge: Rgb;
 }
 
-/** Tokens from `src/index.css` for each theme: --card, --foreground, --faint-foreground, --border. */
+/**
+ * --card, --foreground and --border from `src/index.css` for each theme. The accent is the
+ * icon's own blue, oklch(0.72 0.14 245) on dark and oklch(0.56 0.17 255) on light.
+ */
 const VARIANTS = {
   dark: {
     bg: [0x13, 0x13, 0x13],
     fg: [0xe8, 0xe8, 0xe8],
-    fade: [0x63, 0x63, 0x63],
+    accent: [0x4d, 0xac, 0xf6],
     edge: [0x2f, 0x2f, 0x2f],
   },
   light: {
     bg: [0xf6, 0xf6, 0xf6],
     fg: [0x18, 0x18, 0x18],
-    fade: [0x89, 0x89, 0x89],
+    accent: [0x1a, 0x73, 0xd5],
     edge: [0xe0, 0xe0, 0xe0],
   },
 } satisfies Record<string, Colors>;
@@ -50,33 +55,30 @@ const RADIUS = 22; // background corner radius
 const EDGE_WIDTH = 1;
 
 /**
- * Glyph in a 100×100 design space: strokes 9 wide with butt caps. A bar, a straight left leg,
- * and a right leg that turns through a quarter circle (radius 8, centre 60,61.5) into a foot
- * running on as the prompt underscore.
+ * Glyph in a 100×100 design space: horizontal strokes 11 wide with round caps, centred on the
+ * tile. The last line fades from the accent into the background between FADE_FROM and FADE_TO.
  */
-const STROKE = 9;
-const HOOK = { cx: 60, cy: 61.5, r: 8 };
-const [BAR, LEFT, RIGHT, FOOT] = [
-  { x: 18, y: 28.5, w: 48, h: STROKE },
-  { x: 25.5, y: 33, w: STROKE, h: 41 },
-  { x: 47.5, y: 33, w: STROKE, h: HOOK.cy - 33 },
-  { x: HOOK.cx, y: 65, w: 24, h: STROKE },
+const STROKE = 11;
+const LINES: readonly { x1: number; x2: number; y: number }[] = [
+  { x1: 25, x2: 75, y: 32 },
+  { x1: 25, x2: 62, y: 50 },
+  { x1: 25, x2: 52, y: 68 },
 ];
-const RECTS = [BAR, LEFT, RIGHT, FOOT];
-// The underscore fades from fg to fade over this x range; the rest of the glyph sits left of it.
-const FADE_FROM = 66.4;
-const FADE_TO = 84;
+const LAST = LINES.length - 1;
+const FADE_FROM = 25;
+const FADE_TO = 50;
 
-function inGlyph(x: number, y: number): boolean {
-  for (const r of RECTS) if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) return true;
-  if (x > HOOK.cx || y < HOOK.cy) return false;
-  const d = Math.hypot(x - HOOK.cx, y - HOOK.cy);
-  return d >= HOOK.r - STROKE / 2 && d <= HOOK.r + STROKE / 2;
+/** Index of the line covering (x, y), or -1. */
+function lineAt(x: number, y: number): number {
+  return LINES.findIndex(
+    (l) => Math.hypot(x - Math.min(Math.max(x, l.x1), l.x2), y - l.y) <= STROKE / 2,
+  );
 }
 
-function glyphColor(x: number, { fg, fade }: Colors): Rgb {
+function glyphColor(x: number, line: number, { fg, accent, bg }: Colors): Rgb {
+  if (line !== LAST) return fg;
   const t = Math.min(Math.max((x - FADE_FROM) / (FADE_TO - FADE_FROM), 0), 1);
-  const channel = (i: 0 | 1 | 2) => fg[i] + (fade[i] - fg[i]) * t;
+  const channel = (i: 0 | 1 | 2) => accent[i] + (bg[i] - accent[i]) * t;
   return [channel(0), channel(1), channel(2)];
 }
 
@@ -129,7 +131,8 @@ function render(
           const gx = 50 + (x - 50) / scale;
           const gy = 50 + (y - 50) / scale;
           let color = colors.bg;
-          if (inGlyph(gx, gy)) color = glyphColor(gx, colors);
+          const line = lineAt(gx, gy);
+          if (line >= 0) color = glyphColor(gx, line, colors);
           else if (
             rounded &&
             !inRoundedRect(x, y, EDGE_WIDTH, EDGE_WIDTH, inner, inner, RADIUS - EDGE_WIDTH)
@@ -198,27 +201,27 @@ function encodePng(size: number, rgba: Uint8Array): Buffer {
 
 // ---------------------------------------------------------------------------
 
-function svg({ bg, fg, fade, edge }: Colors): string {
+function svg({ bg, fg, accent, edge }: Colors): string {
   const hex = (c: Rgb) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
   const half = EDGE_WIDTH / 2;
-  const mid = (r: { y: number; h: number }) => r.y + r.h / 2;
+  const path = ({ x1, x2, y }: (typeof LINES)[number]) => `M${x1} ${y}H${x2}`;
   const glyph =
-    `<path d="M${BAR.x} ${mid(BAR)}H${BAR.x + BAR.w}M${LEFT.x + STROKE / 2} ${LEFT.y}V${LEFT.y + LEFT.h}"/>` +
-    `<path d="M${RIGHT.x + STROKE / 2} ${RIGHT.y}V${HOOK.cy}A${HOOK.r} ${HOOK.r} 0 0 0 ${HOOK.cx} ${mid(FOOT)}H${FOOT.x + FOOT.w}" stroke="url(#fade)"/>`;
+    `<path d="${LINES.slice(0, LAST).map(path).join("")}" stroke="${hex(fg)}"/>` +
+    `<path d="${LINES.slice(LAST).map(path).join("")}" stroke="url(#fade)"/>`;
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><title>pi-code</title>` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><title>Pi Code</title>` +
     `<defs><linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="${FADE_FROM}" y1="0" x2="${FADE_TO}" y2="0">` +
-    `<stop offset="0" stop-color="${hex(fg)}"/><stop offset="1" stop-color="${hex(fade)}"/></linearGradient></defs>` +
+    `<stop offset="0" stop-color="${hex(accent)}"/><stop offset="1" stop-color="${hex(accent)}" stop-opacity="0"/></linearGradient></defs>` +
     `<rect x="${half}" y="${half}" width="${100 - EDGE_WIDTH}" height="${100 - EDGE_WIDTH}" rx="${RADIUS - half}" fill="${hex(bg)}" stroke="${hex(edge)}" stroke-width="${EDGE_WIDTH}"/>` +
-    `<g fill="none" stroke="${hex(fg)}" stroke-width="${STROKE}">${glyph}</g></svg>\n`
+    `<g fill="none" stroke-width="${STROKE}" stroke-linecap="round">${glyph}</g></svg>\n`
   );
 }
 
 const PNGS = [
   { fileName: "icons/icon-192.png", size: 192, rounded: true, scale: 1 },
   { fileName: "icons/icon-512.png", size: 512, rounded: true, scale: 1 },
-  // Maskable safe zone: a centered circle of 80% diameter. The glyph's farthest corner is ~42
-  // units from the center, so 0.8 keeps it inside.
+  // Maskable safe zone: a centered circle of 80% diameter. The glyph's farthest point is ~36
+  // units from the center, so 0.8 keeps it well inside.
   { fileName: "icons/maskable-192.png", size: 192, rounded: false, scale: 0.8 },
   { fileName: "icons/maskable-512.png", size: 512, rounded: false, scale: 0.8 },
   { fileName: "icons/apple-touch-icon.png", size: 180, rounded: false, scale: 0.9 },
