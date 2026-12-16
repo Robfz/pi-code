@@ -2,7 +2,7 @@
  * The review panel (`docs/design/07-code-review.md`, "Review panel"): one strip of tabs (Changes
  * and Files, plus Tree in the desktop pane, then a tab per open or opening PR,
  * `docs/design/10-pr-review.md`), diff text size buttons, Refresh for the Changes, Files and PR
- * tabs, and the active tab's view. The desktop pane and the phone page host it, each adding its
+ * tabs (a PR's re-fetches and re-pins it), and the active tab's view. The desktop pane and the phone page host it, each adding its
  * own controls to the header.
  */
 
@@ -15,7 +15,7 @@ import { DiffFontSizeControl } from "@/components/diff";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TreeView } from "@/features/tree/tree-view";
-import { closePr, errorMessage } from "@/lib/api";
+import { closePr, errorMessage, refreshPr } from "@/lib/api";
 import { queryKeys } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 import { ScreenHeader } from "@/routes/placeholder";
@@ -34,11 +34,12 @@ import {
   useReviewStore,
 } from "./review-state";
 
-/** The queries the Refresh button refetches, per tab; the tree follows the live store. */
-function tabQueries(agentId: string, tab: ReviewTab): QueryKey[] {
-  const pr = prNumberOf(tab);
-  if (pr !== undefined) return [queryKeys.prDiffs(agentId, pr)];
-  switch (tab as StaticTab) {
+/**
+ * The queries the Refresh button refetches, per static tab; the tree follows the live store. A
+ * PR tab's Refresh re-pins the PR instead: its diff is fixed by the pins.
+ */
+function tabQueries(agentId: string, tab: StaticTab): QueryKey[] {
+  switch (tab) {
     case "changes":
       return [queryKeys.gitDiffs(agentId), queryKeys.gitBranches(agentId)];
     case "files":
@@ -141,13 +142,19 @@ export function ReviewPanel({
   const prNumber = prNumberOf(tab);
   const pr = prNumber === undefined ? undefined : prs.find((p) => p.number === prNumber);
   const queryClient = useQueryClient();
-  const queries = tabQueries(agentId, tab);
+  const queries = prNumber === undefined ? tabQueries(agentId, tab as StaticTab) : [];
   const fetching =
     useIsFetching({
       predicate: (query) =>
         queries.some((key) => key.every((part, i) => query.queryKey[i] === part)),
     }) > 0;
+  const prRefresh = useMutation({
+    mutationFn: (number: number) => refreshPr(agentId, number),
+    onError: (error) => toast.error(`Couldn't refresh the PR: ${errorMessage(error)}`),
+  });
+  const busy = fetching || (prRefresh.isPending && prRefresh.variables === prNumber);
   const refresh = () => {
+    if (prNumber !== undefined) prRefresh.mutate(prNumber);
     for (const queryKey of queries) void queryClient.refetchQueries({ queryKey, type: "active" });
   };
 
@@ -189,15 +196,15 @@ export function ReviewPanel({
           })}
         </div>
         {tab !== "tree" && <DiffFontSizeControl />}
-        {queries.length > 0 && (
+        {(queries.length > 0 || prNumber !== undefined) && (
           <Button
             variant="ghost"
             size="icon"
             aria-label="Refresh"
-            disabled={fetching || agentId === ""}
+            disabled={busy || agentId === "" || (prNumber !== undefined && pr === undefined)}
             onClick={refresh}
           >
-            <RefreshCwIcon className={cn(fetching && "animate-spin")} />
+            <RefreshCwIcon className={cn(busy && "animate-spin")} />
           </Button>
         )}
         {trailing}

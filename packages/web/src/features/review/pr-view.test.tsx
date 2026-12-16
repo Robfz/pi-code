@@ -153,13 +153,25 @@ describe("PR tab", () => {
     expect(header).toHaveTextContent("Outdated ·");
   });
 
-  it("keeps the pinned diff when the review queries are invalidated; Refresh refetches it", async () => {
+  it("keeps the pinned diff when the review queries are invalidated", async () => {
     const { calls, queryClient } = await renderTab();
     await fileRow("a.ts");
     await act(() => queryClient.invalidateQueries({ queryKey: queryKeys.review("a1") }));
     expect(diffSearches(calls)).toHaveLength(1);
+  });
+
+  it("re-pins the PR with the pane's Refresh, not Outdated, showing its new state", async () => {
+    const { calls, registry } = await renderTab();
+    await fileRow("a.ts");
     await userEvent.setup().click(screen.getByRole("button", { name: "Refresh" }));
-    await waitFor(() => expect(diffSearches(calls)).toHaveLength(2));
+    await waitFor(() =>
+      expect(calls.filter((call) => call.method === "POST").map((call) => call.url)).toEqual([
+        "/api/agents/a1/prs/12/refresh",
+      ]),
+    );
+    // The server's `prs` frame with the re-fetched state.
+    act(() => registry.live.setState({ prs: { [SESSION]: [{ ...PR, state: "merged" }] } }));
+    expect(screen.getByTestId("pr-header")).toHaveTextContent("Merged");
   });
 
   it("shows the not-a-repo state when the folder isn't a git repository", async () => {

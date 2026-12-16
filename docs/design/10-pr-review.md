@@ -149,7 +149,7 @@ One strip: `Changes | Files | Tree | #N … #M` (the phone page: without Tree). 
 
 - A PR tab is labelled `#N` (mono, in its state's colour; with a spinner while the PR is opening), the title as its tooltip, with a close button ("Close #N") that calls `DELETE …/prs/:number`; once closed, a pane on that tab moves to Changes (`leaveTab`). A failure toasts "Couldn't close #N: <message>".
 - The phone diff page uses the same `ReviewPanel`, so it gets the PR tabs too.
-- The pane's Refresh button refetches the active PR tab's diff (`queryKeys.prDiffs`).
+- The pane's Refresh button on a PR tab does the header's Refresh (`POST …/prs/:number/refresh`) whether or not the PR is Outdated, so a merge or a new title shows without a push; it spins while the request runs, is disabled while the PR is opening, and a failure toasts like the header's. The pinned diff never needs a refetch: new pins change its query key.
 
 ### PR tab
 

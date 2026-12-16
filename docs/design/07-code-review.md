@@ -297,7 +297,7 @@ Outside a git work tree both tabs show "This project isn't a git repository."
 
 ### Auto-refresh
 
-When `LiveRegistry` applies a `git_status` event to an opened store, or hydrates a store after a snapshot refetch (events arriving during the refetch are dropped), it invalidates `["agent", id, "review"]`. That refetches the mounted Changes diff and open file, and marks the others stale. Branches and search results aren't refetched. The Refresh button refetches the active tab's queries.
+When `LiveRegistry` applies a `git_status` event to an opened store, or hydrates a store after a snapshot refetch (events arriving during the refetch are dropped), it invalidates `["agent", id, "review"]`. That refetches the mounted Changes diff and open file, and marks the others stale. Branches and search results aren't refetched. The Refresh button refetches the active tab's queries (on a PR tab, re-pins the PR).
 
 ## Desktop pane
 
