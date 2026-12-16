@@ -155,7 +155,8 @@ interface LiveRegistry {
 |---|---|---|
 | Sidebar | Docked left (280px), shown on load, on every route. A single "Toggle sidebar" button sits at the top of the sidebar while it is shown and alone in a collapsed rail while it is hidden; not persisted. While it is collapsed the conversation header shows the conversation tabs (below) | Left sheet (shadcn `Sheet side="left"`) opened from a button in the conversation header; closes on selection |
 | `/` | Empty content: "Pick a conversation or start a new one" with a New conversation button | Home: agents from `live`, recent sessions from `GET /api/sessions` |
-| Back chevron to Home | Hidden on the conversation header, settings, `/sessions`, "Conversation closed" and other placeholder screens | Shown |
+| Back chevron to Home | Hidden on the conversation header, `/sessions`, "Conversation closed" and other placeholder screens | Shown |
+| Back chevron on settings | Shown: back to the previous page (`useCanGoBack`), Home when settings is the first page | Same |
 | Settings | Icon beside the sidebar search | Home header, beside the sheet's search |
 
 **Conversation tabs.** On desktop with the sidebar collapsed, the conversation header shows the live conversations as tabs in place of its breadcrumb and branch chip; the rest of the header stays. `AppShell` holds the sidebar's open state (`useState`, not persisted) and provides it through `SidebarOpenContext` (`features/sidebar/sidebar-open.ts`); `useConversationTabsShown()` (desktop and collapsed) decides both the tabs and the conversation commands' order ([`10-keyboard.md`](10-keyboard.md), "Switch conversation").

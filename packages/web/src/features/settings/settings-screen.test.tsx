@@ -47,6 +47,26 @@ describe("urlBase64ToUint8Array", () => {
   });
 });
 
+describe("Settings · back", () => {
+  it("returns to the page Settings was opened from", async () => {
+    stubPushApi();
+    const router = createAppRouter({
+      history: createMemoryHistory({ initialEntries: ["/sessions"] }),
+    });
+    render(<App router={router} queryClient={createQueryClient()} />);
+    await router.navigate({ to: "/settings" });
+    await userEvent.click(await screen.findByRole("button", { name: "Back" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/sessions"));
+  });
+
+  it("goes Home when Settings is the first page", async () => {
+    stubPushApi();
+    const router = renderSettings();
+    await userEvent.click(await screen.findByRole("link", { name: "Back" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+  });
+});
+
 describe("Settings · notifications", () => {
   it("reports unsupported browsers", async () => {
     stubPushApi();
