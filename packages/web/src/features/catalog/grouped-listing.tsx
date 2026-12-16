@@ -73,9 +73,7 @@ export function GroupedListing<T>({
         <li key={`${group.kind}:${groupPath(group)}`}>
           {group.kind === "folder" ? (
             <Section label={group.label} path={group.cwd} icon={<ListingGroupIcon kind="folder" />}>
-              <div className={cn(worktreeSubgroupGuideClass, "gap-2")}>
-                {renderItems(group.items, false, group.label)}
-              </div>
+              {renderItems(group.items, false, group.label)}
             </Section>
           ) : (
             <Section
