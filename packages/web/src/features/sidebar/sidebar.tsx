@@ -7,6 +7,7 @@ import {
   GitBranchIcon,
   LoaderIcon,
   PinIcon,
+  PlusIcon,
   SettingsIcon,
 } from "lucide-react";
 import { memo, type ReactNode, useCallback, useId, useMemo, useState } from "react";
@@ -16,6 +17,9 @@ import { StatusMark } from "@/components/agent-status";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ProjectPicker } from "@/features/catalog/project-picker";
+import { useOpenAgent } from "@/features/catalog/use-open-agent";
+import { useOpenConversation } from "@/features/conversation/conversation-tabs";
+import { DeleteButton } from "@/features/sessions/delete-conversation";
 import {
   ListingGroupIcon,
   type ListingGroupKind,
@@ -25,6 +29,7 @@ import {
   worktreeSubgroupGuideClass,
 } from "@/features/worktrees/worktree-actions";
 import { type AgentStatusKind, agentStatus } from "@/lib/agent-status";
+import { isLive } from "@/lib/agents";
 import { errorMessage } from "@/lib/api";
 import { formatRelative } from "@/lib/time";
 import { RELATIVE_TIME_TICK_MS, useNow } from "@/lib/use-now";
@@ -40,9 +45,10 @@ import {
   containerFolder,
   hiddenMarks,
   liveBranch,
-  plainFolder,
+  rowOpenable,
   type SidebarFolder,
   type SidebarGroup,
+  type SidebarRow,
 } from "./sidebar-model";
 import { useOverviewGroups } from "./use-overview";
 
@@ -109,6 +115,97 @@ const ActiveItem = memo(function ActiveItem({
           {time}
         </time>
       </Link>
+    </li>
+  );
+});
+
+/**
+ * One conversation of a plain folder: a live agent's row links to it, any other opens it through
+ * `onOpen` (restart or resume) while `rowOpenable`. Its `×` (Delete) shows after the time on
+ * touch; with a fine pointer it takes the time's slot on the current, hovered or focused row.
+ * Memoised, as `ActiveItem`: the minute tick re-renders only the rows whose time it changes.
+ */
+const ConversationItem = memo(function ConversationItem({
+  row,
+  folder,
+  time,
+  current,
+  pending,
+  busy,
+  onOpen,
+  onSelect,
+}: {
+  row: SidebarRow;
+  /** The folder's label, in the `×`'s name. */
+  folder: string;
+  /** The row's recency as shown ("2m ago"). */
+  time: string;
+  current: boolean;
+  /** Its restart or resume runs. */
+  pending: boolean;
+  /** A restart, resume or new conversation runs: opening is off, the `×` stays. */
+  busy: boolean;
+  onOpen(row: SidebarRow): void;
+  onSelect(): void;
+}) {
+  const content = (
+    <>
+      <span className="flex size-4 shrink-0 items-center justify-center">
+        <StatusMark status={agentStatus(row.agent, pending)} />
+      </span>
+      <span data-testid="sidebar-row-title" className="min-w-0 flex-auto truncate">
+        {row.title}
+      </span>
+      <time
+        dateTime={new Date(row.recency.at).toISOString()}
+        className={cn(
+          "min-w-6 shrink-0 text-right text-xs text-muted-foreground",
+          current
+            ? "pointer-fine:invisible"
+            : "pointer-fine:group-hover/row:invisible pointer-fine:group-has-focus-visible/row:invisible",
+        )}
+      >
+        {time}
+      </time>
+    </>
+  );
+  return (
+    <li data-testid="sidebar-row" className={itemClass(current)}>
+      {row.agent !== undefined && isLive(row.agent) ? (
+        <Link
+          to="/agents/$agentId"
+          params={{ agentId: row.agent.id }}
+          disabled={busy}
+          aria-current={current ? "page" : undefined}
+          className={rowClass}
+          onClick={onSelect}
+        >
+          {content}
+        </Link>
+      ) : (
+        <button
+          type="button"
+          disabled={busy || !rowOpenable(row)}
+          aria-current={current ? "page" : undefined}
+          className={rowClass}
+          onClick={() => {
+            onOpen(row);
+            onSelect();
+          }}
+        >
+          {content}
+        </button>
+      )}
+      <DeleteButton
+        title={row.title}
+        folder={folder}
+        agent={row.agent}
+        file={row.sessionFile}
+        className={cn(
+          "mr-1 transition-none pointer-fine:absolute pointer-fine:inset-y-0 pointer-fine:right-1 pointer-fine:my-auto pointer-fine:mr-0",
+          !current && "pointer-fine:not-group-hover/row:not-group-has-focus-visible/row:opacity-0",
+        )}
+      />
     </li>
   );
 });
@@ -198,11 +295,13 @@ function FolderRow({
 }
 
 /**
- * A repo with linked worktrees or legacy container conversations: a collapsible header over its
- * checkouts' rows. With legacy conversations (`select`) its title selects the container and the
- * chevron alone toggles; otherwise the title toggles.
+ * A collapsible header row over nested rows: a repo with linked worktrees or legacy container
+ * conversations over its checkouts' rows, or a plain folder over its conversations. With legacy
+ * conversations (`select`) its title selects the container and the chevron alone toggles;
+ * otherwise the title toggles. Without `onToggle` (a missing folder, which keeps no sidebar
+ * state) the header is static and the rows stay open.
  */
-function RepoHeader({
+function GroupHeader({
   label,
   collapsed,
   onToggle,
@@ -215,13 +314,14 @@ function RepoHeader({
 }: {
   label: string;
   collapsed: boolean;
-  onToggle(): void;
+  onToggle?: (() => void) | undefined;
   title: ReactNode;
   current: boolean;
   /** Selects the container; set while it holds conversations. */
   select?: (() => void) | undefined;
-  disabled: boolean;
-  actions: ReactNode;
+  /** Turns `select` off. */
+  disabled?: boolean;
+  actions?: ReactNode;
   children: ReactNode;
 }) {
   const chevron = (
@@ -235,38 +335,48 @@ function RepoHeader({
       )}
     />
   );
+  const header = select ? (
+    <>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-current={current ? "page" : undefined}
+        className={rowClass}
+        onClick={select}
+      >
+        {title}
+      </button>
+      <CollapsibleTrigger
+        aria-label={`Toggle ${label}`}
+        className="group/header flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        {chevron}
+      </CollapsibleTrigger>
+    </>
+  ) : onToggle ? (
+    <CollapsibleTrigger
+      aria-current={current ? "page" : undefined}
+      className={cn(rowClass, "group/header cursor-pointer")}
+    >
+      {title}
+      {chevron}
+    </CollapsibleTrigger>
+  ) : (
+    <div className={rowClass}>{title}</div>
+  );
   return (
     <Collapsible open={!collapsed} onOpenChange={onToggle} asChild>
-      <li data-testid="sidebar-repo" className="flex flex-col gap-0.5">
-        <div data-testid="sidebar-folder" className={itemClass(current)}>
-          {select ? (
-            <>
-              <button
-                type="button"
-                disabled={disabled}
-                aria-current={current ? "page" : undefined}
-                className={rowClass}
-                onClick={select}
-              >
-                {title}
-              </button>
-              <CollapsibleTrigger
-                aria-label={`Toggle ${label}`}
-                className="group/header flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-              >
-                {chevron}
-              </CollapsibleTrigger>
-            </>
-          ) : (
-            <CollapsibleTrigger
-              aria-current={current ? "page" : undefined}
-              className={cn(rowClass, "group/header cursor-pointer")}
-            >
-              {title}
-              {chevron}
-            </CollapsibleTrigger>
-          )}
-          <div className="flex shrink-0 items-center pr-1">{actions}</div>
+      <li data-testid="sidebar-group" className="flex flex-col gap-0.5">
+        <div
+          data-testid="sidebar-folder"
+          className={
+            onToggle
+              ? itemClass(current)
+              : "flex min-w-0 items-center rounded-md text-subtle-foreground"
+          }
+        >
+          {header}
+          {actions && <div className="flex shrink-0 items-center pr-1">{actions}</div>}
         </div>
         {/* The 2px bleed keeps the rows' focus rings clear of the clip the animation needs. */}
         <CollapsibleContent className="-m-0.5 overflow-hidden p-0.5 duration-150 data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down">
@@ -279,17 +389,20 @@ function RepoHeader({
 
 /**
  * Every live agent under Active (`activeRows`), links without a `×`; then the folder tree of
- * `overviewGroups`, rows with no conversations under them: a folder group is one row; a repo
- * with linked worktrees or legacy container conversations a collapsible header over its main
- * checkout's and linked worktrees' rows; any other repo one row opening its main checkout.
- * Selecting a row opens its folder's latest-active conversation (`useSelectFolder`). Rows show
- * the aggregate marks of their conversations (`hiddenMarks`); repo rows carry Pin and New
- * worktree, linked worktrees Remove worktree. Open folder (the project picker) sits between the
- * Active list and the folders; a footer holds the connection and Settings. `action` fills the titlebar row: the shell's toggle and its
- * keyboard shortcuts button, or the sheet's close; `onSelect` runs whenever a row, an Active row,
- * a picked folder or Settings is picked. Docked (`data-region="side"`), the titlebar row takes
- * the sidebar's chrome (`--chrome-sidebar`), the sidebar's own surface: under Window Controls
- * Overlay the traffic lights sit on it, on `theme-color` (`--surface-chrome`, the sidebar's).
+ * `overviewGroups`: a plain folder group is a collapsible header over its conversations' rows
+ * (`ConversationItem`), with "+" for a new conversation there; a repo with linked worktrees or
+ * legacy container conversations a collapsible header over its main checkout's and linked
+ * worktrees' rows; any other repo one row opening its main checkout. Selecting a repo's row
+ * opens its folder's latest-active conversation (`useSelectFolder`). Checkout and repo rows show
+ * the aggregate marks of their conversations (`hiddenMarks`), a collapsed header those of the
+ * rows it hides; repo rows carry Pin and New worktree, linked worktrees Remove worktree. Open
+ * folder (the project picker) sits between the Active list and the folders; a footer holds the
+ * connection and Settings.
+ * `action` fills the titlebar row: the shell's toggle and its keyboard shortcuts button, or the
+ * sheet's close; `onSelect` runs whenever a row, an Active row, "+", a picked folder or Settings
+ * is picked. Docked (`data-region="side"`), the titlebar row takes the sidebar's chrome
+ * (`--chrome-sidebar`), the sidebar's own surface: under Window Controls Overlay the traffic
+ * lights sit on it, on `theme-color` (`--surface-chrome`, the sidebar's).
  */
 export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: () => void }) {
   const { loaded, branches, sidebar } = useLive(
@@ -304,6 +417,9 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
   const [pickerOpen, setPickerOpen] = useState(false);
   const now = useNow(RELATIVE_TIME_TICK_MS);
   const folders = useSelectFolder();
+  const conversation = useOpenConversation();
+  const start = useOpenAgent();
+  const busy = folders.busy || start.isPending;
   const picked = useCallback(() => onSelect?.(), [onSelect]);
 
   const groups = useOverviewGroups();
@@ -388,7 +504,7 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
       group.repo === folders.current ||
       group.worktrees.some((worktree) => worktree.cwd === folders.current);
     return (
-      <RepoHeader
+      <GroupHeader
         key={`repo:${group.repo}`}
         label={group.label}
         collapsed={isCollapsed}
@@ -442,7 +558,67 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
             />
           );
         })}
-      </RepoHeader>
+      </GroupHeader>
+    );
+  };
+
+  const folderItem = (group: Extract<SidebarGroup, { kind: "folder" }>) => {
+    const isCollapsed = collapsed.has(group.cwd);
+    const starting =
+      start.isPending &&
+      start.variables !== undefined &&
+      "cwd" in start.variables &&
+      start.variables.cwd === group.cwd;
+    return (
+      <GroupHeader
+        key={`folder:${group.cwd}`}
+        label={group.label}
+        collapsed={isCollapsed}
+        onToggle={
+          group.missing ? undefined : () => setSidebar({ collapsed: { [group.cwd]: !isCollapsed } })
+        }
+        title={
+          <FolderTitle
+            kind="folder"
+            label={group.label}
+            path={group.cwd}
+            branch={liveBranch(branches, group.cwd, group.items)}
+            missing={group.missing}
+            marks={isCollapsed ? marksOf([group.cwd], group.items) : []}
+          />
+        }
+        current={isCollapsed && group.cwd === folders.current}
+        actions={
+          !group.missing && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              disabled={busy}
+              aria-label={`New conversation in ${group.label}`}
+              onClick={() => {
+                start.mutate({ cwd: group.cwd });
+                picked();
+              }}
+            >
+              {starting ? <LoaderIcon className="animate-spin" /> : <PlusIcon />}
+            </Button>
+          )
+        }
+      >
+        {group.items.map((row) => (
+          <ConversationItem
+            key={row.key}
+            row={row}
+            folder={group.label}
+            time={formatRelative(row.recency.at, now)}
+            current={row.agent !== undefined && row.agent.id === currentId}
+            pending={conversation.pending?.key === row.key}
+            busy={busy}
+            onOpen={conversation.open}
+            onSelect={picked}
+          />
+        ))}
+      </GroupHeader>
     );
   };
 
@@ -503,28 +679,7 @@ export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: (
         )}
         {groups.length > 0 && (
           <ul aria-label="Folders" className="flex flex-col gap-0.5 pt-5">
-            {groups.map((group) =>
-              group.kind === "folder" ? (
-                <FolderRow
-                  key={`folder:${group.cwd}`}
-                  title={
-                    <FolderTitle
-                      kind="folder"
-                      label={group.label}
-                      path={group.cwd}
-                      branch={liveBranch(branches, group.cwd, group.items)}
-                      missing={group.missing}
-                      marks={marksOf([group.cwd], group.items)}
-                    />
-                  }
-                  current={group.cwd === folders.current}
-                  disabled={folders.busy}
-                  onSelect={selectFolder(plainFolder(group))}
-                />
-              ) : (
-                repoItem(group)
-              ),
-            )}
+            {groups.map((group) => (group.kind === "folder" ? folderItem(group) : repoItem(group)))}
           </ul>
         )}
       </div>

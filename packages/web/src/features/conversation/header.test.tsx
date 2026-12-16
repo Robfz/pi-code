@@ -11,12 +11,16 @@ import { makeAgent } from "@/test/fixtures";
 import { type FetchCall, hydratedStore, renderWithStore, stubFetch } from "@/test/render";
 import { ConversationHeader } from "./header";
 
-const CWD = "/home/me/project";
+/** A linked worktree: a plain folder has no tabs. */
+const REPO = "/home/me/pi-code";
+const CWD = `${REPO}/wt`;
+const layout: RepoLayout = { repo: REPO, role: "worktree", main: `${REPO}/main`, worktrees: REPO };
 
 function session(patch: Partial<SessionSummary> & { file: string }): StreamedSession {
   return {
     id: patch.file,
     cwd: CWD,
+    layout,
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
     ...patch,
@@ -28,18 +32,28 @@ const at = (day: number) => `2026-01-0${day}T00:00:00.000Z`;
 /** In creation order: Exited (day 1), Current (day 2), Past session (day 3), Other live (day 4). */
 const current = makeAgent({
   id: "a1",
+  cwd: CWD,
+  layout,
   sessionName: "Current",
   sessionFile: "/s/a1.jsonl",
   startedAt: at(9),
 });
 const exited = makeAgent({
   id: "a2",
+  cwd: CWD,
+  layout,
   sessionName: "Exited",
   sessionFile: "/s/a2.jsonl",
   status: "exited",
   startedAt: at(9),
 });
-const other = makeAgent({ id: "a4", sessionName: "Other live", startedAt: at(4) });
+const other = makeAgent({
+  id: "a4",
+  cwd: CWD,
+  layout,
+  sessionName: "Other live",
+  startedAt: at(4),
+});
 const elsewhere = makeAgent({ id: "a5", cwd: "/home/me/elsewhere", sessionName: "Elsewhere" });
 const sessions = [
   session({ file: "/s/a2.jsonl", createdAt: at(1) }),
@@ -155,7 +169,11 @@ describe("ConversationHeader tabs", () => {
 
   it("disables sessions and exited agents in a missing folder, keeping their ×; no +", async () => {
     await renderHeader({
-      listed: sessions.map((s) => ({ ...s, missing: true as const })),
+      listed: sessions.map((s) => ({
+        ...s,
+        missing: true as const,
+        layout: { ...layout, missing: true as const },
+      })),
     });
     expect(selector("Exited")).toBeDisabled();
     expect(selector("Past session")).toBeDisabled();
@@ -268,7 +286,7 @@ describe("ConversationHeader tabs", () => {
           ? [201, { agent: makeAgent({ id: "a7" }) }]
           : undefined,
     });
-    const plus = within(strip()).getByRole("button", { name: "New conversation in project" });
+    const plus = within(strip()).getByRole("button", { name: "New conversation in pi-code/wt" });
     expect(plus.previousElementSibling).toBe(tab("Other live"));
     await user.click(plus);
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a7"));
@@ -284,12 +302,27 @@ describe("ConversationHeader tabs", () => {
   });
 
   it("offers no + in a container", async () => {
-    const repo = "/home/me/pi-code";
-    const layout: RepoLayout = { repo, role: "container", main: `${repo}/main`, worktrees: repo };
-    const legacy = makeAgent({ id: "a1", cwd: repo, sessionName: "Legacy", layout });
+    const legacy = makeAgent({
+      id: "a1",
+      cwd: REPO,
+      sessionName: "Legacy",
+      layout: { ...layout, role: "container" },
+    });
     await renderHeader({ agent: legacy, agents: [legacy], listed: [] });
     expect(tabs().map((t) => t.textContent)).toEqual(["Legacy"]);
     expect(screen.queryByRole("button", { name: /^New conversation in/ })).toBeNull();
+  });
+
+  it("has no tabs in a plain folder, whose conversations the sidebar lists", async () => {
+    const plain = makeAgent({ id: "a1", cwd: "/home/me/plain", sessionName: "Plain" });
+    const sibling = makeAgent({ id: "a3", cwd: "/home/me/plain", sessionName: "Sibling" });
+    await renderHeader({ agent: plain, agents: [plain, sibling], listed: [] });
+    expect(screen.queryByRole("navigation", { name: "Conversation tabs" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^New conversation in/ })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Plain");
+    // The toggle keeps the row's right end.
+    const toggle = screen.getByRole("button", { name: "Toggle side pane" });
+    expect(toggle.previousElementSibling).toHaveClass("flex-1");
   });
 
   it("has no menu, Fork, Compact, density, connection or run state", async () => {
@@ -340,7 +373,7 @@ describe("ConversationHeader on phones", () => {
     await renderHeader();
     expect(screen.getAllByRole("button", { name: /^Delete / })).toHaveLength(1);
     expect(within(tab("Current")).getByRole("button", { name: "Delete Current" })).toBeVisible();
-    const plus = screen.getByRole("button", { name: "New conversation in project" });
+    const plus = screen.getByRole("button", { name: "New conversation in pi-code/wt" });
     const pane = screen.getByRole("link", { name: "Side pane" });
     expect(strip()).not.toContainElement(plus);
     expect(strip().nextElementSibling).toBe(plus);
@@ -351,7 +384,11 @@ describe("ConversationHeader on phones", () => {
 
   it("keeps × on the tabs that don't open, a missing folder's", async () => {
     await renderHeader({
-      listed: sessions.map((s) => ({ ...s, missing: true as const })),
+      listed: sessions.map((s) => ({
+        ...s,
+        missing: true as const,
+        layout: { ...layout, missing: true as const },
+      })),
     });
     expect(
       screen.getAllByRole("button", { name: /^Delete / }).map((b) => b.getAttribute("aria-label")),

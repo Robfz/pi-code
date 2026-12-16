@@ -107,8 +107,23 @@ const folder = (label: string) => {
   if (!found) throw new Error(`no folder row ${label}`);
   return found;
 };
-/** A row's select button (or, on a plain repo header, its collapse toggle). */
+/** A row's select button (or, on a collapsible header whose title toggles, its toggle). */
 const open = (label: string) => folder(label).querySelector("button") as HTMLButtonElement;
+/** The tree's group (a repo or a plain folder) whose header is labelled `label`. */
+const group = (label: string) =>
+  folder(label).closest('[data-testid="sidebar-group"]') as HTMLElement;
+/** The conversation rows under the plain folder labelled `label`. */
+const rows = (label: string) => within(group(label)).queryAllByTestId("sidebar-row");
+const titleOf = (row: HTMLElement) => within(row).getByTestId("sidebar-row-title").textContent;
+const titles = (label: string) => rows(label).map(titleOf);
+/** The row titled `title` under the plain folder `label`. */
+const row = (label: string, title: string) => {
+  const found = rows(label).find((r) => titleOf(r) === title);
+  if (!found) throw new Error(`no row ${title} under ${label}`);
+  return found;
+};
+/** A row's link or button. */
+const opener = (label: string, title: string) => row(label, title).firstElementChild as HTMLElement;
 const labels = () =>
   within(tree())
     .queryAllByTestId("sidebar-folder-label")
@@ -132,7 +147,7 @@ const layout = (role: RepoLayout["role"], missing = false): RepoLayout => ({
 });
 
 describe("Sidebar tree", () => {
-  it("lists folders, not their conversations; live agents only under Active", async () => {
+  it("lists a plain folder's conversations under it, live agents also under Active", async () => {
     await renderSidebar();
     baseline(
       [
@@ -158,10 +173,12 @@ describe("Sidebar tree", () => {
       {},
       { f1: [makePr({ number: 42 })] },
     );
-    await within(nav()).findByText("Desktop design doc");
+    await within(nav()).findByText("Refactor catalog");
     expect(labels()).toEqual(["pi-code", "phoenix/phoenix", "Kepi/phoenix"]);
-    expect(within(tree()).queryByText("Refactor catalog")).toBeNull();
-    expect(within(tree()).queryByText("Desktop design doc")).toBeNull();
+    // Each folder's conversations in row order (the latest-active first).
+    expect(titles("pi-code")).toEqual(["Desktop design doc", "Refactor catalog"]);
+    expect(titles("phoenix/phoenix")).toEqual(["Old phoenix"]);
+    expect(titles("Kepi/phoenix")).toEqual(["Phoenix"]);
     // The branch shows only beside a folder with a live agent.
     expect(within(folder("pi-code")).getByText("main")).toBeInTheDocument();
     expect(within(tree()).queryByText("stale")).toBeNull();
@@ -170,27 +187,48 @@ describe("Sidebar tree", () => {
       "/home/me/pi-code",
     );
 
+    // A tree row: mark, title and last prompt; no PR chip, no folder label. A live agent's links.
+    const design = row("pi-code", "Desktop design doc");
+    expect(opener("pi-code", "Desktop design doc")).toHaveAttribute("href", "/agents/a1");
+    expect(design).not.toHaveTextContent("#42");
+    expect(within(design).queryByText("pi-code")).toBeNull();
+    expect(within(design).getByText("3m ago")).toBeInTheDocument();
+    expect(within(design).getByRole("img", { name: "Idle" })).toBeInTheDocument();
+    expect(opener("pi-code", "Refactor catalog").tagName).toBe("BUTTON");
+    expect(within(row("pi-code", "Refactor catalog")).queryByRole("img")).toBeNull();
+
     // Active: mark, title, folder label and last prompt; no PR chip, no ×.
-    const row = within(active()).getByRole("link", { name: /Desktop design doc/ });
-    expect(row).toHaveAttribute("href", "/agents/a1");
-    expect(row).not.toHaveTextContent("#42");
-    expect(within(row).getByText("pi-code")).toBeInTheDocument();
-    expect(within(row).getByText("3m ago")).toBeInTheDocument();
-    expect(within(row).getByRole("img", { name: "Idle" })).toBeInTheDocument();
+    const activeRow = within(active()).getByRole("link", { name: /Desktop design doc/ });
+    expect(activeRow).toHaveAttribute("href", "/agents/a1");
+    expect(activeRow).not.toHaveTextContent("#42");
+    expect(within(activeRow).getByText("pi-code")).toBeInTheDocument();
+    expect(within(activeRow).getByText("3m ago")).toBeInTheDocument();
+    expect(within(activeRow).getByRole("img", { name: "Idle" })).toBeInTheDocument();
     expect(within(active()).queryAllByRole("button")).toEqual([]);
   });
 
-  it("has no search, New conversation, per-row + or ×", async () => {
+  it("has no search or New conversation; a plain folder has + and a × on each row", async () => {
     await renderSidebar();
     baseline(
       [makeAgent({ id: "a1", sessionName: "Running" })],
-      [session({ file: "f", name: "Past" })],
+      [session({ file: "f", name: "Past", lastPromptAt: recent(1) })],
     );
-    await within(nav()).findByText("Running");
+    await waitFor(() => expect(titles("project")).toEqual(["Past", "Running"]));
     expect(within(nav()).queryByRole("searchbox")).toBeNull();
     expect(within(nav()).queryByRole("button", { name: "New conversation" })).toBeNull();
-    expect(within(nav()).queryByRole("button", { name: /^New conversation in/ })).toBeNull();
-    expect(within(nav()).queryByRole("button", { name: /^(Delete|Stop)/ })).toBeNull();
+    expect(
+      within(folder("project")).getByRole("button", { name: "New conversation in project" }),
+    ).toBeEnabled();
+    expect(
+      within(group("project"))
+        .getAllByRole("button", { name: /^Delete/ })
+        .map((button) => button.getAttribute("aria-label")),
+    ).toEqual(["Delete Past (project)", "Delete Running (project)"]);
+    // With a fine pointer the × shows on the current, hovered or focused row only.
+    expect(within(row("project", "Past")).getByRole("button", { name: /^Delete/ })).toHaveClass(
+      "pointer-fine:not-group-hover/row:not-group-has-focus-visible/row:opacity-0",
+    );
+    expect(within(active()).queryAllByRole("button")).toEqual([]);
   });
 
   it("shows Loading… until the baseline, then No conversations yet. without groups", async () => {
@@ -200,22 +238,28 @@ describe("Sidebar tree", () => {
     expect(await within(nav()).findByText("No conversations yet.")).toBeInTheDocument();
   });
 
-  it("marks each folder with its conversations' Working and most urgent status", async () => {
+  it("marks a collapsed folder with its conversations' Working and most urgent status", async () => {
     await renderSidebar();
-    baseline([
-      makeAgent({ id: "w", cwd: "/home/me/alpha", isStreaming: true }),
-      makeAgent({ id: "f", cwd: "/home/me/alpha", attention: "failed" }),
-      makeAgent({ id: "i", cwd: "/home/me/alpha", attention: "input" }),
-      makeAgent({ id: "d", cwd: "/home/me/beta", attention: "finished" }),
-      makeAgent({ id: "x", cwd: "/home/me/gamma", status: "exited" }),
-    ]);
+    baseline(
+      [
+        makeAgent({ id: "w", cwd: "/home/me/alpha", isStreaming: true }),
+        makeAgent({ id: "f", cwd: "/home/me/alpha", attention: "failed" }),
+        makeAgent({ id: "i", cwd: "/home/me/alpha", attention: "input" }),
+        makeAgent({ id: "d", cwd: "/home/me/beta", attention: "finished" }),
+        makeAgent({ id: "x", cwd: "/home/me/gamma", status: "exited" }),
+      ],
+      [],
+      {},
+      { collapsed: ["/home/me/alpha", "/home/me/beta", "/home/me/gamma"] },
+    );
     await waitFor(() => expect(labels()).toHaveLength(3));
     expect(marks("alpha")).toEqual(["Working", "Needs input"]);
     expect(marks("beta")).toEqual(["Finished"]);
     expect(marks("gamma")).toEqual([]);
+    expect(rows("alpha")).toEqual([]);
   });
 
-  it("refreshes the Active rows' times every minute", async () => {
+  it("refreshes the rows' times every minute", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       await renderSidebar();
@@ -224,74 +268,186 @@ describe("Sidebar tree", () => {
         [session({ file: "f", lastPromptAt: recent(1) })],
       );
       expect(await within(active()).findByText("1m ago")).toBeInTheDocument();
+      expect(within(row("project", "Running")).getByText("1m ago")).toBeInTheDocument();
       act(() => vi.advanceTimersByTime(RELATIVE_TIME_TICK_MS));
       expect(await within(active()).findByText("2m ago")).toBeInTheDocument();
+      expect(within(row("project", "Running")).getByText("2m ago")).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
   });
 });
 
-describe("Sidebar selection", () => {
-  it("opens a live latest-active conversation", async () => {
+describe("Sidebar plain folders", () => {
+  it("open a live conversation from its row", async () => {
     const { router } = await renderSidebar();
-    baseline(
-      [makeAgent({ id: "old", sessionFile: "fo" }), makeAgent({ id: "new", sessionFile: "fn" })],
-      [
-        session({ file: "fo", lastPromptAt: recent(60) }),
-        session({ file: "fn", lastPromptAt: recent(1) }),
-      ],
-    );
-    await userEvent.setup().click(await waitFor(() => open("project")));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/new"));
+    baseline([
+      makeAgent({ id: "one", sessionName: "One" }),
+      makeAgent({ id: "two", sessionName: "Two" }),
+    ]);
+    await userEvent.setup().click(await waitFor(() => opener("project", "Two")));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/two"));
   });
 
-  it("restarts an exited latest-active agent, spinning and disabling rows meanwhile", async () => {
+  it("restart an exited agent from its row, spinning it and disabling rows meanwhile", async () => {
     const { router, calls } = await renderSidebar("/", (call) =>
       call.url === "/api/agents/x/restart"
         ? [200, { agent: makeAgent({ id: "x", status: "starting" }) }]
         : undefined,
     );
     baseline([
-      makeAgent({ id: "x", status: "exited" }),
-      makeAgent({ id: "other", cwd: "/home/me/other", status: "exited" }),
+      makeAgent({ id: "x", sessionName: "Exited", status: "exited" }),
+      makeAgent({ id: "other", cwd: "/home/me/other", sessionName: "Other", status: "exited" }),
     ]);
     const held = holdFetch((input) => String(input).includes("/restart"));
     const user = userEvent.setup();
-    await user.click(await waitFor(() => open("project")));
-    await waitFor(() => expect(marks("project")).toEqual(["Working"]));
-    expect(open("other")).toBeDisabled();
+    await user.click(await waitFor(() => opener("project", "Exited")));
+    await waitFor(() =>
+      expect(within(row("project", "Exited")).getByRole("img", { name: "Working" })).toBeVisible(),
+    );
+    expect(opener("other", "Other")).toBeDisabled();
+    expect(
+      within(folder("other")).getByRole("button", { name: /^New conversation/ }),
+    ).toBeDisabled();
     held[0]?.();
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/x"));
     expect(calls.some((c) => c.url === "/api/agents/x/restart" && c.method === "POST")).toBe(true);
   });
 
-  it("resumes a past session, then shows it", async () => {
+  it("resume a past session from its row, then show it", async () => {
     const { router, calls } = await renderSidebar("/", (call) =>
       call.url === "/api/agents" && call.method === "POST"
         ? [201, { agent: makeAgent({ id: "r1", status: "starting" }) }]
         : undefined,
     );
-    baseline([], [session({ file: "/s/past.jsonl", lastPromptAt: recent(5) })]);
-    await userEvent.setup().click(await waitFor(() => open("project")));
+    baseline([], [session({ file: "/s/past.jsonl", name: "Past", lastPromptAt: recent(5) })]);
+    await userEvent.setup().click(await waitFor(() => opener("project", "Past")));
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/r1"));
     expect(calls.find((c) => c.url === "/api/agents")?.body).toEqual({
       sessionFile: "/s/past.jsonl",
     });
   });
 
-  it("toasts a failed restart and stays put", async () => {
+  it("toast a failed restart and stay put", async () => {
     const { router } = await renderSidebar("/", (call) =>
       call.url === "/api/agents/x/restart"
         ? [409, { error: { code: "session_owned", message: "session is open elsewhere" } }]
         : undefined,
     );
-    baseline([makeAgent({ id: "x", status: "exited" })]);
-    await userEvent.setup().click(await waitFor(() => open("project")));
+    baseline([makeAgent({ id: "x", sessionName: "Exited", status: "exited" })]);
+    await userEvent.setup().click(await waitFor(() => opener("project", "Exited")));
     expect(await screen.findByText("session is open elsewhere")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/");
   });
 
+  it("start a conversation from +, then show it", async () => {
+    const { router, calls } = await renderSidebar("/", (call) =>
+      call.url === "/api/agents" && call.method === "POST"
+        ? [201, { agent: makeAgent({ id: "n1", status: "starting" }) }]
+        : undefined,
+    );
+    baseline([], [session({ file: "/s/past.jsonl", name: "Past" })]);
+    const held = holdFetch(
+      (input, init) => new URL(String(input)).pathname === "/api/agents" && init?.method === "POST",
+    );
+    const user = userEvent.setup();
+    const plus = await waitFor(() =>
+      within(folder("project")).getByRole("button", { name: "New conversation in project" }),
+    );
+    await user.click(plus);
+    await waitFor(() => expect(plus).toBeDisabled());
+    expect(opener("project", "Past")).toBeDisabled();
+    held[0]?.();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/n1"));
+    expect(calls.find((c) => c.url === "/api/agents")?.body).toEqual({ cwd: "/home/me/project" });
+  });
+
+  it("collapse from the header, stored on the server, showing hidden marks meanwhile", async () => {
+    const { calls } = await renderSidebar();
+    baseline([makeAgent({ id: "w", sessionName: "Busy", isStreaming: true })]);
+    const user = userEvent.setup();
+    await waitFor(() => expect(titles("project")).toEqual(["Busy"]));
+    expect(open("project")).toHaveAttribute("aria-expanded", "true");
+    // Expanded, the rows carry their own marks.
+    expect(marks("project")).toEqual([]);
+    await user.click(open("project"));
+    await waitFor(() => expect(rows("project")).toEqual([]));
+    expect(patches(calls)).toEqual([{ collapsed: { "/home/me/project": true } }]);
+    expect(marks("project")).toEqual(["Working"]);
+    await user.click(open("project"));
+    await waitFor(() => expect(titles("project")).toEqual(["Busy"]));
+    expect(patches(calls).at(-1)).toEqual({ collapsed: { "/home/me/project": false } });
+  });
+
+  it("delete a row's conversation after confirming", async () => {
+    const { calls } = await renderSidebar("/", (call) =>
+      call.method === "DELETE" ? [204, null] : undefined,
+    );
+    baseline([], [session({ file: "/s/past.jsonl", name: "Past" })]);
+    const user = userEvent.setup();
+    await user.click(await within(nav()).findByRole("button", { name: "Delete Past (project)" }));
+    const dialog = await screen.findByRole("dialog", { name: "Delete Past?" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === "DELETE").map((c) => [c.url, c.body])).toEqual([
+        ["/api/sessions", { file: "/s/past.jsonl" }],
+      ]),
+    );
+  });
+
+  it("in a missing folder: no toggle or +, only live rows open, every row deletes", async () => {
+    await renderSidebar();
+    const gone = "/home/me/gone";
+    baseline(
+      [makeAgent({ id: "live", cwd: gone, sessionName: "Live", sessionFile: "gl" })],
+      [
+        session({ file: "gl", cwd: gone, lastPromptAt: recent(1), missing: true }),
+        session({ file: "gp", cwd: gone, name: "Past", missing: true }),
+      ],
+    );
+    await waitFor(() => expect(titles("gone")).toEqual(["Live", "Past"]));
+    expect(within(folder("gone")).getByText("missing")).toBeVisible();
+    expect(within(folder("gone")).queryAllByRole("button")).toEqual([]);
+    expect(opener("gone", "Live")).toHaveAttribute("href", "/agents/live");
+    expect(opener("gone", "Past")).toBeDisabled();
+    expect(
+      within(row("gone", "Past")).getByRole("button", { name: "Delete Past (gone)" }),
+    ).toBeEnabled();
+  });
+
+  it("highlight the open conversation's row, and a collapsed folder's header holding it", async () => {
+    await renderSidebar("/agents/a1");
+    baseline([
+      makeAgent({ id: "a1", cwd: "/home/me/alpha", sessionName: "A one" }),
+      makeAgent({ id: "a2", cwd: "/home/me/alpha", sessionName: "A two" }),
+      makeAgent({ id: "b1", cwd: "/home/me/beta", sessionName: "B one" }),
+    ]);
+    await waitFor(() => expect(opener("alpha", "A one")).toHaveAttribute("aria-current", "page"));
+    expect(row("alpha", "A one")).toHaveClass("bg-sidebar-accent");
+    expect(opener("alpha", "A two")).not.toHaveAttribute("aria-current");
+    expect(opener("beta", "B one")).not.toHaveAttribute("aria-current");
+    expect(open("alpha")).not.toHaveAttribute("aria-current");
+    await userEvent.setup().click(open("alpha"));
+    await waitFor(() => expect(open("alpha")).toHaveAttribute("aria-current", "page"));
+    expect(open("beta")).not.toHaveAttribute("aria-current");
+  });
+
+  it("uncollapse the folder of the conversation it opens", async () => {
+    const { calls } = await renderSidebar("/agents/a1");
+    baseline(
+      [makeAgent({ id: "a1", sessionName: "Open" })],
+      [],
+      {},
+      {
+        collapsed: ["/home/me/project"],
+      },
+    );
+    await waitFor(() => expect(titles("project")).toEqual(["Open"]));
+    expect(patches(calls)).toEqual([{ collapsed: { "/home/me/project": false } }]);
+  });
+});
+
+describe("Sidebar selection", () => {
   it("starts a conversation in a folder without any, then shows it", async () => {
     const { router, calls } = await renderSidebar("/", (call) =>
       call.url === "/api/agents" && call.method === "POST"
@@ -304,7 +460,6 @@ describe("Sidebar selection", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/n1"));
     expect(calls.find((c) => c.url === "/api/agents")?.body).toEqual({ cwd: `${R}/main` });
   });
-
   it("in a missing folder opens only a live latest-active conversation, else /folder", async () => {
     const { router, calls } = await renderSidebar();
     baseline(
@@ -341,12 +496,31 @@ describe("Sidebar selection", () => {
     expect(calls.filter((c) => c.method === "POST" && !c.url.endsWith("/ack"))).toEqual([]);
   });
 
+  it("opens a checkout's latest-active conversation, restarting it; rows off meanwhile", async () => {
+    const { router } = await renderSidebar("/", (call) =>
+      call.url === "/api/agents/x/restart"
+        ? [200, { agent: makeAgent({ id: "x", cwd: `${R}/wt`, status: "starting" }) }]
+        : undefined,
+    );
+    baseline([
+      makeAgent({ id: "x", cwd: `${R}/wt`, status: "exited", layout: layout("worktree") }),
+      makeAgent({ id: "m", cwd: `${R}/main`, status: "exited", layout: layout("main") }),
+    ]);
+    const held = holdFetch((input) => String(input).includes("/restart"));
+    const user = userEvent.setup();
+    await user.click(await waitFor(() => open("wt")));
+    await waitFor(() => expect(marks("wt")).toEqual(["Working"]));
+    expect(open("main")).toBeDisabled();
+    held[0]?.();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/x"));
+  });
+
   it("highlights the current folder; selecting it changes nothing", async () => {
     const { router, calls } = await renderSidebar("/agents/a1");
     baseline([
-      makeAgent({ id: "a1", cwd: "/home/me/alpha" }),
-      makeAgent({ id: "b1", cwd: "/home/me/beta" }),
-      makeAgent({ id: "a2", cwd: "/home/me/alpha", startedAt: recent(0) }),
+      makeAgent({ id: "a1", cwd: `${R}/alpha`, layout: layout("worktree") }),
+      makeAgent({ id: "b1", cwd: `${R}/beta`, layout: layout("worktree") }),
+      makeAgent({ id: "a2", cwd: `${R}/alpha`, layout: layout("worktree"), startedAt: recent(0) }),
     ]);
     await waitFor(() => expect(open("alpha")).toHaveAttribute("aria-current", "page"));
     expect(folder("alpha")).toHaveClass("bg-sidebar-accent");
@@ -357,8 +531,14 @@ describe("Sidebar selection", () => {
     expect(calls.filter((c) => c.method === "POST" && !c.url.endsWith("/ack"))).toEqual([]);
   });
 
-  it("closes the sheet through onSelect on a row, an Active row and Settings", async () => {
-    stubFetch((call) => (call.url === "/api/sessions" ? [200, { sessions: [] }] : undefined));
+  it("closes the sheet through onSelect on a row, +, an Active row and Settings", async () => {
+    stubFetch((call) => {
+      if (call.url === "/api/sessions") return [200, { sessions: [] }];
+      if (call.url === "/api/agents" && call.method === "POST") {
+        return [201, { agent: makeAgent({ id: "n1", status: "starting" }) }];
+      }
+      return undefined;
+    });
     const onSelect = vi.fn();
     const rootRoute = createRootRoute({
       component: () => (
@@ -379,10 +559,11 @@ describe("Sidebar selection", () => {
     await screen.findByRole("navigation", { name: "Conversations" });
     baseline([makeAgent({ id: "a1", sessionName: "Running" })]);
     const user = userEvent.setup();
-    await user.click(await within(nav()).findByRole("link", { name: /Running/ }));
-    await user.click(open("project"));
+    await user.click(await within(active()).findByRole("link", { name: /Running/ }));
+    await user.click(opener("project", "Running"));
+    await user.click(within(nav()).getByRole("button", { name: "New conversation in project" }));
     await user.click(within(nav()).getByRole("link", { name: "Settings" }));
-    expect(onSelect).toHaveBeenCalledTimes(3);
+    expect(onSelect).toHaveBeenCalledTimes(4);
   });
 });
 
@@ -434,7 +615,7 @@ describe("Sidebar with layout repos", () => {
   }
   const repo = () =>
     within(tree())
-      .getAllByTestId("sidebar-repo")
+      .getAllByTestId("sidebar-group")
       .find((li) => within(li).queryByText("pi-code") !== null) as HTMLElement;
 
   it("nests the main checkout and linked worktrees under a repo header", async () => {
@@ -471,15 +652,18 @@ describe("Sidebar with layout repos", () => {
       }),
     ).toBeVisible();
     expect(within(folder("main")).queryAllByRole("button")).toHaveLength(1);
-    expect(within(folder("dotfiles")).queryAllByRole("button")).toHaveLength(1);
+    // A plain folder: its toggle and "+".
+    expect(within(folder("dotfiles")).queryAllByRole("button")).toHaveLength(2);
+    expect(
+      within(folder("dotfiles")).getByRole("button", { name: "New conversation in dotfiles" }),
+    ).toBeVisible();
   });
 
-  it("collapses only repo headers, from the chevron when the title selects", async () => {
+  it("collapses repo headers, from the chevron when the title selects; checkouts don't", async () => {
     const { calls } = await renderSidebar();
     layoutBaseline();
     await waitFor(() => expect(labels()).toContain("old-spike"));
-    // Folder and checkout rows have no toggle.
-    for (const label of ["main", "worktree-support", "dotfiles"]) {
+    for (const label of ["main", "worktree-support"]) {
       expect(open(label)).not.toHaveAttribute("aria-expanded");
     }
     const user = userEvent.setup();

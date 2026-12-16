@@ -21,10 +21,14 @@ const layout = (role: RepoLayout["role"], missing = false): RepoLayout => ({
   ...(missing ? { missing: true as const } : {}),
 });
 
+/** A linked worktree, which has tabs (a plain folder has none). */
+const W = `${R}/notes`;
+
 function session(patch: Partial<SessionSummary> & { file: string }): SessionSummary {
   return {
     id: patch.file,
-    cwd: "/home/me/notes",
+    cwd: W,
+    layout: layout("worktree"),
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
     ...patch,
@@ -73,15 +77,24 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("FolderScreen", () => {
   it("a folder on disk: its tabs with none current, +, and one line; nothing starts", async () => {
-    const { calls } = renderApp(folderPath("/home/me/notes"));
+    const { calls } = renderApp(folderPath(W));
     baseline([], [session({ file: "/s/a.jsonl", name: "Draft" })]);
-    expect(await screen.findByText("No conversation open in notes")).toBeInTheDocument();
+    expect(await screen.findByText("No conversation open in pi-code/notes")).toBeInTheDocument();
     const tab = await within(strip()).findByRole("button", { name: "Draft" });
     expect(tab).not.toHaveAttribute("aria-current");
     expect(
-      within(strip()).getByRole("button", { name: "New conversation in notes" }),
+      within(strip()).getByRole("button", { name: "New conversation in pi-code/notes" }),
     ).toBeEnabled();
     expect(screen.queryByRole("button", { name: /^Toggle side pane/ })).toBeNull();
+    expect(starts(calls)).toEqual([]);
+  });
+
+  it("a plain folder: no tabs, and one line; nothing starts", async () => {
+    const plain = "/home/me/plain";
+    const { calls } = renderApp(folderPath(plain));
+    baseline([], [session({ file: "/s/p.jsonl", cwd: plain, layout: undefined, name: "Draft" })]);
+    expect(await screen.findByText("No conversation open in plain")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Conversation tabs" })).toBeNull();
     expect(starts(calls)).toEqual([]);
   });
 
@@ -132,15 +145,12 @@ describe("FolderScreen", () => {
       "Conversations start in a checkout: main or a linked worktree.",
       false,
     ],
-    ["a folder on disk", "/home/me/notes", undefined, "No conversation open in notes", true],
+    ["a folder on disk", W, layout("worktree"), "No conversation open in pi-code/notes", true],
   ])(
     "keeps %s as it was once its last conversation leaves the overview",
     async (_, cwd, kind, line, plus) => {
       renderApp(folderPath(cwd));
-      baseline(
-        [],
-        [session({ file: "/s/x.jsonl", cwd, name: "Last", ...(kind ? { layout: kind } : {}) })],
-      );
+      baseline([], [session({ file: "/s/x.jsonl", cwd, name: "Last", layout: kind })]);
       expect(await screen.findByText(line)).toBeInTheDocument();
       sendFrame({ type: "catalog", sessions: [] });
       await waitFor(() =>
@@ -162,7 +172,7 @@ describe("FolderScreen", () => {
 
   it("disables the tabs while a resume started from the sidebar runs, and the sidebar's rows while a tab's does", async () => {
     let release: () => void = () => {};
-    const { router, calls } = renderApp(folderPath("/home/me/notes"), [], (call) =>
+    const { router, calls } = renderApp(folderPath(W), [], (call) =>
       call.url === "/api/agents" && call.method === "POST"
         ? (new Promise<[number, unknown]>((resolve) => {
             release = () => resolve([201, { agent: makeAgent({ id: "a9" }) }]);
@@ -173,7 +183,7 @@ describe("FolderScreen", () => {
       [],
       [
         session({ file: "/s/a.jsonl", name: "Draft" }),
-        session({ file: "/s/o.jsonl", cwd: "/home/me/other", name: "Elsewhere" }),
+        session({ file: "/s/o.jsonl", cwd: `${R}/other`, name: "Elsewhere" }),
       ],
     );
     const folders = () => screen.getByRole("list", { name: "Folders" });
@@ -185,7 +195,7 @@ describe("FolderScreen", () => {
     release();
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a9"));
 
-    await router.navigate({ to: "/folder", search: { cwd: "/home/me/notes" } });
+    await router.navigate({ to: "/folder", search: { cwd: W } });
     await user.click(await within(strip()).findByRole("button", { name: "Draft" }));
     await waitFor(() => expect(starts(calls)).toHaveLength(2));
     const notes = within(folders()).getByRole("button", { name: /^notes/ });
@@ -203,7 +213,8 @@ describe("FolderScreen", () => {
   it("is where deleting the conversation on screen lands, its other tabs kept", async () => {
     const doomed = makeAgent({
       id: "a1",
-      cwd: "/home/me/notes",
+      cwd: W,
+      layout: layout("worktree"),
       sessionName: "Doomed",
       sessionFile: "/s/d.jsonl",
     });
@@ -220,8 +231,8 @@ describe("FolderScreen", () => {
       }),
     );
     await waitFor(() => expect(router.state.location.pathname).toBe("/folder"));
-    expect(router.state.location.search).toEqual({ cwd: "/home/me/notes" });
-    expect(await screen.findByText("No conversation open in notes")).toBeInTheDocument();
+    expect(router.state.location.search).toEqual({ cwd: W });
+    expect(await screen.findByText("No conversation open in pi-code/notes")).toBeInTheDocument();
     expect(within(strip()).getByRole("button", { name: "Kept" })).not.toHaveAttribute(
       "aria-current",
     );
@@ -229,7 +240,7 @@ describe("FolderScreen", () => {
   });
 
   it.each([
-    ["a folder on disk, with +", "/home/me/notes", undefined, "No conversation open in notes", 1],
+    ["a folder on disk, with +", W, layout("worktree"), "No conversation open in pi-code/notes", 1],
     ["a missing folder", `${R}/old`, layout("worktree", true), "This folder is gone from disk.", 0],
   ])(
     "shows %s after deleting its last conversation, the overview dropping it first",
@@ -239,7 +250,7 @@ describe("FolderScreen", () => {
         cwd,
         sessionName: "Last",
         sessionFile: "/s/l.jsonl",
-        ...(kind ? { layout: kind } : {}),
+        layout: kind,
       });
       // The server closes the agent and refreshes the catalog before answering the DELETE.
       const { router } = renderApp("/agents/a1", [last], (call) => {
@@ -248,7 +259,7 @@ describe("FolderScreen", () => {
         sendFrame({ type: "catalog", sessions: [] });
         return [204, null];
       });
-      baseline([last], [session({ file: "/s/l.jsonl", cwd, ...(kind ? { layout: kind } : {}) })]);
+      baseline([last], [session({ file: "/s/l.jsonl", cwd, layout: kind })]);
       const user = userEvent.setup();
       await user.click(await screen.findByRole("button", { name: "Delete Last" }));
       await user.click(

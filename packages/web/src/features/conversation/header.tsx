@@ -63,7 +63,8 @@ function PaneToggle({ agentId }: { agentId: string }) {
 /**
  * One title-bar row (`titlebar`): Home and the conversations sheet below the desktop breakpoint,
  * the page's visually hidden heading, then the folder's tabs (`agentId` the current one) and
- * `trailing`. `inert` while a scoped sheet covers it.
+ * `trailing`. A plain folder has no tabs: the sidebar lists its conversations. `inert` while a
+ * scoped sheet covers it.
  */
 export function TabsHeader({
   folder,
@@ -87,15 +88,19 @@ export function TabsHeader({
       <HomeBackButton />
       {!desktop && <SidebarSheet />}
       <h1 className="sr-only">{title}</h1>
-      <ConversationTabs folder={folder} agentId={agentId} />
+      {folder?.kind === "folder" ? (
+        <div className="flex-1" />
+      ) : (
+        <ConversationTabs folder={folder} agentId={agentId} />
+      )}
       {trailing}
     </header>
   );
 }
 
 /**
- * The conversation's header: the tabs of its folder, then the side-pane toggle. The title stays
- * the page's heading, visually hidden.
+ * The conversation's header: the tabs of its folder (none for a plain folder), then the
+ * side-pane toggle. The title stays the page's heading, visually hidden.
  */
 export function ConversationHeader({ inert }: { inert?: boolean }) {
   const agentId = useConversation((s) => s.agentId);

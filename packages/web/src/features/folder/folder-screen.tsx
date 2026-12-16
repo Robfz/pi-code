@@ -27,10 +27,11 @@ function useLastKnownFolder(cwd: string): SidebarFolder | undefined {
 }
 
 /**
- * `/folder?cwd=`: a folder with no tab selected, for a missing folder, a container's legacy
+ * `/folder?cwd=`: a folder with no conversation open, for a missing folder, a container's legacy
  * conversations, or after deleting the conversation on screen. The header holds the folder's tabs
- * ("+" where the strip offers it, never for a folder the overview hasn't shown); the body is one
- * muted line. Nothing starts pi on arrival.
+ * ("+" where the strip offers it, never for a folder the overview hasn't shown), except for a
+ * plain folder, whose conversations the sidebar lists; the body is one muted line. Nothing starts
+ * pi on arrival.
  */
 export function FolderScreen({ cwd }: { cwd: string }) {
   const folder = useLastKnownFolder(cwd);
