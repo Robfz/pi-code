@@ -247,10 +247,9 @@ describe("desktop shell (≥1024px)", () => {
     });
   });
 
-  it("has no back-to-Home chevron on settings and sessions", async () => {
+  it("has a back chevron on settings, none on sessions", async () => {
     renderApp("/settings", { desktop: true });
-    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Home" })).toBeNull();
+    expect(await screen.findByRole("link", { name: "Back" })).toHaveAttribute("href", "/");
     cleanup();
     renderApp("/sessions", { desktop: true });
     expect(await screen.findByRole("heading", { name: "Sessions" })).toBeInTheDocument();
@@ -326,9 +325,9 @@ describe("phone shell (<1024px)", () => {
     expect(screen.getByRole("status")).toHaveTextContent("⌘K B: not a command");
   });
 
-  it("has back-to-Home chevrons on settings and sessions", async () => {
+  it("has back chevrons on settings and sessions", async () => {
     renderApp("/settings", { desktop: false });
-    expect(await screen.findByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    expect(await screen.findByRole("link", { name: "Back" })).toHaveAttribute("href", "/");
     cleanup();
     renderApp("/sessions", { desktop: false });
     expect(await screen.findByRole("link", { name: "Home" })).toHaveAttribute("href", "/");

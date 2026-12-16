@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BellIcon, BellOffIcon, LoaderIcon } from "lucide-react";
+import { Link, useCanGoBack, useRouter } from "@tanstack/react-router";
+import { BellIcon, BellOffIcon, ChevronLeftIcon, LoaderIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
@@ -250,9 +251,32 @@ function AboutSection() {
   );
 }
 
+/**
+ * Back to the page Settings was opened from, on desktop too (it has no place in the sidebar to
+ * return to); Home when there is none, as when the app opens on Settings.
+ */
+function BackButton() {
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  if (canGoBack) {
+    return (
+      <Button variant="ghost" size="icon" aria-label="Back" onClick={() => router.history.back()}>
+        <ChevronLeftIcon />
+      </Button>
+    );
+  }
+  return (
+    <Button variant="ghost" size="icon" asChild>
+      <Link to="/" aria-label="Back">
+        <ChevronLeftIcon />
+      </Link>
+    </Button>
+  );
+}
+
 export function SettingsScreen() {
   return (
-    <PlaceholderScreen title="Settings">
+    <PlaceholderScreen title="Settings" back={<BackButton />}>
       <div className="flex flex-col gap-6 pb-8">
         <NotificationsSection />
         <DensitySection />

@@ -39,7 +39,8 @@ Home and the conversation are in the entry chunk; the other screens are lazy rou
 |---|---|---|
 | Sidebar | Docked left (280px), shown on load. One "Toggle sidebar" button, at the top of the sidebar while it is shown and alone in a collapsed rail while hidden; not persisted | Left sheet, opened from the "Conversations" button in the conversation header; closes when something is picked |
 | `/` | "Pick a conversation or start a new one" | Home: agents from `live`, recent sessions from `GET /api/sessions` |
-| Back chevron to Home | Hidden (conversation header, settings, sessions, "Conversation closed" and other placeholder screens) | Shown |
+| Back chevron to Home | Hidden (conversation header, sessions, "Conversation closed" and other placeholder screens) | Shown |
+| Back chevron on settings | Shown: back to the previous page (`useCanGoBack`), Home when settings is the first page | Same |
 | Settings | Sidebar footer | Home header, sidebar sheet footer |
 | Conversation column | Centred, `max-w-[46rem]` with `px-6`; fits the width beside the review pane while that is open | Centred, `max-w-[46rem]` with `px-4` |
 | Review panel | Pane beside the conversation (Changes, Files, Tree, then a tab per open PR), opened from the activity rail at the right edge, `/diff`, `/tree`, a `#N` reference or a sent message naming PRs | `/agents/$agentId/diff` page (Changes, Files, then the open PRs), from the header menu's Diff, `/diff` or a `#N` reference; the tree is its own page |
