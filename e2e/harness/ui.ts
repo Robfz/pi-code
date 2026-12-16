@@ -65,6 +65,31 @@ export function folderRow(page: Page, project: { name: string }): Locator {
     });
 }
 
+/** A plain folder's conversation row titled `title`, in the sidebar tree. */
+export function folderConversation(page: Page, project: { name: string }, title: string): Locator {
+  const header = page.getByTestId("sidebar-folder").filter({
+    has: page
+      .getByTestId("sidebar-folder-label")
+      .and(page.getByText(project.name, { exact: true })),
+  });
+  return sidebar(page)
+    .getByRole("list", { name: "Folders" })
+    .getByTestId("sidebar-group")
+    .filter({ has: header })
+    .getByTestId("sidebar-row")
+    .filter({
+      has: page.getByTestId("sidebar-row-title").and(page.getByText(title, { exact: true })),
+    });
+}
+
+/** The sidebar tree's row of a live agent, under its plain folder. */
+export function treeRow(page: Page, agentId: string): Locator {
+  return sidebar(page)
+    .getByRole("list", { name: "Folders" })
+    .getByTestId("sidebar-row")
+    .filter({ has: page.locator(`a[href="/agents/${agentId}"]`) });
+}
+
 /** The sidebar's Active row of a live agent. */
 export function activeRow(page: Page, agentId: string): Locator {
   return sidebar(page)
@@ -73,14 +98,9 @@ export function activeRow(page: Page, agentId: string): Locator {
     .filter({ has: page.locator(`a[href="/agents/${agentId}"]`) });
 }
 
-/** The conversation header's tab strip. */
+/** The conversation header's tab strip (a checkout's or container's; a plain folder has none). */
 export function conversationTabs(page: Page): Locator {
   return page.getByRole("navigation", { name: "Conversation tabs" });
-}
-
-/** The header's tab of the conversation titled `title`. */
-export function conversationTab(page: Page, title: string): Locator {
-  return conversationTabs(page).getByTestId("conversation-tab").filter({ hasText: title });
 }
 
 /**

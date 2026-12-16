@@ -1,4 +1,4 @@
-import type { AgentInfo, ProjectSummary } from "@pi-code/protocol";
+import type { AgentInfo, ProjectSummary, RepoLayout } from "@pi-code/protocol";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -43,21 +43,31 @@ const exited = makeAgent({
 });
 const everyAgent = [alpha, beta, gamma, exited];
 
-/** One folder's conversations, by creation: p1, p2 (exited), s3 (a session), p4, s5 (missing). */
-const PROJ = "/home/me/proj";
-const p1 = makeAgent({ id: "p1", cwd: PROJ, sessionName: "One", startedAt: hour(8) });
+/**
+ * One linked worktree's conversations, by creation: p1, p2 (exited), s3 (a session), p4, s5
+ * (missing).
+ */
+const PROJ = "/home/me/repo/proj";
+const layout: RepoLayout = {
+  repo: "/home/me/repo",
+  role: "worktree",
+  main: "/home/me/repo/main",
+  worktrees: "/home/me/repo",
+};
+const p1 = makeAgent({ id: "p1", cwd: PROJ, layout, sessionName: "One", startedAt: hour(8) });
 const p2 = makeAgent({
   id: "p2",
   cwd: PROJ,
+  layout,
   sessionName: "Two",
   status: "exited",
   startedAt: hour(9),
 });
-const p4 = makeAgent({ id: "p4", cwd: PROJ, sessionName: "Four", startedAt: hour(11) });
+const p4 = makeAgent({ id: "p4", cwd: PROJ, layout, sessionName: "Four", startedAt: hour(11) });
 const folderAgents = [p1, p2, p4, beta];
 const folderSessions = [
-  { file: "/s/s3.jsonl", id: "s3", cwd: PROJ, createdAt: hour(10), firstMessage: "Three" },
-  { file: "/s/s5.jsonl", id: "s5", cwd: PROJ, createdAt: hour(12), missing: true as const },
+  { file: "/s/s3.jsonl", id: "s3", cwd: PROJ, layout, createdAt: hour(10), firstMessage: "Three" },
+  { file: "/s/s5.jsonl", id: "s5", cwd: PROJ, layout, createdAt: hour(12), missing: true as const },
 ];
 
 function hour(hour: number): string {
@@ -101,7 +111,10 @@ function renderApp(
     }
     if (call.url === "/api/agents" && call.method === "POST") {
       if (resumed) return resumed as never;
-      return [201, { agent: makeAgent({ id: "p3", cwd: PROJ, sessionFile: "/s/s3.jsonl" }) }];
+      return [
+        201,
+        { agent: makeAgent({ id: "p3", cwd: PROJ, layout, sessionFile: "/s/s3.jsonl" }) },
+      ];
     }
     if (/^\/api\/agents\/a\d\/git\/diff$/.test(call.url)) return [200, { files: [] }];
     if (call.url === "/api/projects") return [200, { projects: [repoProject] }];
@@ -260,7 +273,10 @@ describe("previous and next", () => {
     let release: () => void = () => {};
     const resumed = new Promise<[number, unknown]>((resolve) => {
       release = () =>
-        resolve([201, { agent: makeAgent({ id: "p3", cwd: PROJ, sessionFile: "/s/s3.jsonl" }) }]);
+        resolve([
+          201,
+          { agent: makeAgent({ id: "p3", cwd: PROJ, layout, sessionFile: "/s/s3.jsonl" }) },
+        ]);
     });
     const router = renderApp("/agents/p1", { resumed });
     await screen.findByRole("heading", { name: "One" });

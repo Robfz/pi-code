@@ -1,4 +1,4 @@
-import type { AgentInfo } from "@pi-code/protocol";
+import type { AgentInfo, RepoLayout } from "@pi-code/protocol";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -140,9 +140,18 @@ describe("desktop shell (≥1024px)", () => {
       scrolled.push(this.textContent ?? "");
     });
     try {
-      const sibling = makeAgent({ ...beta, cwd: alpha.cwd, startedAt: "2026-01-02T00:00:00.000Z" });
-      renderApp("/agents/a2", { desktop: true, agents: [alpha, sibling] });
-      sendBaseline([sibling, alpha]);
+      // A linked worktree's: a plain folder has no tabs.
+      const repo = "/home/me/repo";
+      const layout: RepoLayout = { repo, role: "worktree", main: `${repo}/main`, worktrees: repo };
+      const first = makeAgent({ ...alpha, cwd: `${repo}/wt`, layout });
+      const sibling = makeAgent({
+        ...beta,
+        cwd: first.cwd,
+        layout,
+        startedAt: "2026-01-02T00:00:00.000Z",
+      });
+      renderApp("/agents/a2", { desktop: true, agents: [first, sibling] });
+      sendBaseline([sibling, first]);
       await screen.findByRole("heading", { name: "Beta work" });
       const tabs = screen.getByRole("navigation", { name: "Conversation tabs" });
       await waitFor(() => expect(scrolled).toEqual(["Beta work"]));
