@@ -144,7 +144,10 @@ export function ProjectPicker({
     onOpenChange(false);
   };
   const show = useShowOpenedAgent(opened);
-  const opening = useMutation({ mutationFn: openOutsideContainer, onSuccess: show });
+  const opening = useMutation({
+    mutationFn: openOutsideContainer,
+    onSuccess: (agent) => show(agent, true),
+  });
   const [path, setPath] = useState("");
   const [resolveError, setResolveError] = useState<string | null>(null);
   const prefix = useDebouncedValue(

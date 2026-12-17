@@ -38,7 +38,7 @@ export function useOpenConversation() {
       row.agent !== undefined
         ? restartAgent(row.agent.id)
         : openAgent({ sessionFile: row.sessionFile }),
-    onSuccess: show,
+    onSuccess: (agent) => show(agent),
     onError: (error) => {
       toast.error(errorMessage(error));
     },
