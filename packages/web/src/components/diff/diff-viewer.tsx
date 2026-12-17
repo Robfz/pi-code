@@ -20,9 +20,12 @@ function isLarge(parsed: ParsedPatch, patch: string, maxLines: number): boolean 
   return parsed.lineCount > maxLines || patch.length > LARGE_DIFF_CHARS;
 }
 
-/** Whether the viewer, at the default threshold, holds `patch` back until "Show anyway". */
-export function isLargePatch(patch: string): boolean {
-  return isLarge(parsePatch(patch), patch, LARGE_DIFF_LINES);
+/**
+ * Whether the viewer, at the default threshold, holds `patch` back until "Show anyway"; `parsed`
+ * is `patch` parsed, when the caller has it.
+ */
+export function isLargePatch(patch: string, parsed: ParsedPatch = parsePatch(patch)): boolean {
+  return isLarge(parsed, patch, LARGE_DIFF_LINES);
 }
 
 const DiffViewImpl = lazy(() => import("./diff-view-impl"));

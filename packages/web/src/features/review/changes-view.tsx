@@ -40,6 +40,7 @@ import {
   NoHunks,
   StatusBadge,
 } from "./file-card";
+import { PrFileDiff, type PrPins } from "./pr-file-diff";
 import { LoadError, NotARepo, retryServerErrors } from "./query-states";
 import { type DiffMode, type DiffModeName, useReview, useReviewStore } from "./review-state";
 import { SelectableDiff } from "./selectable-diff";
@@ -70,10 +71,12 @@ function Counts({ entry: { file, counts } }: { entry: FileEntry }) {
 
 function FileBody({
   file,
+  pins,
   toReference,
   onAdded,
 }: {
   file: GitFileDiff;
+  pins: PrPins | undefined;
   toReference(selection: LineSelection): CodeRef;
   onAdded?(): void;
 }) {
@@ -83,15 +86,14 @@ function FileBody({
   if (file.binary) return message("Binary file, no text diff.");
   if (file.tooLarge) return message("This diff is too large to show here (over 1 MB).");
   if (!file.patch) return message("No textual changes.");
-  return (
-    <SelectableDiff
-      patch={file.patch}
-      fileName={file.path}
-      flush
-      toReference={toReference}
-      {...(onAdded && { onAdded })}
-    />
-  );
+  const diff = {
+    patch: file.patch,
+    fileName: file.path,
+    flush: true,
+    toReference,
+    ...(onAdded && { onAdded }),
+  };
+  return pins ? <PrFileDiff file={file} pins={pins} {...diff} /> : <SelectableDiff {...diff} />;
 }
 
 /** One file's patch under its sticky header. */
@@ -100,6 +102,7 @@ function FileSection({
   open,
   onOpenChange,
   sectionRef,
+  pins,
   toReference,
   onAdded,
 }: {
@@ -107,6 +110,7 @@ function FileSection({
   open: boolean;
   onOpenChange(open: boolean): void;
   sectionRef(element: HTMLElement | null): void;
+  pins: PrPins | undefined;
   toReference(selection: LineSelection): CodeRef;
   onAdded?(): void;
 }) {
@@ -119,7 +123,12 @@ function FileSection({
       cardRef={sectionRef}
       className="border-b"
     >
-      <FileBody file={entry.file} toReference={toReference} {...(onAdded && { onAdded })} />
+      <FileBody
+        file={entry.file}
+        pins={pins}
+        toReference={toReference}
+        {...(onAdded && { onAdded })}
+      />
     </FileCard>
   );
 }
@@ -154,13 +163,16 @@ function FileList({ entries, onPick }: { entries: FileEntry[]; onPick(key: strin
 export function FileStack({
   entries,
   response,
-  pinned,
+  pins,
   onAdded,
 }: {
   entries: FileEntry[];
   response: GitDiffResponse;
-  /** The new side is a commit that isn't on disk (a PR's head). */
-  pinned: boolean;
+  /**
+   * A PR's commits: the new side is a commit that isn't on disk, and each diff shows with its
+   * file's full text (`PrFileDiff`).
+   */
+  pins?: PrPins;
   onAdded?(): void;
 }) {
   const { additions, deletions } = sumCounts(entries);
@@ -191,7 +203,10 @@ export function FileStack({
             if (element) sections.current.set(entry.key, element);
             else sections.current.delete(entry.key);
           }}
-          toReference={(selection) => changeReference(entry.file, response, selection, pinned)}
+          pins={pins}
+          toReference={(selection) =>
+            changeReference(entry.file, response, selection, pins !== undefined)
+          }
           {...(onAdded && { onAdded })}
         />
       ))}
@@ -433,7 +448,6 @@ export function ChangesView({ agentId, onAdded }: { agentId: string; onAdded?():
         key={`${modeName}:${base}:${mode.uncommitted}`}
         entries={entries}
         response={diff.data}
-        pinned={false}
         {...(onAdded && { onAdded })}
       />
     );
