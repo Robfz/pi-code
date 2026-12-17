@@ -320,6 +320,15 @@ describe("ChangesView", () => {
       expect(calls.some((call) => call.url.endsWith("/git/branches"))).toBe(false);
     });
 
+    it("shows each patch at once, reading no full text: the working tree could race it", async () => {
+      const { calls } = serve(() => [200, { files: [file("a.ts")] }]);
+      await renderView();
+      const row = await fileRow("a.ts");
+      expect(within(row).queryByTestId("diff-placeholder")).toBeNull();
+      expect(await within(row).findByTestId("diff-viewer")).toBeInTheDocument();
+      expect(calls.some((call) => call.url.endsWith("/files/content"))).toBe(false);
+    });
+
     it(`starts collapsed past ${EXPAND_MAX_FILES} files`, async () => {
       serve(() => [200, { files: addedFiles(EXPAND_MAX_FILES + 1) }]);
       await renderView();

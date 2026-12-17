@@ -1,6 +1,7 @@
 /**
- * The `@git-diff-view/react` view itself, in its own chunk: the library and its highlighter
- * (highlight.js via lowlight) are loaded on first use by `DiffViewer`.
+ * The `@git-diff-view/react` view itself, in its own chunk: the library (with highlight.js via
+ * lowlight, its own highlighter) is loaded on first use by `DiffViewer`. The view highlights with
+ * Shiki (`shiki-highlighter.ts`).
  */
 
 import "@git-diff-view/react/styles/diff-view-pure.css";
@@ -12,9 +13,10 @@ import {
   type DiffViewWithMultiSelectRef,
   type MultiSelectResult,
 } from "@git-diff-view/react";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useUiPrefs } from "@/store/ui-prefs";
 import type { LineSelection } from "./diff-viewer";
+import { loadDiffHighlight } from "./shiki-highlighter";
 
 /** Frames to wait for the view's rows before giving up on a selection or scroll target. */
 const MAX_WAIT_FRAMES = 60;
@@ -94,6 +96,23 @@ export default function DiffViewImpl({
     [oldName, newName, hunks, oldContent, newContent],
   );
 
+  // The view renders plain until its highlighter is ready, then highlights once with it.
+  const [highlight, setHighlight] = useState<{
+    data: typeof view.data;
+    props: Awaited<ReturnType<typeof loadDiffHighlight>>;
+  }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    loadDiffHighlight(view.data, controller.signal)
+      // Highlighting is cosmetic: without Shiki, the view stays plain.
+      .catch(() => null)
+      .then((props) => {
+        if (!controller.signal.aborted) setHighlight({ data: view.data, props });
+      });
+    return () => controller.abort();
+  }, [view.data]);
+  const highlightProps = highlight?.data === view.data ? highlight.props : null;
+
   // Applied in an effect: on mouseup the library marks the line just selected after calling
   // `onMultiSelectComplete`, which would overwrite a range set from inside that callback.
   const selectionSide = selection?.side;
@@ -136,7 +155,8 @@ export default function DiffViewImpl({
     diffViewTheme: dark ? ("dark" as const) : ("light" as const),
     diffViewWrap: true,
     diffViewFontSize: fontSize,
-    diffViewHighlight: true,
+    diffViewHighlight: highlightProps !== null,
+    ...highlightProps,
   };
   return (
     <div ref={rootRef}>

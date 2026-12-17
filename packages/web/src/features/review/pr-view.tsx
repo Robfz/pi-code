@@ -1,7 +1,8 @@
 /**
  * A PR tab (`docs/design/10-pr-review.md`, "PR tab"): the header (`PrHeader`), the title and the
  * description as Markdown, then the diff between the PR's pinned commits, rendered like the
- * Changes tab's files. Its lines send references named by the pinned commits.
+ * Changes tab's files, each with its file's full text (`PrFileDiff`). Its lines send references
+ * named by the pinned commits.
  */
 
 import type { PrAttachment } from "@pi-code/protocol";
@@ -70,7 +71,7 @@ export function PrView({
           key={`${pr.baseSha}..${pr.headSha}`}
           entries={entries}
           response={diff.data}
-          pinned
+          pins={pr}
           {...(onAdded && { onAdded })}
         />
       </>

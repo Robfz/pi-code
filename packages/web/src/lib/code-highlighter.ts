@@ -2,10 +2,11 @@
  * Streamdown's code highlighter: Shiki, loaded on first use so it stays out of the entry chunk.
  * Streamdown only calls `getThemes` (synchronously, for its context) and `highlight` (which may
  * answer later through its callback), so the plugin answers both before Shiki arrives. Languages
- * are further lazy chunks inside Shiki.
+ * are further lazy chunks inside Shiki. The diff viewer highlights with the same Shiki
+ * (`loadLanguage`, `tokenize`).
  */
 
-import type { BundledLanguage, Highlighter, TokensResult } from "shiki";
+import type { BundledLanguage, Highlighter, ThemedToken, TokensResult } from "shiki";
 import type { CodeHighlighterPlugin, ThemeInput } from "streamdown";
 
 type HighlightResult = NonNullable<ReturnType<CodeHighlighterPlugin["highlight"]>>;
@@ -202,15 +203,48 @@ function loadShiki(): Promise<(lang: Language) => Promise<Highlighter>> {
   return loading;
 }
 
+/** Shiki's id for `language` (an id or alias, in any case), once Shiki has loaded. */
+function languageId(language: string): BundledLanguage | undefined {
+  return languages?.get(language.trim().toLowerCase());
+}
+
 async function highlighterFor(language: string): Promise<[Highlighter, Language]> {
   const create = await loadShiki();
-  const lang = languages?.get(language.trim().toLowerCase()) ?? "text";
+  const lang = languageId(language) ?? "text";
   let highlighter = highlighters.get(lang);
   if (!highlighter) {
     highlighter = create(lang);
     highlighters.set(lang, highlighter);
   }
   return [await highlighter, lang];
+}
+
+/**
+ * Only the light theme: Shiki tokenises once per theme, and Streamdown's dark styles fall back to
+ * the light colours. A token's colour is in its `htmlStyle`.
+ */
+function tokensOptions(lang: Language) {
+  return { lang, themes: { light: SYNTAX_THEME.name } };
+}
+
+/** A language Shiki has loaded, highlighted synchronously from here on. */
+export interface LoadedLanguage {
+  /** Shiki's id for the language. */
+  id: BundledLanguage;
+  /** Shiki's tokens for `code`, line by line, in one task. */
+  tokens(code: string): ThemedToken[][];
+}
+
+/**
+ * Loads the language `language` names (an id or alias Shiki bundles, such as a file extension:
+ * `ts`, `py`, `yml`); `null` for a language Shiki doesn't bundle.
+ */
+export async function loadLanguage(language: string): Promise<LoadedLanguage | null> {
+  await loadShiki();
+  const id = languageId(language);
+  if (!id) return null;
+  const [highlighter] = await highlighterFor(id);
+  return { id, tokens: (code) => highlighter.codeToTokens(code, tokensOptions(id)).tokens };
 }
 
 /** Resolves in a task of its own, so input and rendering can run first. */
@@ -234,18 +268,23 @@ let sliceEnd = 0;
 /**
  * Shiki's tokens for `code`, a line at a time, each line continuing from the grammar state the
  * previous one ended in, yielding whenever the slice is spent. Token offsets count from their
- * line's start (Streamdown doesn't read them).
+ * line's start (Streamdown doesn't read them). Rejects with `signal`'s reason once it aborts,
+ * tokenising no further.
  */
-async function tokenize(code: string, language: string): Promise<HighlightResult> {
+export async function tokenize(
+  code: string,
+  language: string,
+  signal?: AbortSignal,
+): Promise<HighlightResult> {
   const [highlighter, lang] = await highlighterFor(language);
-  // Only the light theme: Shiki tokenises once per theme, and Streamdown's dark styles fall back
-  // to the light colours.
-  const options = { lang, themes: { light: SYNTAX_THEME.name } };
+  signal?.throwIfAborted();
+  const options = tokensOptions(lang);
   const tokens: HighlightResult["tokens"] = [];
   let result: TokensResult | undefined;
   for (const line of code.split(/\r?\n/)) {
     if (performance.now() > sliceEnd) {
       await nextTask();
+      signal?.throwIfAborted();
       sliceEnd = performance.now() + SLICE_MS;
     }
     result = highlighter.codeToTokens(line, { ...options, grammarState: result?.grammarState });
@@ -264,7 +303,7 @@ export const lazyCodePlugin: CodeHighlighterPlugin = {
   type: "code-highlighter",
   getThemes: () => THEMES,
   // Unknown languages highlight as plain text.
-  supportsLanguage: (language) => languages?.has(language.trim().toLowerCase()) ?? true,
+  supportsLanguage: (language) => (languages ? languageId(language) !== undefined : true),
   getSupportedLanguages: () => [...(languages?.keys() ?? [])],
   highlight({ code, language, themes }, callback) {
     if (themes === PLAIN_THEMES) return plainResult(code);

@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { lazyCodePlugin, PLAIN_THEMES } from "./code-highlighter";
+import { lazyCodePlugin, PLAIN_THEMES, tokenize } from "./code-highlighter";
 
-/** The languages Shiki created highlighters for, and the lines and tasks it tokenised in. */
-const log = vi.hoisted(() => ({ created: [] as unknown[], lines: [] as string[] }));
+/**
+ * The languages Shiki created highlighters for, the lines and tasks it tokenised in, and what
+ * runs as it tokenises a line.
+ */
+const log = vi.hoisted(() => ({
+  created: [] as unknown[],
+  lines: [] as string[],
+  onLine: (_line: string) => {},
+}));
 
 /** Marks, in `log.lines`, a task the highlighter resumes in; a line can't contain it. */
 const TASK = "\n";
@@ -15,6 +22,7 @@ vi.mock("shiki", async (importOriginal) => {
     const { codeToTokens } = highlighter;
     highlighter.codeToTokens = (code, tokensOptions) => {
       log.lines.push(code);
+      log.onLine(code);
       return codeToTokens(code, tokensOptions);
     };
     return highlighter;
@@ -138,5 +146,21 @@ describe("lazyCodePlugin", () => {
         [{ content: "b", ...plain }],
       ],
     });
+  });
+});
+
+describe("tokenize", () => {
+  it("tokenises no further slices once aborted", async () => {
+    await highlight("const warm = 1;");
+    const code = Array.from({ length: 1000 }, (_, i) => `const t${i} = ${i};`).join("\n");
+    const controller = new AbortController();
+    log.onLine = (line) => {
+      if (line === "const t0 = 0;") controller.abort();
+    };
+    log.lines.length = 0;
+    await expect(tokenize(code, "ts", controller.signal)).rejects.toThrow(controller.signal.reason);
+    log.onLine = () => {};
+    expect(log.lines.length).toBeGreaterThan(0);
+    expect(log.lines.length).toBeLessThan(1000);
   });
 });
