@@ -11,7 +11,8 @@ export function stubCanvas(): void {
 }
 
 /**
- * The first `DiffViewer` under `root`, once its lazily loaded view has rendered.
+ * The first `DiffViewer` under `root`, once its lazily loaded view has rendered: the viewer holds
+ * a placeholder until the view's highlight is ready.
  */
 export async function loadedDiff(root: HTMLElement = document.body): Promise<HTMLElement> {
   const { waitFor } = await import("@testing-library/react");

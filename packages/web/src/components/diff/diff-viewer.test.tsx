@@ -11,8 +11,45 @@ import { loadedDiff, stubCanvas } from "./testing";
 
 const patch = fixtureEditPatch;
 
+/** While set, `loadDiffHighlight` waits for it before highlighting. */
+const highlightGate = vi.hoisted(() => ({ held: undefined as Promise<void> | undefined }));
+vi.mock("./shiki-highlighter", async (original) => {
+  const actual = await original<typeof import("./shiki-highlighter")>();
+  return {
+    ...actual,
+    loadDiffHighlight: async (...args: Parameters<typeof actual.loadDiffHighlight>) => {
+      await highlightGate.held;
+      return actual.loadDiffHighlight(...args);
+    },
+  };
+});
+
+/** Holds highlighting until the returned function is called. */
+function holdHighlight(): () => void {
+  let release = () => {};
+  highlightGate.held = new Promise((resolve) => {
+    release = resolve;
+  });
+  return () => {
+    highlightGate.held = undefined;
+    release();
+  };
+}
+
+/** Animation frames that pass in a few milliseconds, so a wait for rows can run out of them. */
+function fastFrames() {
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) =>
+    setTimeout(() => callback(performance.now()), 0),
+  );
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+}
+
+/** Waits long enough for over 60 of `fastFrames`' frames. */
+const pastTheFrameLimit = () => new Promise((resolve) => setTimeout(resolve, 200));
+
 beforeAll(stubCanvas);
 afterEach(() => {
+  highlightGate.held = undefined;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -49,6 +86,67 @@ describe("DiffViewer", () => {
     await waitFor(() =>
       expect(container.querySelector('[style*="--syntax-keyword"]')).toHaveTextContent("const"),
     );
+  });
+
+  it("holds the view behind a placeholder until it's highlighted, then renders it highlighted", async () => {
+    useUiPrefs.setState({ diffFontSize: 12 });
+    const release = holdHighlight();
+    const content = "const one = 1;\nconst two = 2;\n";
+    const { container } = render(
+      <DiffViewer patch={fileAsPatch("a.ts", content)} content={content} />,
+    );
+    const placeholder = await screen.findByRole("status", { name: "Loading diff" });
+    // Two lines and the hunk header, 1.6em each at the diff font size.
+    expect(placeholder.style.fontSize).toBe("12px");
+    expect(placeholder.style.height).toBe("4.8em");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(container.querySelector('[data-component="git-diff-view"]')).toBeNull();
+    expect(container.querySelector("[data-line-new-num]")).toBeNull();
+
+    // Every render that has rows has them highlighted.
+    const plainRows: string[] = [];
+    const observer = new MutationObserver(() => {
+      if (
+        container.querySelector("[data-line-new-num]") &&
+        !container.querySelector('[style*="--syntax-keyword"]')
+      ) {
+        plainRows.push(container.innerHTML);
+      }
+    });
+    observer.observe(container, { childList: true, subtree: true, attributes: true });
+    release();
+    await waitFor(() => expect(container.querySelectorAll("[data-line-new-num]")).toHaveLength(2));
+    observer.disconnect();
+    expect(plainRows).toEqual([]);
+    expect(container.querySelector('[style*="--syntax-keyword"]')).toHaveTextContent("const");
+    expect(screen.queryByTestId("diff-placeholder")).toBeNull();
+  });
+
+  it("holds the view again for new content until that is highlighted", async () => {
+    const before = "let one = 1;\n";
+    const after = "const one = 1;\nconst two = 2;\n";
+    const { container, rerender } = render(
+      <DiffViewer patch={fileAsPatch("a.ts", before)} content={before} />,
+    );
+    await waitFor(() => expect(container.querySelectorAll("[data-line-new-num]")).toHaveLength(1));
+    const release = holdHighlight();
+    rerender(<DiffViewer patch={fileAsPatch("a.ts", after)} content={after} />);
+    expect(screen.getByTestId("diff-placeholder")).toBeInTheDocument();
+    expect(container.querySelector("[data-line-new-num]")).toBeNull();
+    release();
+    await waitFor(() => expect(container.querySelectorAll("[data-line-new-num]")).toHaveLength(2));
+    expect(container.querySelector('[style*="--syntax-keyword"]')).toHaveTextContent("const");
+  });
+
+  it("renders a language it can't highlight plain, without holding it", async () => {
+    const content = "alpha beta\ngamma\n";
+    const { container } = render(
+      <DiffViewer patch={fileAsPatch("notes.zzz", content)} content={content} />,
+    );
+    await waitFor(() => expect(container.querySelectorAll("[data-line-new-num]")).toHaveLength(2));
+    expect(container.textContent).toContain("gamma");
+    expect(container.querySelector('[data-highlighter^="pi-code-shiki"]')).toBeNull();
+    expect(screen.queryByTestId("diff-placeholder")).toBeNull();
   });
 
   it("follows the dark theme", async () => {
@@ -236,6 +334,27 @@ describe("DiffViewer scrollTo", () => {
     );
     rerender(<DiffViewer patch={editPatch} scrollTo={{ line: 4, nonce: 2 }} />);
     await waitFor(() => expect(scrolled).toHaveLength(2));
+  });
+
+  it("scrolls and marks the selection once the view renders after a slow highlight", async () => {
+    fastFrames();
+    const release = holdHighlight();
+    render(
+      <DiffViewer
+        patch={editPatch}
+        scrollTo={{ line: 4, nonce: 1 }}
+        selection={{ side: "new", start: 2, end: 3 }}
+        onSelectLines={() => {}}
+      />,
+    );
+    await screen.findByTestId("diff-placeholder");
+    await pastTheFrameLimit();
+    expect(scrolled).toEqual([]);
+    release();
+    await waitFor(() =>
+      expect(scrolled).toEqual([document.querySelector('[data-line-new-num="4"]')]),
+    );
+    await waitFor(() => expect(marked()).toEqual(["2", "3"]));
   });
 
   it("scrolls once a large patch is shown anyway", async () => {

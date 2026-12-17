@@ -2,7 +2,8 @@
  * Diff viewer (`docs/design/03-web-client.md`, "Diffs"): `@git-diff-view/react`, always unified,
  * following the app theme. Large patches are guarded behind a "Show anyway" button; patches the
  * library can't render fall back to plain text. With `onSelectLines`, line numbers are selectable
- * (`docs/design/07-code-review.md`, "Diff viewer"); with `fullText`, unchanged lines expand.
+ * (`docs/design/07-code-review.md`, "Diff viewer"); with `fullText`, unchanged lines expand. A
+ * placeholder stands in until the view renders highlighted.
  */
 
 import { useTheme } from "next-themes";
@@ -10,6 +11,7 @@ import { Component, lazy, memo, type ReactNode, Suspense, useMemo, useState } fr
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useUiPrefs } from "@/store/ui-prefs";
+import { DiffPlaceholder, placeholderRows } from "./diff-placeholder";
 import { type ParsedPatch, parsePatch } from "./parse-patch";
 
 /** Diff body lines above which rendering waits for an explicit "Show anyway". */
@@ -143,17 +145,19 @@ export const DiffViewer = memo(function DiffViewer({
 
   const oldName = parsed.oldName ?? fileName ?? parsed.newName;
   const newName = parsed.newName ?? fileName ?? parsed.oldName;
+  const rows = placeholderRows(parsed);
   return (
     <div
       data-testid="diff-viewer"
       className={cn("min-w-0 overflow-hidden text-xs", !flush && "rounded-md border", className)}
     >
       <DiffErrorBoundary fallback={<PlainPatch patch={patch} />}>
-        <Suspense fallback={<p className="p-2 text-muted-foreground">Loading diff…</p>}>
+        <Suspense fallback={<DiffPlaceholder rows={rows} />}>
           <DiffViewImpl
             oldName={oldName}
             newName={newName}
             hunks={parsed.hunks}
+            rows={rows}
             dark={(forcedTheme ?? resolvedTheme) === "dark"}
             onSelectLines={onSelectLines}
             selection={selection}

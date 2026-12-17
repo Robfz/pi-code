@@ -1,4 +1,5 @@
 export { DiffFontSizeControl } from "./diff-font-size-control";
+export { DiffPlaceholder, placeholderRows } from "./diff-placeholder";
 export {
   DiffViewer,
   type DiffViewerProps,

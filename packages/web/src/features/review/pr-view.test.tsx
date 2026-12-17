@@ -261,7 +261,7 @@ describe("PR tab", () => {
       for (const button of buttons) fireEvent.click(button);
     };
 
-    it("holds the diff behind a placeholder until both sides are read, then shows it with them", async () => {
+    it("holds the diff behind a placeholder until both sides are read and highlighted, then shows it with them", async () => {
       let release = () => {};
       const held = new Promise<void>((resolve) => {
         release = resolve;
@@ -277,8 +277,20 @@ describe("PR tab", () => {
       // The patch never shows on its own.
       expect(within(row).queryByTestId("diff-viewer")).toBeNull();
 
+      // From the text's arrival on, the placeholder holds until the rows render highlighted.
+      const gaps: string[] = [];
+      const observer = new MutationObserver(() => {
+        const rows = row.querySelector("[data-line-new-num]");
+        if (!rows && !within(row).queryByTestId("diff-placeholder")) gaps.push("blank");
+        if (rows && !row.querySelector('[data-highlighter="pi-code-shiki-typescript"]')) {
+          gaps.push("plain rows");
+        }
+      });
+      observer.observe(row, { childList: true, subtree: true, attributes: true });
       release();
       await loadedDiff(row);
+      observer.disconnect();
+      expect(gaps).toEqual([]);
       expect(within(row).queryByTestId("diff-placeholder")).toBeNull();
       expect(newLine(row, 5)).toBeNull();
       await expandAll(row);

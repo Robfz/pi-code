@@ -1,16 +1,14 @@
 /**
  * A PR file's diff with the full text of both sides (`DiffViewer`'s `fullText`), read at the PR's
  * pinned commits: Shiki highlights each side with its whole file as context, and the unchanged
- * lines around the hunks expand. The diff waits behind a placeholder until the text is read, so
- * it lays out once.
+ * lines around the hunks expand. The diff waits behind a placeholder until the text is read, and
+ * the viewer holds the same placeholder until it's highlighted, so the diff lays out once.
  */
 
 import type { GitFileDiff, PrAttachment } from "@pi-code/protocol";
 import { useMemo } from "react";
-import { isLargePatch, type ParsedPatch, parsePatch } from "@/components/diff";
-import { Skeleton } from "@/components/ui/skeleton";
+import { DiffPlaceholder, isLargePatch, parsePatch, placeholderRows } from "@/components/diff";
 import { useConversation } from "@/store/context";
-import { useUiPrefs } from "@/store/ui-prefs";
 import { useFileContent } from "./file-content";
 import { SelectableDiff, type SelectableDiffProps } from "./selectable-diff";
 
@@ -64,28 +62,6 @@ function usePrFullText(
   return { status: "ready", fullText };
 }
 
-/** Em height of the viewer's rows: the library's line height. */
-const ROW_EM = 1.6;
-
-/**
- * Stands in for a diff while its full text loads, as tall as its unwrapped rows (a patch line or
- * hunk header each), so the diff takes its place without moving the files below. It needs no
- * cap: the full text of a patch over the viewer's line limit isn't read.
- */
-function DiffPlaceholder({ parsed }: { parsed: ParsedPatch }) {
-  const fontSize = useUiPrefs((s) => s.diffFontSize);
-  const rows = parsed.lineCount + parsed.hunkCount;
-  return (
-    <Skeleton
-      role="status"
-      aria-label="Loading diff"
-      data-testid="diff-placeholder"
-      className="rounded-none"
-      style={{ fontSize, height: `${rows * ROW_EM}em` }}
-    />
-  );
-}
-
 /** A PR file's diff: a placeholder while its full text loads, then the diff, with it if read. */
 export function PrFileDiff({
   file,
@@ -98,6 +74,6 @@ export function PrFileDiff({
   // holds a large one behind "Show anyway": neither is worth reading the files for up front.
   const read = parsed.hunks.length > 0 && !isLargePatch(diff.patch, parsed);
   const text = usePrFullText(agentId, file, pins, read);
-  if (text.status === "loading") return <DiffPlaceholder parsed={parsed} />;
+  if (text.status === "loading") return <DiffPlaceholder rows={placeholderRows(parsed)} />;
   return <SelectableDiff {...diff} {...(text.status === "ready" && { fullText: text.fullText })} />;
 }

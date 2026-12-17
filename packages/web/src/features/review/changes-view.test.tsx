@@ -2,7 +2,7 @@ import type { GitDiffResponse, GitFileDiff } from "@pi-code/protocol";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { stubCanvas } from "@/components/diff/testing";
+import { loadedDiff, stubCanvas } from "@/components/diff/testing";
 import { queryKeys } from "@/lib/query-client";
 import { DESKTOP_QUERY } from "@/lib/use-media-query";
 import { useDrafts } from "@/store/drafts";
@@ -324,8 +324,9 @@ describe("ChangesView", () => {
       const { calls } = serve(() => [200, { files: [file("a.ts")] }]);
       await renderView();
       const row = await fileRow("a.ts");
-      expect(within(row).queryByTestId("diff-placeholder")).toBeNull();
-      expect(await within(row).findByTestId("diff-viewer")).toBeInTheDocument();
+      // The viewer itself, which holds its own placeholder only until it's highlighted.
+      expect(within(row).getByTestId("diff-viewer")).toBeInTheDocument();
+      await loadedDiff(row);
       expect(calls.some((call) => call.url.endsWith("/files/content"))).toBe(false);
     });
 
