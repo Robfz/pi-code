@@ -36,6 +36,21 @@ describe("DiffViewer", () => {
     expect(container.textContent).toContain("three");
   });
 
+  it("highlights with Shiki once the language has loaded", async () => {
+    const content = "const one = 1;\n";
+    const { container } = render(
+      <DiffViewer patch={fileAsPatch("a.ts", content)} content={content} />,
+    );
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-highlighter="pi-code-shiki-typescript"]'),
+      ).not.toBeNull(),
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[style*="--syntax-keyword"]')).toHaveTextContent("const"),
+    );
+  });
+
   it("follows the dark theme", async () => {
     const { container } = render(
       <ThemeProvider attribute="class" forcedTheme="dark">
