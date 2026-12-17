@@ -12,12 +12,15 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useReviewStore } from "@/features/review/review-state";
 import { DeleteConversationProvider } from "@/features/sessions/delete-conversation";
 import { WorktreeActionsProvider } from "@/features/worktrees/worktree-actions";
 import { createQueryClient } from "@/lib/query-client";
+import { DESKTOP_QUERY } from "@/lib/use-media-query";
 import { HomeScreen } from "@/routes/home";
 import { LiveRegistryProvider } from "@/store/context";
 import { type LiveOverview, LiveRegistry } from "@/store/live-registry";
+import { stubMatchMedia } from "@/test/dom-stubs";
 import { makeAgent } from "@/test/fixtures";
 import { type FetchCall, stubFetch } from "@/test/render";
 import { ProjectPicker } from "./project-picker";
@@ -147,7 +150,8 @@ describe("ProjectPicker", () => {
     return { ...fetchStub, prefixes };
   }
 
-  it("lists recent projects and starts a conversation in one", async () => {
+  it("lists recent projects and starts a conversation in one, the desktop review pane open", async () => {
+    stubMatchMedia((query) => query === DESKTOP_QUERY);
     const { calls } = stubCatalog();
     const router = await renderRoutes(<ProjectPicker open onOpenChange={() => {}} />);
     const user = userEvent.setup();
@@ -155,6 +159,7 @@ describe("ProjectPicker", () => {
     await user.click(within(recent).getByRole("button", { name: /alpha/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/n1"));
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({ cwd: "/home/me/alpha" });
+    expect(useReviewStore.getState().reviews.n1?.paneOpen).toBe(true);
   });
 
   it("debounces the path autocomplete and drills into a suggestion", async () => {
@@ -361,7 +366,8 @@ describe("Sessions", () => {
     ).toEqual(["beta", "alpha", "gamma"]);
   });
 
-  it("/sessions filters by project and opens a session through POST /api/agents", async () => {
+  it("/sessions filters by project and opens a session through POST /api/agents, the desktop review pane closed", async () => {
+    stubMatchMedia((query) => query === DESKTOP_QUERY);
     const { calls } = stubFetch((call) => {
       if (call.url === "/api/projects") {
         return [
@@ -427,6 +433,7 @@ describe("Sessions", () => {
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({
       sessionFile: "/s/named.jsonl",
     });
+    expect(useReviewStore.getState().reviews.a9?.paneOpen).toBeUndefined();
   });
   it("disables only the session being opened", async () => {
     const sessions = [

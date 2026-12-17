@@ -192,7 +192,7 @@ export function NewWorktreeSheet({
             repo={repo}
             onCreated={(agent) => {
               onOpenChange(false);
-              show(agent);
+              show(agent, true);
             }}
           />
         )}
