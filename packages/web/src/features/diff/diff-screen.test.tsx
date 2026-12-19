@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadedDiff, stubCanvas } from "@/components/diff/testing";
 import { useReviewStore } from "@/features/review/review-state";
+import { DeleteConversationProvider } from "@/features/sessions/delete-conversation";
 import { DESKTOP_QUERY } from "@/lib/use-media-query";
 import { ConversationStoreProvider, LiveRegistryProvider } from "@/store/context";
 import { LiveRegistry } from "@/store/live-registry";
@@ -38,9 +39,11 @@ async function renderScreen(agentId = "a1", prs: PrAttachments = {}) {
   const rootRoute = createRootRoute({
     component: () => (
       <LiveRegistryProvider registry={registry}>
-        <ConversationStoreProvider store={store}>
-          <Outlet />
-        </ConversationStoreProvider>
+        <DeleteConversationProvider>
+          <ConversationStoreProvider store={store}>
+            <Outlet />
+          </ConversationStoreProvider>
+        </DeleteConversationProvider>
       </LiveRegistryProvider>
     ),
   });
@@ -116,6 +119,53 @@ describe("DiffScreen", () => {
     // Every file starts expanded.
     expect(await loadedDiff(notes)).toHaveTextContent("I like banana bread.");
     expect(within(renamed).getByText("No textual changes.")).toBeInTheDocument();
+  });
+
+  it("heads the page with Changes and its totals, and ⋮ for the session sheet", async () => {
+    stubFetch(() => [200, { files: [file({ patch: gitPatch() })] }]);
+    await renderScreen();
+    expect(await screen.findByTestId("diff-file")).toBeInTheDocument();
+    const header = screen.getByTestId("phone-header");
+    expect(within(header).getByRole("heading", { level: 1 })).toHaveTextContent("Changes");
+    expect(header).toHaveTextContent("+1 −1");
+    const tabs = screen.getByRole("tablist", { name: "Review" });
+    expect(tabs).toHaveClass("rounded-full");
+    await userEvent.setup().click(within(header).getByRole("button", { name: "Session menu" }));
+    expect(await screen.findByTestId("session-sheet")).toBeInTheDocument();
+  });
+
+  it("Review changes from the session sheet pops the sheet's entry, adding none", async () => {
+    stubFetch(() => [200, { files: [] }]);
+    const router = await renderScreen();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Session menu" }));
+    const sheet = await screen.findByTestId("session-sheet");
+    expect(router.history.location.state.__TSR_index).toBe(1);
+    await user.click(within(sheet).getByRole("button", { name: "Review changes" }));
+    await waitFor(() => expect(screen.queryByTestId("session-sheet")).toBeNull());
+    await waitFor(() => expect(router.history.location.state.__TSR_index).toBe(0));
+    expect(router.state.location.pathname).toBe("/agents/a1/diff");
+    expect(router.history.location.state.sheet).toBeUndefined();
+  });
+
+  it("leaves a zero side out of the header's totals", async () => {
+    stubFetch(() => [
+      200,
+      {
+        files: [
+          file({
+            path: "new.ts",
+            status: "untracked",
+            patch: "--- /dev/null\n+++ b/new.ts\n@@ -0,0 +1,2 @@\n+a\n+b\n",
+          }),
+        ],
+      },
+    ]);
+    await renderScreen();
+    expect(await screen.findByTestId("diff-file")).toBeInTheDocument();
+    const header = screen.getByTestId("phone-header");
+    expect(header).toHaveTextContent("+2");
+    expect(header).not.toHaveTextContent("−");
   });
 
   it("binary and too-large files", async () => {
@@ -249,8 +299,13 @@ describe("DiffScreen", () => {
     ]);
     expect(tab).toHaveAttribute("title", "Speed up the parser");
 
+    // A segment of the page's segmented control, as the static tabs are.
+    expect(tab.parentElement).toHaveClass("rounded-full");
+    expect(tab.parentElement).not.toHaveClass("rounded-md");
+
     await userEvent.setup().click(tab);
     expect(useReviewStore.getState().reviews.p1?.tab).toBe("pr:12");
+    expect(tab.parentElement).toHaveAttribute("data-selected", "true");
     expect(await screen.findByTestId("diff-file")).toBeInTheDocument();
     expect(calls.map((call) => call.url + call.search)).toContain("/api/agents/p1/git/diff?pr=12");
     const header = screen.getByTestId("pr-header");

@@ -48,7 +48,7 @@ export async function openReviewPane(page: Page): Promise<Locator> {
   return pane;
 }
 
-/** The sidebar: docked on desktop, in the conversations sheet on phones. */
+/** The docked sidebar (desktop). */
 export function sidebar(page: Page): Locator {
   return page.getByRole("navigation", { name: "Conversations" });
 }
@@ -104,14 +104,22 @@ export function conversationTabs(page: Page): Locator {
 }
 
 /**
- * The connection indicator in the sidebar's footer; on phones, opens the conversations sheet
- * first (close it with Escape).
+ * The connection indicator: in the sidebar's footer on desktop; on phones in the conversation's
+ * session sheet, which this opens (close it with Escape).
  */
 export async function connectionIndicator(page: Page): Promise<Locator> {
   if ((await sidebar(page).count()) === 0) {
-    await page.getByRole("button", { name: "Conversations", exact: true }).click();
+    await page.getByRole("button", { name: "Session menu", exact: true }).click();
+    return page.getByTestId("session-sheet").getByTestId("connection");
   }
   return sidebar(page).getByTestId("connection");
+}
+
+/** A phone inbox row titled `title`. */
+export function inboxRow(page: Page, title: string): Locator {
+  return page.getByTestId("inbox-row").filter({
+    has: page.getByTestId("conversation-row-title").and(page.getByText(title, { exact: true })),
+  });
 }
 
 /**

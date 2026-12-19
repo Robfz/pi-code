@@ -2,7 +2,7 @@
 
 A folder (plain folder, main checkout, linked worktree) holds a set of conversations. A checkout's show as tabs across the conversation header, and the sidebar lists the checkouts, not their conversations; a plain folder has no tabs, and the sidebar lists its conversations under it. Both sit below an Active list of the live ones. The header holds only the tabs and a side-pane toggle; there is no activity rail. Decisions and rationale: [`../../2026-12-11-worktree-tabs.md`](../../2026-12-11-worktree-tabs.md). Builds on [`05-desktop.md`](05-desktop.md) (shell, sidebar, conversation tabs), [`06-worktrees.md`](06-worktrees.md) (repo layouts) and [`07-code-review.md`](07-code-review.md) (review pane); where this document overlaps `01`–`11`, it takes precedence.
 
-This document covers the server's refusal of new conversations in a container folder, then the web client: the header and its tab strip, the folder screen, the sidebar (expanded, collapsed, in the phone's sheet), Delete, the keyboard commands and the project picker; then what leaves the UI and where its functions remain.
+This document covers the server's refusal of new conversations in a container folder, then the web client: the header and its tab strip, the folder screen, the sidebar (expanded, collapsed), Delete, the keyboard commands and the project picker; then what leaves the UI and where its functions remain.
 
 Terms (layout terms as in [`06-worktrees.md`](06-worktrees.md)):
 
@@ -36,18 +36,12 @@ desktop
 │ [◌ Fix flaky test  ×][● Desktop design…][  Refactor catalog][+]                     [◨•] │
 └──────────────────────────────────────────────────────────────────────────────────────────┘
   tab strip (scrolls sideways; the current tab marked and scrolled into view)   side-pane toggle
-
-phone (<1024px)
-┌──────────────────────────────────────────────────────┐
-│ [‹][☰] [◌ Fix flaky…  ×][● Desktop…][  Refa… │[+][◨•]│
-└──────────────────────────────────────────────────────┘
-  Home · sheet · tab strip (scrolls; × on the current tab only) · "+" and the pane link, outside the scroll
 ```
 
-- **Desktop**: the tab strip, then the side-pane toggle at the row's right end.
-- **Phone**: `HomeBackButton` (‹, `/`), the `SidebarSheet` button ("Conversations"), the tab strip, then "+" and the side-pane link, both pinned outside the strip's scroll.
+- The tab strip, then the side-pane toggle at the row's right end.
 - The conversation's title stays the page's `<h1>`, visually hidden (`sr-only`), from `conversationTitle`.
-- The status bar keeps its "Working" with a spinner below 640px (`StatusBar`); above, the current tab's spinner marks a working run.
+- The current tab's spinner marks a working run.
+- Phones have no tab strip: the phone shell's conversation header and the inbox take its place ([`03-web-client.md`](03-web-client.md), "Phone shell").
 
 ### Tab strip
 
@@ -57,7 +51,7 @@ phone (<1024px)
 
 - **Source**: `folderTabs(groups, cwd)` (`sidebar-model.ts`) over `overviewGroups(live)`: the rows of the folder group, worktree sub-group, or repo group's own `items` (a container) whose cwd is `cwd`. The route's agent is always among them (it is in `live.agents`).
 - **Order**: by conversation creation, oldest first, ties by row key: `SidebarRow.createdAt` (epoch ms) is the session's `createdAt`, else, for an agent whose session file isn't listed yet, its `startedAt`. Agent `startedAt` alone would reset on every restart and move the tab; prompting moves nothing.
-- **Tabs**, 32px tall, 112–208px wide on desktop and 80–144px on phone, each its `StatusMark`, truncated title (the row's, `title` attribute the full one) and ×:
+- **Tabs**, 32px tall, 112–208px wide, each its `StatusMark`, truncated title (the row's, `title` attribute the full one) and ×:
 
 | Conversation | Mark | Selecting the tab |
 |---|---|---|
@@ -69,8 +63,8 @@ phone (<1024px)
 
   A live agent in a missing folder stays openable ([`06-worktrees.md`](06-worktrees.md), "Grouping model"). Selecting goes through `useOpenConversation(row)` (`conversation-tabs.tsx`: navigate, restart or resume by the row's kind), shared with the sidebar's rows and ⌘K N/P; every tab is disabled while a restart or resume runs, and failures toast.
 - **Current tab**: the route's agent, `aria-current="page"`, on `sidebar-accent` with the foreground colour, scrolled into view when it changes (`scrollIntoView({ block: "nearest", inline: "nearest" })`). On `/folder` no tab is current.
-- **×**: "Delete {title}" (`aria-label`), opens the Delete dialog (Delete, below). Desktop: on every tab; with a fine pointer it shows on the current tab and on a hovered or keyboard-focused one, as the sidebar rows' `×` does ([`09-ui-overhaul.md`](09-ui-overhaul.md), "Layout"); on coarse pointers always. Phone: only on the current tab. Disabled with a spinner while its delete runs.
-- **"+"**: "New conversation in {folder label}", `POST /api/agents { cwd }` (`useOpenAgent`), spinner while pending. On desktop it follows the last tab inside the scroll; on phone it sits outside the scroll, after it. No "+" on the strip of a container (the server refuses it) or of a missing folder.
+- **×**: "Delete {title}" (`aria-label`), opens the Delete dialog (Delete, below). On every tab; with a fine pointer it shows on the current tab and on a hovered or keyboard-focused one, as the sidebar rows' `×` does ([`09-ui-overhaul.md`](09-ui-overhaul.md), "Layout"); on coarse pointers always. Disabled with a spinner while its delete runs.
+- **"+"**: "New conversation in {folder label}", `POST /api/agents { cwd }` (`useOpenAgent`), spinner while pending. It follows the last tab inside the scroll. No "+" on the strip of a container (the server refuses it) or of a missing folder.
 - **Overflow**: tabs scroll sideways with no visible scrollbar (`no-scrollbar`); focus rings are inset so the scroll box doesn't clip them. Volume is the user's to trim by deleting.
 - Under Window Controls Overlay the strip sits in the header's `titlebar` row; its links and buttons are `no-drag`.
 
@@ -79,8 +73,8 @@ phone (<1024px)
 The review pane ([`07-code-review.md`](07-code-review.md), "Desktop pane") opens from one header button, `PaneToggle` (`header.tsx`):
 
 - **Desktop**: a ghost icon button "Toggle side pane", `aria-expanded` following `paneOpen`, `aria-controls` the pane (`ReviewPane`'s `<aside id="review-pane">`), `PanelRightOpenIcon` while closed and `PanelRightCloseIcon` while open. It calls `togglePane(agentId)`: the pane opens on `tabOf(review, paneTabs(prs, opening))` (the stored tab, else Changes). The pane's own tabs (Changes, Files, Tree, then one per open or opening PR) switch it. The pane's Close moves focus to this button.
-- **Phone**: a link "Side pane" to `/agents/$agentId/diff`, the review page ([`07-code-review.md`](07-code-review.md), "Phone page").
-- While `gitStatus.dirty`, a `status-input` dot (`data-testid="pane-dirty"`) sits on its top-right corner and its name ends in ", uncommitted changes".
+- **Phone**: no toggle; the session sheet's Review changes opens the review page, `/agents/$agentId/diff` ([`07-code-review.md`](07-code-review.md), "Phone page"; [`03-web-client.md`](03-web-client.md), "Session sheet").
+- While `gitStatus.dirty`, a muted dot (`muted-foreground`, `data-testid="pane-dirty"`; amber is kept for "needs input") sits on its top-right corner and its name ends in ", uncommitted changes".
 
 The other ways in stay: `/diff` toggles the pane on Changes, `/tree` opens it on Tree, a `#N` reference or a sent message naming PRs on a PR's tab, the turn footer's files chip opens Changes, and line references open Files.
 
@@ -96,14 +90,14 @@ There is no `--rail-width` (`index.css`). With the pane open, the conversation c
 `/folder?cwd=<absolute path>` (`FolderScreen`, `features/folder/folder-screen.tsx`; `validateSearch` keeps a string `cwd`, and a missing one redirects to `/`) is a folder with no tab selected, for when there is no conversation to show: a missing folder without a live latest-active conversation, a container's remaining legacy tabs, and a folder whose conversation on screen was just deleted (Delete, below). A folder on disk with no conversations doesn't land here when selected: pi starts there (Sidebar, "Selecting a row").
 
 ```
-┌ [‹][☰] [  Refactor catalog][  Notes on…][+] ┐   header: strip, no current tab (phone: ‹ and ☰ first)
+┌ [  Refactor catalog][  Notes on…][+]       ┐   header: strip, no current tab
 │                                              │
 │       No conversation open in pi-code/wt     │   one muted line
 │                                              │
 └──────────────────────────────────────────────┘
 ```
 
-- **Header**: as the conversation's, with the folder's strip ("+" where the strip allows it) and no current tab, none for a plain folder; no side-pane toggle (the pane belongs to a conversation).
+- **Header**: on desktop as the conversation's, with the folder's strip ("+" where the strip allows it) and no current tab, none for a plain folder; no side-pane toggle (the pane belongs to a conversation). On phones the phone header: back (`PhoneBackButton`) and the folder's name.
 - **Body**, one muted line in the transcript column (`max-w-[46rem]`):
   - a folder on disk: "No conversation open in {label}"; the strip's "+" (a plain folder: its sidebar header's) starts one, and nothing starts pi on its own;
   - a missing folder: "This folder is gone from disk."; its tabs stay deletable;
@@ -111,7 +105,7 @@ There is no `--rail-width` (`index.css`). With the pane open, the conversation c
 
 ## Sidebar
 
-`Sidebar` (`features/sidebar/sidebar.tsx`), docked at 280px or inside `SidebarSheet`: a titlebar row, the Active list and the folder tree in one scroll area, and a footer.
+`Sidebar` (`features/sidebar/sidebar.tsx`), docked at 280px: a titlebar row, the Active list and the folder tree in one scroll area, and a footer.
 
 ### Expanded
 
@@ -145,7 +139,7 @@ There is no `--rail-width` (`index.css`). With the pane open, the conversation c
 - **Collapse**: repo headers and plain folder headers (not a missing folder's, which the server would prune at once), through `registry.setSidebar({ collapsed })`, stored by the repo folder's or the folder's path. The header's title toggles it, and its chevron turns as in [`05-desktop.md`](05-desktop.md). `sidebar.collapsed` entries for checkout cwds, still accepted and pruned by the server, change nothing.
 - **Actions**: Pin and New worktree (`NewWorktreeButton`) on every repo row, with or without linked worktrees; Remove worktree (`RemoveWorktreeButton`, compact: an `XIcon`) on linked and missing worktree rows, shown on fine pointers only while the row is hovered or holds keyboard focus; "+" on a plain folder's header ("New conversation in {label}", `POST /api/agents { cwd }` through `useOpenAgent`, then navigate; a spinner while pending), except a missing folder's. Main checkout rows have none.
 - **Plain folders**: the header's rows are the folder's conversations in row order (the latest-active first), each 28px: `StatusMark` of `agentStatus` (the Working spinner while its restart or resume runs), title, last prompt (`formatRelative`, refreshed every minute), and a `×` (`DeleteButton`, "Delete {title} ({folder})"). With a fine pointer the `×` takes the time's slot on the current, hovered or keyboard-focused row; on coarse pointers it always shows after the time. A row opens its conversation through `useOpenConversation`: a live agent's row is a link to `/agents/$agentId`, an exited agent's restarts and a session's resumes. A session or exited agent in a missing folder doesn't open (`rowOpenable`); every row is off while a restart, resume or new conversation runs. No PR number, no folder label.
-- **Selecting a checkout or repo row** (`useSelectFolder`, `features/sidebar/select-folder.ts`) opens the folder's latest-active conversation through `useOpenConversation`, by its kind: a live agent → navigate to `/agents/$agentId`; an exited agent → `POST /api/agents/:id/restart`, then navigate; a session → `POST /api/agents { sessionFile }` (`useOpenAgent`), then navigate (pi spawns, possibly into the trust prompt; F10). A folder on disk with no conversations → `POST /api/agents { cwd }` (`useOpenAgent`, the strip's "+" path), then navigate to the new agent, whose composer starts the conversation; a container is never selected without conversations, so this never meets `container_folder`. A missing folder opens its latest-active conversation only when that is a live agent, else `/folder?cwd=`. Selecting the current folder's row changes nothing. Rows are disabled while a restart or resume runs (`busy`); failures toast. In the sheet, `onSelect` closes it.
+- **Selecting a checkout or repo row** (`useSelectFolder`, `features/sidebar/select-folder.ts`) opens the folder's latest-active conversation through `useOpenConversation`, by its kind: a live agent → navigate to `/agents/$agentId`; an exited agent → `POST /api/agents/:id/restart`, then navigate; a session → `POST /api/agents { sessionFile }` (`useOpenAgent`), then navigate (pi spawns, possibly into the trust prompt; F10). A folder on disk with no conversations → `POST /api/agents { cwd }` (`useOpenAgent`, the strip's "+" path), then navigate to the new agent, whose composer starts the conversation; a container is never selected without conversations, so this never meets `container_folder`. A missing folder opens its latest-active conversation only when that is a live agent, else `/folder?cwd=`. Selecting the current folder's row changes nothing. Rows are disabled while a restart or resume runs (`busy`); failures toast.
 - **Highlight**: the current folder's row (or, for a container, its repo header) is `aria-current="page"` on `sidebar-accent` with the foreground colour; a collapsed repo whose folders hold the current one highlights its header. Under a plain folder the route's agent's row is the highlighted one; collapsed, the folder's header is, while it is the current folder.
 - **Legacy container conversations**: a repo header in the container layout is selectable only while its container has conversations (`group.items`, sessions made before the ban); selecting it opens the latest of them, and the header's strip shows them as tabs, without "+". While selectable, the header's title selects and the chevron alone toggles the collapse. A repo without linked worktrees is such a header, its `main` row nested, while it has any. Once they are all deleted, the header is a plain collapsible header again, or, without linked worktrees, the single row that opens `main`.
 - **Missing folders**: their rows show `MissingMark`. A missing checkout's stays selectable: the strip shows its tabs, disabled but deletable, and Remove worktree stays on a missing worktree's row. A missing plain folder's header neither collapses nor offers "+"; its rows open only live agents and all delete.
@@ -178,17 +172,17 @@ There is no `--rail-width` (`index.css`). With the pane open, the conversation c
 
 ### Phone
 
-`SidebarSheet` holds `Sidebar` with its close button in the titlebar row: the Active list, Open folder, the tree and the footer (connection, Settings), the same as docked; selecting a row, an Active row, a plain folder's "+", a picked folder or Settings closes it. `HomeBackButton` stays at the header's far left, the phone's way back to Home (`/`), which the sidebar doesn't link.
+Phones have no sidebar: the inbox lists the conversations, and the session sheet holds the connection indicator and Settings ([`03-web-client.md`](03-web-client.md), "Phone shell").
 
 ## Delete
 
-`DeleteConversationProvider` (`features/sessions/delete-conversation.tsx`, mounted once in `AppShell` inside `WorktreeActionsProvider`) owns one confirmation dialog; every `×` reaches it through `useDeleteConversation()` (`confirm(target, title)`, `pending(target)`), and `DeleteButton` is the `×` of Home's and `/sessions`' rows.
+`DeleteConversationProvider` (`features/sessions/delete-conversation.tsx`, mounted once in `AppShell` inside `WorktreeActionsProvider`) owns one confirmation dialog; every `×` reaches it through `useDeleteConversation()` (`confirm(target, title)`, `pending(target)`), and `DeleteButton` is the `×` of the tabs, the sidebar's rows and `/sessions`' rows; the phone session sheet's Delete conversation calls `confirm` itself.
 
-- **Where**: each tab, the sidebar's plain-folder conversation rows, Home's "Open conversations" and "Recent sessions" rows, and `/sessions` rows (a session held by an agent deletes that agent's conversation). Active rows have none.
+- **Where**: each tab, the sidebar's plain-folder conversation rows, `/sessions` rows (a session held by an agent deletes that agent's conversation), and the phone session sheet's Delete conversation. Active rows have none.
 - **Dialog**: "Delete {title}?", "It moves to the Trash, and pi stops if it's running.", Cancel (outline) and Delete (destructive); dismissible. Asked for every conversation, live, exited or session.
 - **Request**: `deleteSession(file)` (`DELETE /api/sessions`, which closes the agents holding the file, [`08-delete-sessions.md`](08-delete-sessions.md)); an agent without a session file yet (F8) is closed (`DELETE /api/agents/:id`), there being nothing on disk, so deleting the tab of a just-started agent stops its pi. Then `registry.drop` and the `sessions` and `projects` queries are invalidated. Failures toast with the server's message; success shows nothing.
-- **The conversation on screen**: deleting it navigates to `/folder?cwd=<its cwd>`, the rest of its tabs shown and none selected, so no other conversation restarts or resumes; with none left, pi starts there only from the strip's "+"; a plain folder left without conversations drops out of the sidebar, so only Open folder (or ⌘K C) starts one there. A container folder left without conversations navigates to `/`.
-- `×` labels: "Delete {title}" on tabs, "Delete {title} ({folder})" on the sidebar's, Home's and `/sessions` rows. A `×` is disabled with a spinner while its own request runs.
+- **The conversation on screen**: deleting it navigates to `/folder?cwd=<its cwd>` in place of the conversation's history entry (so back doesn't return to it), the rest of its tabs shown and none selected, so no other conversation restarts or resumes; with none left, pi starts there only from the strip's "+"; a plain folder left without conversations drops out of the sidebar, so only Open folder (or ⌘K C) starts one there. A container folder left without conversations navigates to `/`.
+- `×` labels: "Delete {title}" on tabs, "Delete {title} ({folder})" on the sidebar's and `/sessions` rows. A `×` is disabled with a spinner while its own request runs.
 
 ## What leaves
 
@@ -212,23 +206,23 @@ Where the functions remain:
 | Rename | `/name <name>`; `/name` alone opens the rename sheet |
 | New session in the same agent | `/new` |
 | New conversation in the folder | the strip's "+"; a plain folder's "+" in the sidebar; selecting a folder without conversations; Open folder; ⌘K C |
-| Delete | the tab's `×`; a plain folder's sidebar rows; Home and `/sessions` rows |
+| Delete | the tab's `×`; a plain folder's sidebar rows; `/sessions` rows; the phone session sheet |
 | Transcript density | Settings, "Transcript density" |
 | Tree | `/tree` (desktop: the pane's Tree tab, also through the toggle; phone: the tree page) |
-| Changes, Files, PR tabs | the side-pane toggle (desktop) or link (phone), `/diff`, `#N` references, the files chip, line references |
+| Changes, Files, PR tabs | the side-pane toggle (desktop) or the session sheet's Review changes (phone), `/diff`, `#N` references, the files chip, line references |
 | Connection state | the sidebar footer, the collapsed strip |
 
 ## Keyboard
 
 [`10-keyboard.md`](10-keyboard.md)'s keymap and command ids stay; `ShellCommands` (`features/keyboard/shell-commands.tsx`) computes the lists when a command runs:
 
-- **⌘K N / ⌘K P** step through the current folder's tabs, `folderTabs(overviewGroups(live), currentFolder)` without the disabled ones (a plain folder's conversations in the same creation order, though it shows no strip), wrapping at both ends. With no current tab (`/folder`), N opens the first and P the last. Opening a tab is selecting it: a past session resumes and an exited agent restarts (`useOpenConversation`), spawning pi. Without a current folder (Home, Settings, `/sessions`, a closed conversation) or tabs, they do nothing.
-- **⌘K 1–9** (and ⌘1–9 in the Chrome app window) open the Active list's position, `activeRows(overviewGroups(live))[n − 1]`, whether the sidebar is open, collapsed or a sheet: the numbers of the collapsed strip. Active rows are live, so these never restart or resume. An empty position does nothing.
+- **⌘K N / ⌘K P** step through the current folder's tabs, `folderTabs(overviewGroups(live), currentFolder)` without the disabled ones (a plain folder's conversations in the same creation order, though it shows no strip), wrapping at both ends. With no current tab (`/folder`), N opens the first and P the last. Opening a tab is selecting it: a past session resumes and an exited agent restarts (`useOpenConversation`), spawning pi. Without a current folder (`/`, Settings, `/sessions`, a closed conversation) or tabs, they do nothing.
+- **⌘K 1–9** (and ⌘1–9 in the Chrome app window) open the Active list's position, `activeRows(overviewGroups(live))[n − 1]`, whether the sidebar is open or collapsed: the numbers of the collapsed strip. Active rows are live, so these never restart or resume. An empty position does nothing.
 - ⌘K C opens the project picker titled "New conversation", ⌘K B and ⌘B toggle the sidebar, ⌘K H the help screen.
 
 ## Project picker
 
-`ProjectPicker` (`features/catalog/project-picker.tsx`) keeps its rows and path field, each starting a conversation (`POST /api/agents { cwd }`); it opens from Open folder (footer, collapsed strip) titled "Open folder", from ⌘K C titled "New conversation", and from Home. A container picked by any of them (a recent project with `layout.role === "container"`, the path field, a suggestion) gets the server's `container_folder`: the picker shows `toast.warning("{container} is a repo's container folder; opening its main checkout, {main}")` and runs `POST /api/agents { cwd: details.main }`, then closes and navigates as usual. A `container_folder` without `main` shows the error inline, as other open errors.
+`ProjectPicker` (`features/catalog/project-picker.tsx`) keeps its rows and path field, each starting a conversation (`POST /api/agents { cwd }`); it opens from Open folder (footer, collapsed strip) titled "Open folder", from ⌘K C titled "New conversation", and from the phone inbox's New conversation and composer pill. A container picked by any of them (a recent project with `layout.role === "container"`, the path field, a suggestion) gets the server's `container_folder`: the picker shows `toast.warning("{container} is a repo's container folder; opening its main checkout, {main}")` and runs `POST /api/agents { cwd: details.main }`, then closes and navigates as usual. A `container_folder` without `main` shows the error inline, as other open errors.
 
 ## Lost and accepted
 

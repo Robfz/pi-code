@@ -1,9 +1,9 @@
-import { FolderIcon, GitBranchIcon, LoaderCircleIcon } from "lucide-react";
+import { FolderIcon, GitBranchIcon } from "lucide-react";
 import { baseName } from "@/lib/content";
 import { formatCost } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { useConversation } from "@/store/context";
-import { selectSubagentSpend, selectWorking } from "@/store/selectors";
+import { selectSubagentSpend } from "@/store/selectors";
 import { useOpenSheet } from "./action-sheets";
 import { StatusChips } from "./extension-ui";
 
@@ -15,11 +15,33 @@ export function contextCells(percent: number | null | undefined): number {
   return Math.max(0, Math.min(CONTEXT_CELLS, Math.ceil(percent / (100 / CONTEXT_CELLS))));
 }
 
+/**
+ * A context meter's fill for a usage percentage: neutral, red from 80%. Amber is kept for "needs
+ * input".
+ */
+export function contextTone(percent: number | null | undefined): string {
+  return percent !== null && percent !== undefined && percent >= 80
+    ? "bg-status-error"
+    : "bg-muted-foreground";
+}
+
+/** Marks a branch with uncommitted changes: a muted dot, as amber is kept for "needs input". */
+export function UncommittedDot() {
+  return (
+    <span
+      data-testid="status-dirty"
+      role="img"
+      aria-label="uncommitted changes"
+      title="Uncommitted changes"
+      className="size-1.5 shrink-0 rounded-full bg-muted-foreground"
+    />
+  );
+}
+
 function ContextBar({ percent }: { percent: number | null | undefined }) {
   const filled = contextCells(percent);
   const known = percent !== null && percent !== undefined;
-  // Amber is kept for "needs input": the bar is neutral until it turns red.
-  const tone = known && percent >= 80 ? "bg-status-error" : "bg-muted-foreground";
+  const tone = contextTone(percent);
   return (
     <span
       data-testid="context-bar"
@@ -37,24 +59,7 @@ function ContextBar({ percent }: { percent: number | null | undefined }) {
           />
         ))}
       </span>
-      <span className="max-lg:hidden">{known ? `${Math.round(percent)}%` : "?"}</span>
-    </span>
-  );
-}
-
-/**
- * "Working" while the run is active, compacting or retrying; below 640px only, where the current
- * tab's spinner is hard to spot.
- */
-export function RunIndicator() {
-  const working = useConversation(selectWorking);
-  if (!working) return null;
-  return (
-    <span
-      data-testid="run-indicator"
-      className="flex shrink-0 items-center gap-1.5 text-foreground sm:hidden"
-    >
-      <LoaderCircleIcon aria-hidden className="size-3 animate-spin text-muted-foreground" /> Working
+      <span>{known ? `${Math.round(percent)}%` : "?"}</span>
     </span>
   );
 }
@@ -63,11 +68,11 @@ const itemButton =
   "inline-flex min-w-0 shrink-0 items-center rounded px-0.5 hover:text-foreground focus-visible:outline-1 focus-visible:outline-ring disabled:pointer-events-none";
 
 /**
- * One line under the composer (`docs/design/09-ui-overhaul.md`, "Status bar"): folder (from
- * 1024px), branch + dirty dot, then on the right the context bar (percentage from 1024px), the
- * cost (with `(sa $x)` subagent spend once the conversation has a `spawn` call) and Working
- * (below 640px);
- * extension `setStatus` chips below. The context bar and cost open the stats sheet.
+ * One line under the desktop composer (`docs/design/09-ui-overhaul.md`, "Status bar"): folder,
+ * branch + dirty dot, then on the right the context bar with its percentage and the cost (with
+ * `(sa $x)` subagent spend once the conversation has a `spawn` call); extension `setStatus` chips
+ * below. The context bar and cost open the stats sheet. Phones show the same in the session
+ * sheet.
  */
 export function StatusBar() {
   const ready = useConversation((s) => s.hydrated && s.agent.status === "ready");
@@ -82,12 +87,12 @@ export function StatusBar() {
     <div className="flex flex-col gap-1">
       <div
         data-testid="status-bar"
-        className="flex h-8 min-w-0 items-center gap-2 px-0.5 text-xs whitespace-nowrap text-faint-foreground tabular-nums lg:gap-3 lg:px-1.5"
+        className="flex h-8 min-w-0 items-center gap-3 px-1.5 text-xs whitespace-nowrap text-faint-foreground tabular-nums"
       >
         {cwd !== "" && (
           <span
             data-testid="status-folder"
-            className="flex min-w-0 items-center gap-1.5 max-lg:hidden"
+            className="flex min-w-0 items-center gap-1.5"
             title={cwd}
           >
             <FolderIcon className="size-3 shrink-0" />
@@ -100,15 +105,7 @@ export function StatusBar() {
             <span className="truncate font-mono text-micro text-muted-foreground">
               {git.branch}
             </span>
-            {git.dirty && (
-              <span
-                data-testid="status-dirty"
-                role="img"
-                aria-label="uncommitted changes"
-                title="Uncommitted changes"
-                className="size-1.5 shrink-0 rounded-full bg-muted-foreground"
-              />
-            )}
+            {git.dirty && <UncommittedDot />}
           </span>
         )}
         <button
@@ -132,7 +129,6 @@ export function StatusBar() {
             {subagentSpend !== undefined && ` (sa ${formatCost(subagentSpend)})`}
           </button>
         )}
-        <RunIndicator />
       </div>
       <StatusChips />
     </div>

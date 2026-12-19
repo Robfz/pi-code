@@ -298,7 +298,7 @@ describe("review pane on desktop", () => {
 });
 
 describe("review page on phones", () => {
-  it("shows no pane; the header's side-pane link opens the page with its tabs", async () => {
+  it("shows no pane; the session sheet's Review changes opens the page with its tabs", async () => {
     useReviewStore.getState().openPane("a1");
     const { router, calls } = await renderApp("/agents/a1", {
       desktop: false,
@@ -309,10 +309,13 @@ describe("review page on phones", () => {
     expect(screen.queryByRole("button", { name: /^Toggle side pane/ })).toBeNull();
 
     const user = userEvent.setup();
-    const link = screen.getByRole("link", { name: "Side pane, uncommitted changes" });
-    expect(within(link).getByTestId("pane-dirty")).toBeInTheDocument();
-    await user.click(link);
+    await user.click(screen.getByRole("button", { name: "Session menu" }));
+    const sheet = await screen.findByTestId("session-sheet");
+    expect(within(sheet).getByRole("img", { name: "uncommitted changes" })).toBeInTheDocument();
+    await user.click(within(sheet).getByRole("button", { name: "Review changes" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1/diff"));
+    // The sheet's history entry became the page's.
+    expect(router.history.location.state.__TSR_index).toBe(1);
     expect(await screen.findByTestId("diff-file")).toHaveTextContent("notes.txt");
 
     await user.click(screen.getByRole("tab", { name: "Files" }));
@@ -362,5 +365,20 @@ describe("review page on phones", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1"));
     await waitFor(() => expect(box()).toHaveValue("@notes.txt:1-2 "));
     expect(useDrafts.getState().drafts.a1?.text).toBe("@notes.txt:1-2 ");
+    // Opened on the page, the conversation takes its entry.
+    expect(router.history.length).toBe(1);
+  });
+
+  it("Add to chat goes back to the conversation it came from", async () => {
+    const { router } = await renderApp("/agents/a1", { desktop: false });
+    await act(() => router.navigate({ to: "/agents/$agentId/diff", params: { agentId: "a1" } }));
+    const row = await changedFile(await screen.findByRole("tabpanel"));
+    await tap(row, 1);
+    await tap(row, 1);
+    const bar = screen.getByRole("toolbar", { name: "Line selection" });
+    await userEvent.setup().click(within(bar).getByRole("button", { name: "Add to chat" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1"));
+    expect(router.history.location.state.__TSR_index).toBe(0);
+    await waitFor(() => expect(box()).toHaveValue("@notes.txt:1 "));
   });
 });

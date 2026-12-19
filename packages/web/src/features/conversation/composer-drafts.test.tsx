@@ -50,9 +50,11 @@ describe("Composer drafts across navigation", () => {
     await screen.findByRole("list", { name: "Attachments" });
 
     await act(() => router.navigate({ to: "/agents/$agentId/tree", params: { agentId: "a1" } }));
-    await user.click(await screen.findByRole("link", { name: "Back to conversation" }));
+    await user.click(await screen.findByRole("button", { name: "Back to conversation" }));
 
     await waitFor(() => expect(box()).toHaveValue("half a thought"));
+    // Back went back, rather than pushing the conversation again.
+    expect(router.history.location.state.__TSR_index).toBe(0);
     expect(
       within(screen.getByRole("list", { name: "Attachments" })).getByText("notes.txt"),
     ).toBeInTheDocument();

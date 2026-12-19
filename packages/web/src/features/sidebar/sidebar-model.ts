@@ -233,6 +233,11 @@ export function folderTabs(groups: readonly SidebarGroup[], cwd: string): Sideba
   return tabOrder(folderOf(groups, cwd)?.rows ?? []);
 }
 
+/** Whether a conversation can start in `folder`: one on disk that isn't a container. */
+export function canStartIn(folder: SidebarFolder | undefined): folder is SidebarFolder {
+  return folder !== undefined && folder.kind !== "container" && !folder.missing;
+}
+
 /**
  * Whether a row opens: a live agent always does; an exited agent or a session only while its
  * folder is on disk.

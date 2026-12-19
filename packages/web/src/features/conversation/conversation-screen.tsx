@@ -1,4 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { ComposerDock } from "@/features/phone/composer-dock";
+import { PhoneConversationHeader } from "@/features/phone/conversation-header";
 import { ReviewPane } from "@/features/review/review-pane";
 import { useReviewStore } from "@/features/review/review-state";
 import { useIsDesktop } from "@/lib/use-media-query";
@@ -43,8 +45,10 @@ function useBranchSwitch(onSwitch: () => void) {
 /**
  * `/agents/$agentId`: header, transcript + live part, composer area, dialogs; on desktop, the
  * conversation outline in the transcript's right margin when it fits and the review pane beside
- * them when open (the header's side-pane toggle). Files dropped on the conversation column (not
- * the pane) are attached to the draft while the composer takes input.
+ * them when open (the header's side-pane toggle). Phones take the phone shell's chrome instead
+ * (`features/phone`): the round-button header with the session sheet, the transcript on a rounded
+ * panel, and the composer floating in a dock over it. Files dropped on the conversation column
+ * (not the pane) are attached to the draft while the composer takes input.
  */
 export function ConversationScreen() {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -61,7 +65,8 @@ export function ConversationScreen() {
   const centered = useConversation(selectEmpty) && desktop;
   const attachFiles = useAttachFiles();
   const drop = useFileDrop(ready, (files) => void attachFiles(files));
-  // Where desktop scopes the dialog and trust sheets, clear of the sidebar.
+  // Where desktop scopes the dialog and trust sheets, clear of the sidebar; on phones the dock
+  // sets its height here.
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   // What such a sheet's overlay covers is inert while it's open: focus skips to the sidebar.
   const { covered, cover } = useScopedCover();
@@ -78,6 +83,7 @@ export function ConversationScreen() {
         {...drop.handlers}
         className={cn(
           "relative flex h-dvh min-w-0 flex-1 flex-col",
+          !desktop && "dock-space overflow-clip bg-canvas-page",
           // Beside the pane, half of what the open sidebar leaves, whether the sidebar is open or
           // collapsed: collapsing it widens the pane only. Under Window Controls Overlay, the
           // header's distance from the window's right edge is the pane's width, the rest of what
@@ -87,23 +93,37 @@ export function ConversationScreen() {
             "flex-none [--conversation-width:calc((100vw-var(--sidebar-width))/2)] w-(--conversation-width) [--titlebar-right:calc(100vw-var(--titlebar-left,0px)-var(--conversation-width))]",
         )}
       >
-        <ConversationHeader inert={inert} />
+        {desktop ? <ConversationHeader inert={inert} /> : <PhoneConversationHeader inert={inert} />}
         <div
           ref={scrollRef}
           data-testid="transcript-scroll"
           inert={inert}
           className={cn(
-            "min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable_both-edges]",
+            "min-h-0 flex-1 overflow-y-auto overscroll-contain",
             // A size container for the outline's margin and height. Desktop only: containment
             // makes it the containing block of fixed descendants (the phone's selection bar).
-            desktop && "@container-size",
+            desktop
+              ? "@container-size [scrollbar-gutter:stable_both-edges]"
+              : "rounded-t-24 bg-background [scrollbar-width:none]",
           )}
         >
+          {!desktop && (
+            // Content scrolling under the panel's top edge fades out; a sticky layer rather than
+            // a mask keeps the rounded corners.
+            <div
+              aria-hidden
+              className="pointer-events-none sticky top-0 z-10 -mb-4 h-4 bg-[linear-gradient(var(--background),transparent)]"
+            />
+          )}
           <ScrollRootContext.Provider value={scrollRef}>
             <div
               ref={contentRef}
               data-testid="transcript-column"
-              className={cn(column, "relative gap-4 py-4 lg:py-8")}
+              className={cn(
+                column,
+                "relative gap-4",
+                desktop ? "py-4 lg:py-8" : "pt-6 pb-(--dock-space)",
+              )}
             >
               {desktop && <ConversationOutline scrollRef={scrollRef} scrollTo={follow.scrollTo} />}
               <Transcript />
@@ -112,17 +132,26 @@ export function ConversationScreen() {
             </div>
           </ScrollRootContext.Provider>
         </div>
-        <div
-          data-testid="composer-column"
-          inert={inert}
-          className={cn(column, "gap-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]")}
-        >
-          <QueueDisplay />
-          <Widgets placement="aboveEditor" />
-          {!exited && <Composer onSubmit={follow.toBottom} />}
-          <Widgets placement="belowEditor" />
-          <StatusBar />
-        </div>
+        {desktop ? (
+          <div
+            data-testid="composer-column"
+            inert={inert}
+            className={cn(column, "gap-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]")}
+          >
+            <QueueDisplay />
+            <Widgets placement="aboveEditor" />
+            {!exited && <Composer onSubmit={follow.toBottom} />}
+            <Widgets placement="belowEditor" />
+            <StatusBar />
+          </div>
+        ) : (
+          <ComposerDock
+            shell={root}
+            scrollRef={scrollRef}
+            inert={inert}
+            onSubmit={follow.toBottom}
+          />
+        )}
         {desktop && (
           // Matches the transcript's growth while empty, centring the composer; shrinking it
           // slides the composer down once the conversation starts. Only that way animates: an

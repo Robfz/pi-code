@@ -71,6 +71,8 @@ test("a cold load fetches the lazy chunks, installs the service worker and works
   expect(fonts).toEqual([
     expect.stringMatching(/^\/assets\/geist-latin-wght-/),
     expect.stringMatching(/^\/assets\/geist-mono-latin-wght-/),
+    expect.stringMatching(/^\/assets\/jetbrains-mono-latin-wght-italic-/),
+    expect.stringMatching(/^\/assets\/jetbrains-mono-latin-wght-normal-/),
   ]);
 
   // Once the service worker controls the page, a lazy chunk it loads is cached for offline use.
@@ -91,7 +93,7 @@ test("a cold load fetches the lazy chunks, installs the service worker and works
   );
   await expect(
     page.getByRole("heading", {
-      name: desktop ? "Pick a conversation or start a new one" : "Pi Code",
+      name: desktop ? "Pick a conversation or start a new one" : "Inbox",
       level: 1,
     }),
   ).toBeVisible();

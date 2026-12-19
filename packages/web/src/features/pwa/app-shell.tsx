@@ -30,8 +30,8 @@ function SidebarCommand({ onToggle }: { onToggle(): void }) {
  * Root layout: offline banner, badge sync, service-worker messages and launch-queue routing around
  * every screen. On desktop (≥1024px) the sidebar is docked on the left, shown on load and toggled
  * from the shell for the rest of the tab's life, collapsing to a strip (`SidebarStrip`); below,
- * it opens as a sheet from the conversation header. Hosts the worktree dialogs and sheet
- * (`WorktreeActionsProvider`), the Delete dialog (`DeleteConversationProvider`) and, inside
+ * there is none: the phone shell's inbox lists the conversations. Hosts the worktree dialogs and
+ * sheet (`WorktreeActionsProvider`), the Delete dialog (`DeleteConversationProvider`) and, inside
  * them, the keyboard shortcuts (`KeyboardProvider`, `ShellCommands`, and on desktop
  * `sidebar.toggle`); the shortcuts' help button sits beside the toggle in the docked sidebar's
  * titlebar row. While the docked sidebar is collapsed, <html> carries `data-sidebar="collapsed"`,

@@ -2,8 +2,8 @@ import { PlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProjectPicker } from "@/features/catalog/project-picker";
 import { useNewConversationPicker } from "@/features/catalog/use-new-conversation-picker";
+import { InboxScreen } from "@/features/phone/inbox-screen";
 import { useIsDesktop } from "@/lib/use-media-query";
-import { HomeScreen } from "./home";
 
 /** Desktop `/`: the sidebar lists the conversations, the content area invites to pick one. */
 function PickConversationScreen() {
@@ -19,7 +19,7 @@ function PickConversationScreen() {
   );
 }
 
-/** `/`: Home on phones, the pick-a-conversation screen on desktop. */
+/** `/`: the inbox on phones, the pick-a-conversation screen on desktop. */
 export function IndexScreen() {
-  return useIsDesktop() ? <PickConversationScreen /> : <HomeScreen />;
+  return useIsDesktop() ? <PickConversationScreen /> : <InboxScreen />;
 }

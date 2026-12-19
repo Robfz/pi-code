@@ -44,7 +44,7 @@ const targetKey = (target: SessionTarget) => ("agent" in target ? target.agent.i
  * Deleting moves the session file to the Trash (the server stops the agents holding it); an agent
  * without a session file yet has nothing on disk and is closed. Deleting the conversation on
  * screen shows its folder with no tab selected (`/folder`), so no other conversation restarts or
- * resumes; a container left without conversations, on screen either way, gives way to Home.
+ * resumes; a container left without conversations, on screen either way, gives way to `/`.
  * Failures are toasts.
  */
 export function DeleteConversationProvider({ children }: { children: ReactNode }) {
@@ -105,7 +105,7 @@ export function DeleteConversationProvider({ children }: { children: ReactNode }
 
   /**
    * Leaves the deleted conversation's screen: the conversation on screen for its folder, and an
-   * emptied container, shown as the conversation or on `/folder`, for Home. `left` is the target's
+   * emptied container, shown as the conversation or on `/folder`, for `/`. `left` is the target's
    * folder from before the deletion, which the overview may have dropped since.
    */
   const leave = async (target: SessionTarget, left: SidebarFolder | undefined) => {
@@ -118,11 +118,14 @@ export function DeleteConversationProvider({ children }: { children: ReactNode }
         ? agentLayout(agent, agentSession(agent, registry.live.getState().sessions))?.role ===
           "container"
         : left?.kind === "container";
-    if (container && restOf(cwd, target).length === 0) await router.navigate({ to: "/" });
-    else if (shown) {
+    // The deleted conversation's entry gives way, so going back doesn't return to it.
+    if (container && restOf(cwd, target).length === 0) {
+      await router.navigate({ to: "/", replace: shown });
+    } else if (shown) {
       await router.navigate({
         to: "/folder",
         search: { cwd },
+        replace: true,
         ...(left && { state: { folder: folderInfo(left) } }),
       });
     }

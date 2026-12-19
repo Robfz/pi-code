@@ -39,8 +39,9 @@ function renderApp(
   path: string,
   agents: AgentInfo[] = [],
   handler?: (call: FetchCall) => [number, unknown] | undefined,
+  { desktop = true }: { desktop?: boolean } = {},
 ) {
-  stubMatchMedia((query) => query === DESKTOP_QUERY);
+  stubMatchMedia((query) => desktop && query === DESKTOP_QUERY);
   const stub = stubFetch((call) => {
     const handled = handler?.(call);
     if (handled) return handled;
@@ -115,6 +116,18 @@ describe("FolderScreen", () => {
     expect(within(strip()).getByRole("button", { name: "Gone" })).toBeDisabled();
     expect(within(strip()).getByRole("button", { name: "Delete Gone" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: /^New conversation in/ })).toBeNull();
+  });
+
+  it("on phones: the phone header, whose back leaves for / without a previous entry", async () => {
+    const { router } = renderApp(folderPath(W), [], undefined, { desktop: false });
+    baseline([], [session({ file: "/s/a.jsonl", name: "Draft" })]);
+    expect(await screen.findByText("No conversation open in pi-code/notes")).toBeInTheDocument();
+    const header = screen.getByTestId("phone-header");
+    expect(within(header).getByRole("heading", { name: "pi-code/notes" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Conversation tabs" })).toBeNull();
+    await userEvent.setup().click(within(header).getByRole("link", { name: "Back" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    expect(router.history.location.state.__TSR_index).toBe(0);
   });
 
   it("a container: its legacy tabs, no +", async () => {

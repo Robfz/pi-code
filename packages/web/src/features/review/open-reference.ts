@@ -6,7 +6,7 @@ import { errorMessage, isApiRequestError, openPr } from "@/lib/api";
 import { useIsDesktop } from "@/lib/use-media-query";
 import { useConversation, useConversationStore, useLiveRegistry } from "@/store/context";
 import { prsOf } from "./pr";
-import { prTab, useReviewStore } from "./review-state";
+import { prTab, type ReviewTab, useReviewStore } from "./review-state";
 
 /**
  * Opens a reference's lines in the Files tab (`docs/design/07-code-review.md`, "Opening"): in the
@@ -28,19 +28,31 @@ export function useOpenReference(): (ref: CodeRef) => void {
   );
 }
 
-/** Opens the Changes tab: in the review pane on desktop, on the review page on phones. */
-export function useOpenChanges(): () => void {
+/**
+ * Shows the conversation's review on `tab`: the review pane on desktop, the review page
+ * (`/agents/$agentId/diff`) on phones.
+ */
+function useShowReviewTab(): (tab: ReviewTab) => void {
   const agentId = useConversation((s) => s.agentId);
   const desktop = useIsDesktop();
   const navigate = useNavigate();
-  return useCallback(() => {
-    const review = useReviewStore.getState();
-    if (desktop) review.openPane(agentId, "changes");
-    else {
-      review.setTab(agentId, "changes");
-      void navigate({ to: "/agents/$agentId/diff", params: { agentId } });
-    }
-  }, [agentId, desktop, navigate]);
+  return useCallback(
+    (tab: ReviewTab) => {
+      const review = useReviewStore.getState();
+      if (desktop) review.openPane(agentId, tab);
+      else {
+        review.setTab(agentId, tab);
+        void navigate({ to: "/agents/$agentId/diff", params: { agentId } });
+      }
+    },
+    [agentId, desktop, navigate],
+  );
+}
+
+/** Opens the Changes tab: in the review pane on desktop, on the review page on phones. */
+export function useOpenChanges(): () => void {
+  const show = useShowReviewTab();
+  return useCallback(() => show("changes"), [show]);
 }
 
 /**
@@ -53,8 +65,7 @@ export function useOpenPr(): (number: number) => void {
   const agentId = useConversation((s) => s.agentId);
   const store = useConversationStore();
   const registry = useLiveRegistry();
-  const desktop = useIsDesktop();
-  const navigate = useNavigate();
+  const show = useShowReviewTab();
   return useCallback(
     async (number: number) => {
       const review = useReviewStore.getState();
@@ -63,11 +74,7 @@ export function useOpenPr(): (number: number) => void {
       const open =
         prs.some((pr) => pr.number === number) || (review.opening[agentId] ?? []).includes(number);
       if (!open) review.addOpening(agentId, [number]);
-      if (desktop) review.openPane(agentId, prTab(number));
-      else {
-        review.setTab(agentId, prTab(number));
-        void navigate({ to: "/agents/$agentId/diff", params: { agentId } });
-      }
+      show(prTab(number));
       if (open) return;
       try {
         const pr = await openPr(agentId, number);
@@ -82,7 +89,7 @@ export function useOpenPr(): (number: number) => void {
         useReviewStore.getState().removeOpening(agentId, [number]);
       }
     },
-    [agentId, desktop, navigate, registry, store],
+    [agentId, registry, show, store],
   );
 }
 

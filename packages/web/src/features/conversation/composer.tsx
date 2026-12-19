@@ -46,6 +46,7 @@ import {
 } from "./slash-commands";
 import { useAttachFiles } from "./use-attach-files";
 import { useBuiltinCommands } from "./use-builtin-commands";
+import { useStopRun } from "./use-stop-run";
 
 /** Phones and tablets: Enter inserts a newline, sending is a button tap. */
 function isCoarsePointer(): boolean {
@@ -68,13 +69,25 @@ const TONE: Record<"quiet" | "accent", string> = {
   accent: "bg-brand text-brand-foreground hover:bg-brand/90",
 };
 
-/** The composer's shells: the card, and the pill (fully rounded) for the phone's resting state. */
+/**
+ * The composer's shells: the card, and the phone's resting pill, one row of attach, a one-line
+ * textarea and the send slot, without the model chip or attachments. Both keep the same textarea,
+ * so switching keeps focus and the caret.
+ */
 export type ComposerVariant = "card" | "pill";
 
 const SHELL: Record<ComposerVariant, string> = {
-  card: "rounded-(--composer-radius)",
-  pill: "rounded-full",
+  card: "rounded-(--composer-radius) focus-within:shadow-[var(--float-shadow),0_0_0_1.5px_var(--brand-soft)]",
+  pill: "flex items-center gap-2 rounded-full p-(--composer-pad)",
 };
+
+/** A shell's surface and shape; the inbox's stand-in for the pill takes the pill's. */
+export function composerShellClass(variant: ComposerVariant): string {
+  return cn("bg-popover shadow-float", SHELL[variant]);
+}
+
+/** The quiet round button (attach, Send with nothing to send), as the inbox's stand-in draws it. */
+export const QUIET_ROUND = cn(ROUND, QUIET);
 
 const MB = 1024 * 1024;
 
@@ -149,7 +162,7 @@ function SlashMenu({
 
 /**
  * Prompt composer (`docs/design/09-ui-overhaul.md`, "Composer"), in the `variant` shell: a raised,
- * floating card.
+ * floating card, or the phone's resting pill (`SHELL`).
  *
  * - Footer: attach and the model picker on the left; on the right Send (idle), or while running
  *   Stop with an empty draft and Queue and Steer once the draft has text or attachments (Stop
@@ -201,7 +214,7 @@ export function Composer({
   const { text, attachments } = draft;
   const runBuiltin = useBuiltinCommands();
   const openSentPrs = useOpenSentPrs();
-  const [stopping, setStopping] = useState(false);
+  const { stop, stopping } = useStopRun();
   const [menuIndex, setMenuIndex] = useState(0);
   const [menuDismissed, setMenuDismissed] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -244,14 +257,16 @@ export function Composer({
     );
   }, [supportsImages, attachments, agentId]);
 
-  // Autosize where `field-sizing: content` is unsupported (Safari, Firefox).
+  // Autosize where `field-sizing: content` is unsupported (Safari, Firefox); the pill's one line
+  // has a fixed height.
   useEffect(() => {
     const el = textareaRef.current;
     if (!el || (typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content"))) return;
     void text;
     el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [text]);
+    if (variant === "card") el.style.height = `${el.scrollHeight}px`;
+    else el.style.height = "";
+  }, [text, variant]);
 
   // Slash autocomplete.
   const query = slashQuery(text);
@@ -301,6 +316,7 @@ export function Composer({
     if (slashQuery(value) === null) setMenuDismissed(false);
   }
 
+  const pill = variant === "pill";
   const hasDraft = text.trim() !== "" || attachments.length > 0;
   const canSend = ready && hasDraft;
   const sendTone = canSend ? "accent" : "quiet";
@@ -380,17 +396,6 @@ export function Composer({
     }
     setText(`/${item.name} `);
     textareaRef.current?.focus();
-  }
-
-  async function stop() {
-    setStopping(true);
-    try {
-      await rpc(agentId, { type: "abort" });
-    } catch (error) {
-      toast.error(errorMessage(error));
-    } finally {
-      setStopping(false);
-    }
   }
 
   /**
@@ -491,11 +496,11 @@ export function Composer({
         data-testid="composer"
         data-variant={variant}
         className={cn(
-          "bg-popover shadow-float transition-shadow duration-(--t-enter) ease-standard focus-within:shadow-[var(--float-shadow),0_0_0_1.5px_var(--brand-soft)]",
-          SHELL[variant],
+          composerShellClass(variant),
+          "transition-[box-shadow,border-radius] duration-(--t-enter) ease-standard",
         )}
       >
-        {attachments.length > 0 && (
+        {!pill && attachments.length > 0 && (
           <ul aria-label="Attachments" className="flex gap-2 overflow-x-auto px-(--inset) pt-4">
             {attachments.map((attachment, index) => (
               <li key={attachment.key} className="relative shrink-0">
@@ -548,9 +553,17 @@ export function Composer({
             onEdit(event);
             setMenuDismissed(false);
           }}
-          className="field-sizing-content max-h-[220px] min-h-9 placeholder:text-muted-foreground disabled:cursor-not-allowed"
+          wrapperClassName={pill ? "min-w-0 flex-1" : undefined}
+          boxClassName={pill ? "px-1 py-0 whitespace-nowrap" : undefined}
+          className={cn(
+            "placeholder:text-muted-foreground disabled:cursor-not-allowed",
+            pill
+              ? "field-sizing-fixed h-6 min-h-0 overflow-hidden text-ellipsis"
+              : "field-sizing-content max-h-[220px] min-h-9",
+          )}
         />
-        <div className="flex min-w-0 items-center gap-2 p-(--composer-pad)">
+        {/* The pill lays these out on its own row (`contents`), attach first. */}
+        <div className={pill ? "contents" : "flex min-w-0 items-center gap-2 p-(--composer-pad)"}>
           <input
             ref={fileRef}
             type="file"
@@ -568,14 +581,14 @@ export function Composer({
             size="icon"
             aria-label="Attach file"
             title="Attach file"
-            className={cn(ROUND, QUIET)}
+            className={cn(QUIET_ROUND, pill && "order-first")}
             disabled={!ready}
             onClick={() => fileRef.current?.click()}
           >
             <PlusIcon />
           </Button>
-          <ModelPicker />
-          <span className="flex-1" />
+          {!pill && <ModelPicker />}
+          {!pill && <span className="flex-1" />}
           {running ? (
             hasDraft ? (
               <>
@@ -609,7 +622,7 @@ export function Composer({
                 size="icon"
                 aria-label="Stop"
                 title="Stop (Esc)"
-                className={cn(ROUND, QUIET, "text-foreground")}
+                className={cn(QUIET_ROUND, "text-foreground")}
                 disabled={stopping}
                 onClick={() => void stop()}
               >

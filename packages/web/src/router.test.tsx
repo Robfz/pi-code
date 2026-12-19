@@ -24,7 +24,7 @@ afterEach(() => {
 
 describe("routes", () => {
   it.each([
-    ["/", "Pi Code"],
+    ["/", "Inbox"],
     ["/sessions", "Sessions"],
     ["/settings", "Settings"],
     ["/share", "Send to…"],

@@ -54,7 +54,7 @@ describe("offline banner", () => {
     stubFetch();
     renderAt();
     sendBaseline([]);
-    expect(await screen.findByText("No open conversations.")).toBeInTheDocument();
+    expect(await screen.findByText(/No conversations yet/)).toBeInTheDocument();
     expect(screen.queryByTestId("offline-banner")).toBeNull();
     act(() => setOnline(false));
     expect(await screen.findByTestId("offline-banner")).toHaveTextContent("You're offline");

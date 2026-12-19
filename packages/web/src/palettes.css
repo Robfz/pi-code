@@ -163,7 +163,7 @@
   --sidebar-ring: oklch(0.555 0.25 297);
   --brand: oklch(0.555 0.25 297);
   --brand-foreground: oklch(0.958 0.006 265);
-  --brand-text: oklch(0.555 0.25 297);
+  --brand-text: oklch(0.548 0.25 297);
   --user-message: oklch(0.913 0.02 297);
   --chip: oklch(0.3 0.043 279 / 0.065);
   --subtle-foreground: oklch(0.492 0.038 279);
@@ -275,7 +275,7 @@
   --sidebar-ring: oklch(0.512 0.18 258);
   --brand: oklch(0.512 0.18 258);
   --brand-foreground: oklch(0.97 0.007 277);
-  --brand-text: oklch(0.507 0.18 258);
+  --brand-text: oklch(0.492 0.18 258);
   --user-message: oklch(0.868 0.02 258);
   --chip: oklch(0.3 0.156 264 / 0.065);
   --subtle-foreground: oklch(0.458 0.133 267);
@@ -393,7 +393,7 @@
   --sidebar-ring: oklch(0.551 0.18 261);
   --brand: oklch(0.551 0.18 261);
   --brand-foreground: oklch(1 0 0);
-  --brand-text: oklch(0.551 0.18 261);
+  --brand-text: oklch(0.535 0.18 261);
   --user-message: oklch(0.937 0.02 261);
   --chip: oklch(0 0 0 / 0.06);
   --subtle-foreground: oklch(0.371 0 0);
@@ -747,7 +747,7 @@
   --sidebar-ring: oklch(0.6 0.12 75);
   --brand: oklch(0.8 0.13 82);
   --brand-foreground: oklch(0.24 0.055 258);
-  --brand-text: oklch(0.555 0.114 82);
+  --brand-text: oklch(0.535 0.114 82);
   --user-message: oklch(0.943 0.02 82);
   --chip: oklch(0.3 0.06 258 / 0.065);
   --subtle-foreground: oklch(0.38 0.05 257);
@@ -863,7 +863,7 @@
   --sidebar-ring: oklch(0.6 0.157 128);
   --brand: oklch(0.89 0.21 124);
   --brand-foreground: oklch(0.24 0.012 255);
-  --brand-text: oklch(0.545 0.134 124);
+  --brand-text: oklch(0.525 0.134 124);
   --user-message: oklch(0.945 0.02 124);
   --chip: oklch(0.3 0.012 255 / 0.065);
   --subtle-foreground: oklch(0.36 0.012 255);
@@ -980,7 +980,7 @@
   --sidebar-ring: oklch(0.6 0.17 38);
   --brand: oklch(0.74 0.15 42);
   --brand-foreground: oklch(0.26 0.07 300);
-  --brand-text: oklch(0.56 0.15 42);
+  --brand-text: oklch(0.54 0.15 42);
   --user-message: oklch(0.931 0.02 42);
   --chip: oklch(0.3 0.07 300 / 0.065);
   --subtle-foreground: oklch(0.39 0.06 300);

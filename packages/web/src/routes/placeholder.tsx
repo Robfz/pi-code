@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { HomeBackButton } from "@/components/home-back-button";
+import { PhoneBackButton, PhoneHeader, PhoneTitle } from "@/features/phone/phone-header";
+import { useIsDesktop } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 /**
@@ -15,9 +16,10 @@ export function ScreenHeader({ children }: { children: ReactNode }) {
 }
 
 /**
- * Simple screen shell: header with a back-to-Home button (phones only; desktop has the sidebar)
- * and title, then content (defaults to "Coming soon."). `centered` centers the content in the
- * space below the header, for a lone empty state.
+ * Simple screen shell: a header with the title, then content (defaults to "Coming soon.").
+ * Desktop's header holds `back` when given (the sidebar is the way back otherwise); the phone's is
+ * the phone header with its back button. `centered` centers the content in the space below the
+ * header, for a lone empty state.
  */
 export function PlaceholderScreen({
   title,
@@ -26,16 +28,25 @@ export function PlaceholderScreen({
   children,
 }: {
   title: string;
+  /** Desktop's back control. */
   back?: ReactNode;
   centered?: boolean;
   children?: ReactNode;
 }) {
+  const desktop = useIsDesktop();
   return (
-    <div className="flex min-h-dvh w-full flex-col">
-      <ScreenHeader>
-        {back ?? <HomeBackButton />}
-        <h1 className="truncate text-sm font-medium">{title}</h1>
-      </ScreenHeader>
+    <div className={cn("flex min-h-dvh w-full flex-col", !desktop && "bg-canvas-page")}>
+      {desktop ? (
+        <ScreenHeader>
+          {back}
+          <h1 className="truncate text-sm font-medium">{title}</h1>
+        </ScreenHeader>
+      ) : (
+        <PhoneHeader>
+          <PhoneBackButton fallback={{ to: "/" }} />
+          <PhoneTitle title={title} />
+        </PhoneHeader>
+      )}
       <div
         className={cn(
           "mx-auto w-full max-w-2xl px-4 text-sm text-muted-foreground",

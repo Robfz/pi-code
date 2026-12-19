@@ -8,6 +8,7 @@ import {
   conversationTabs,
   folderConversation,
   folderRow,
+  inboxRow,
   sendPrompt,
   sidebar,
   treeRow,
@@ -112,7 +113,7 @@ test("desktop: a folder's rows open, switch, follow and delete its conversations
   await expect(row(first)).toHaveCount(1);
 });
 
-test("mobile: Home, the sessions list and the sheet open, switch and follow conversations", async ({
+test("mobile: the inbox, the sessions list and the session sheet open, switch and follow conversations", async ({
   app,
   page,
 }, testInfo) => {
@@ -121,58 +122,50 @@ test("mobile: Home, the sessions list and the sheet open, switch and follow conv
   const second = app.seedSession();
   const fresh = app.project({ kind: "short-answer" });
 
+  const inbox = page.getByRole("heading", { name: "Inbox", level: 1 });
+  const back = page.getByRole("button", { name: "Back", exact: true });
   const sessions = page.getByRole("list", { name: "Sessions" });
-  // Opens `project`'s session (its only one) from the sessions list filtered to that project.
-  const openFromSessions = async (project: { cwd: string; prompt: string }) => {
-    await page.getByRole("link", { name: "Sessions", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Sessions", level: 1 })).toBeVisible();
-    await page.getByRole("combobox", { name: "Project" }).selectOption(project.cwd);
-    await expect(sessions.getByTestId("session-row")).toHaveCount(1);
-    await expect(sessions.getByTestId("session-row")).toContainText(project.prompt);
-    await sessions.getByTestId("session-row").click();
-  };
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Pi Code", level: 1 })).toBeVisible();
-  await openFromSessions(first);
+  await expect(inbox).toBeVisible();
+  // Past sessions are listed under their folders; a row resumes its session.
+  const firstRow = page.getByRole("region", { name: first.name }).getByTestId("inbox-row");
+  await expect(firstRow).toContainText(first.prompt);
+  await inboxRow(page, first.prompt).getByRole("button").click();
   await expectTranscript(page, first.prompt, HISTORY_END);
   const firstId = agentIdOf(page);
-  // A plain folder has no tab strip: the sheet lists its conversations.
+  // The phone header: no tab strip, no conversations sheet.
   await expect(conversationTabs(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Conversations", exact: true })).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Home", exact: true }).click();
-  await openFromSessions(second);
+  // Back returns to the inbox, where the row now links to the running conversation.
+  await back.click();
+  await expect(inbox).toBeVisible();
+  await expect(inboxRow(page, first.prompt).getByRole("link")).toHaveAttribute(
+    "href",
+    `/agents/${firstId}`,
+  );
+
+  // Search is the sessions list.
+  await page.getByRole("link", { name: "Search", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Sessions", level: 1 })).toBeVisible();
+  await page.getByRole("combobox", { name: "Project" }).selectOption(second.cwd);
+  await expect(sessions.getByTestId("session-row")).toHaveCount(1);
+  await sessions.getByTestId("session-row").click();
   await expectTranscript(page, second.prompt, HISTORY_END);
   const secondId = agentIdOf(page);
   expect(secondId).not.toBe(firstId);
+  // Back walks the history back rather than pushing: the filtered and the whole sessions list,
+  // then the inbox.
+  await back.click();
+  await expect(page).toHaveURL(/\/sessions\?cwd=/);
+  await back.click();
+  await expect(page).toHaveURL(/\/sessions$/);
+  await back.click();
+  await expect(inbox).toBeVisible();
+  await expect(page).toHaveURL("/");
 
-  // The conversations sheet: Active rows and each folder's conversations, with their × on touch;
-  // opening one closes it.
-  await page.getByRole("button", { name: "Conversations", exact: true }).click();
-  const sheet = page.getByRole("dialog", { name: "Conversations" });
-  await expect(activeRow(page, firstId)).toBeVisible();
-  await expect(activeRow(page, secondId).getByRole("link")).toHaveAttribute("aria-current", "page");
-  await expect(treeRow(page, secondId).getByRole("link")).toHaveAttribute("aria-current", "page");
-  await expect(
-    treeRow(page, firstId).getByRole("button", {
-      name: `Delete ${first.prompt} (${first.name})`,
-      exact: true,
-    }),
-  ).toBeVisible();
-  await treeRow(page, firstId).getByRole("link").click();
-  await expect(sheet).toBeHidden();
-  await expect(page).toHaveURL(`/agents/${firstId}`);
-  await expectTranscript(page, first.prompt, HISTORY_END);
-
-  await page.getByRole("link", { name: "Home", exact: true }).click();
-  const open = page.getByRole("list", { name: "Open conversations" });
-  for (const id of [firstId, secondId]) {
-    await expect(open.locator(`a[href="/agents/${id}"]`)).toBeVisible();
-  }
-  await open.locator(`a[href="/agents/${firstId}"]`).click();
-  await expectTranscript(page, first.prompt, HISTORY_END);
-
-  await page.getByRole("link", { name: "Home", exact: true }).click();
+  // New conversation: the folder picker.
   await page.getByRole("button", { name: "New conversation", exact: true }).click();
   await startIn(page, fresh.cwd);
   await expect(page).toHaveURL(/\/agents\/[^/]+$/);
@@ -181,19 +174,27 @@ test("mobile: Home, the sessions list and the sheet open, switch and follow conv
   await sendPrompt(page, fresh.prompt);
   await expectTranscript(page, fresh.prompt, SHORT_ANSWER.text);
 
-  await page.getByRole("link", { name: "Home", exact: true }).click();
-  await expect(open.locator(`a[href="/agents/${freshId}"]`)).toBeVisible();
+  // The session sheet; system back closes it and stays on the conversation.
+  await page.getByRole("button", { name: "Session menu", exact: true }).click();
+  const sheet = page.getByTestId("session-sheet");
+  await expect(sheet).toBeVisible();
+  await page.goBack();
+  await expect(sheet).toBeHidden();
+  await expect(page).toHaveURL(`/agents/${freshId}`);
 
-  // A session written by another pi shows up in the sessions list; the open ones show their
-  // conversation's status.
+  await back.click();
+  await expect(inbox).toBeVisible();
+  for (const id of [firstId, secondId, freshId]) {
+    await expect(page.locator(`a[href="/agents/${id}"]`)).toBeVisible();
+  }
+
+  // A session written by another pi shows up in the inbox; the sessions list's × deletes it.
   const added = app.seedSession();
-  await page.getByRole("link", { name: "Sessions", exact: true }).click();
+  await expect(inboxRow(page, added.prompt)).toBeVisible();
+  await page.getByRole("link", { name: "Search", exact: true }).click();
   const folder = (project: { name: string }) =>
     sessions.getByRole("group", { name: project.name, exact: true });
-  await expect(folder(added).getByTestId("session-row")).toContainText(added.prompt);
   await expect(folder(first).getByTestId("session-row")).toContainText("Idle");
-
-  // Every × asks first.
   await folder(added)
     .getByRole("button", { name: `Delete ${added.prompt} (${added.name})`, exact: true })
     .click();
@@ -203,5 +204,17 @@ test("mobile: Home, the sessions list and the sheet open, switch and follow conv
     .click();
   await expect.poll(() => existsSync(added.sessionFile)).toBe(false);
   await expect(folder(added)).toHaveCount(0);
-  await expect(folder(first).getByTestId("session-row")).toBeVisible();
+
+  // The session sheet deletes the conversation on screen after confirming.
+  await back.click();
+  await inboxRow(page, second.prompt).getByRole("link").click();
+  await expectTranscript(page, second.prompt, HISTORY_END);
+  await page.getByRole("button", { name: "Session menu", exact: true }).click();
+  await sheet.getByRole("button", { name: "Delete conversation" }).click();
+  await page
+    .getByRole("dialog", { name: `Delete ${second.prompt}?` })
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await expect.poll(() => existsSync(second.sessionFile)).toBe(false);
+  await expect(page.getByText(`No conversation open in ${second.name}`)).toBeVisible();
 });

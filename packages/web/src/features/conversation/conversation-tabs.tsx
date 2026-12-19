@@ -1,13 +1,14 @@
 import { useMutation, useMutationState, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { LoaderIcon, PlusIcon } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { type ReactNode, useCallback, useMemo } from "react";
 import { toast } from "sonner";
 import { StatusMark } from "@/components/agent-status";
 import { Button } from "@/components/ui/button";
 import { useOpenAgent, useShowOpenedAgent } from "@/features/catalog/use-open-agent";
 import { DeleteButton } from "@/features/sessions/delete-conversation";
 import {
+  canStartIn,
   rowOpenable,
   type SidebarFolder,
   type SidebarRow,
@@ -16,7 +17,6 @@ import {
 import { type AgentStatusKind, agentStatus } from "@/lib/agent-status";
 import { isLive } from "@/lib/agents";
 import { errorMessage, openAgent, restartAgent } from "@/lib/api";
-import { useIsDesktop } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 const REOPEN_KEY = ["conversation", "reopen"] as const;
@@ -60,6 +60,63 @@ export function useOpenConversation() {
 }
 
 /**
+ * A conversation row's own element, in the tabs, the sidebar and the inbox: a link to a live
+ * agent; any other a button that opens it through `onOpen` (`useOpenConversation`'s restart or
+ * resume), off while `busy` or not `rowOpenable`. `onSelect` follows either.
+ */
+export function ConversationOpener({
+  row,
+  busy,
+  current = false,
+  title,
+  className,
+  onOpen,
+  onSelect,
+  children,
+}: {
+  row: SidebarRow;
+  busy: boolean;
+  current?: boolean;
+  title?: string | undefined;
+  className: string;
+  onOpen(row: SidebarRow): void;
+  onSelect?: () => void;
+  children: ReactNode;
+}) {
+  const ariaCurrent = current ? "page" : undefined;
+  if (row.agent !== undefined && isLive(row.agent)) {
+    return (
+      <Link
+        to="/agents/$agentId"
+        params={{ agentId: row.agent.id }}
+        disabled={busy}
+        aria-current={ariaCurrent}
+        title={title}
+        className={className}
+        onClick={onSelect}
+      >
+        {children}
+      </Link>
+    );
+  }
+  return (
+    <button
+      type="button"
+      disabled={busy || !rowOpenable(row)}
+      aria-current={ariaCurrent}
+      title={title}
+      className={className}
+      onClick={() => {
+        onOpen(row);
+        onSelect?.();
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
+/**
  * A tab's mark: `agentStatus`, except an exited agent shows none (Closed) even with an unseen
  * Finished or Failed run, until its restart runs.
  */
@@ -74,18 +131,16 @@ const scrollIntoView = (tab: HTMLElement | null) => {
 };
 
 const selectorClass =
-  "flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-2 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:opacity-70";
+  "flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset disabled:opacity-70";
 
 /**
- * The folder's conversations as tabs (`tabOrder`), the route's agent (`agentId`) the current one,
- * marked and scrolled into view. A tab opens its conversation by kind (`useOpenConversation`),
- * except a session or exited agent in a missing folder; every tab is off while a restart or
- * resume runs. Each has a `×` (Delete): on desktop on every tab, shown with a fine pointer on the
- * current, hovered or focused one; on phones on the current tab, and on tabs that don't open,
- * which have no other way to be deleted from here. Then "+" (`POST /api/agents { cwd }`), only
- * for a folder on disk that isn't a container (none while `folder` is unknown): inside the scroll
- * after the last tab on desktop, after the scroll on phones. Tabs scroll sideways once they
- * overflow.
+ * The folder's conversations as tabs (`tabOrder`) in the desktop header, the route's agent
+ * (`agentId`) the current one, marked and scrolled into view. A tab opens its conversation by kind
+ * (`useOpenConversation`), except a session or exited agent in a missing folder; every tab is off
+ * while a restart or resume runs. Each has a `×` (Delete), shown with a fine pointer on the
+ * current, hovered or focused one. Then "+" (`POST /api/agents { cwd }`), only for a folder on disk
+ * that isn't a container (none while `folder` is unknown), inside the scroll after the last tab.
+ * Tabs scroll sideways once they overflow.
  */
 export function ConversationTabs({
   folder,
@@ -95,12 +150,11 @@ export function ConversationTabs({
   agentId?: string | undefined;
 }) {
   const tabs = useMemo(() => tabOrder(folder?.rows ?? []), [folder]);
-  const desktop = useIsDesktop();
   const conversation = useOpenConversation();
   const start = useOpenAgent();
   const busy = conversation.pending !== undefined;
 
-  const plus = folder !== undefined && folder.kind !== "container" && !folder.missing && (
+  const plus = canStartIn(folder) && (
     <Button
       variant="ghost"
       size="icon"
@@ -114,76 +168,57 @@ export function ConversationTabs({
   );
 
   return (
-    <>
-      <nav
-        aria-label="Conversation tabs"
-        className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
-      >
-        {tabs.map((row) => {
-          const current = row.agent !== undefined && row.agent.id === agentId;
-          const status = tabStatus(row, conversation.pending?.key === row.key);
-          const content = (
-            <>
-              {status !== "closed" && (
-                <span className="flex size-4 shrink-0 items-center justify-center">
-                  <StatusMark status={status} />
-                </span>
-              )}
-              <span className="min-w-0 truncate">{row.title}</span>
-            </>
-          );
-          return (
-            <div
-              key={row.key}
-              ref={current ? scrollIntoView : undefined}
-              data-testid="conversation-tab"
-              className={cn(
-                "group/tab flex h-8 shrink-0 items-center rounded-md text-sm text-subtle-foreground hover:bg-accent hover:text-foreground",
-                desktop ? "max-w-52 min-w-28" : "max-w-36 min-w-20",
-                current && "bg-sidebar-accent text-foreground hover:bg-sidebar-accent",
-              )}
+    <nav
+      aria-label="Conversation tabs"
+      className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
+    >
+      {tabs.map((row) => {
+        const current = row.agent !== undefined && row.agent.id === agentId;
+        const status = tabStatus(row, conversation.pending?.key === row.key);
+        const content = (
+          <>
+            {status !== "closed" && (
+              <span className="flex size-4 shrink-0 items-center justify-center">
+                <StatusMark status={status} />
+              </span>
+            )}
+            <span className="min-w-0 truncate">{row.title}</span>
+          </>
+        );
+        return (
+          <div
+            key={row.key}
+            ref={current ? scrollIntoView : undefined}
+            data-testid="conversation-tab"
+            className={cn(
+              "group/tab flex h-8 max-w-52 min-w-28 shrink-0 items-center rounded-md text-sm text-subtle-foreground hover:bg-accent hover:text-foreground",
+              current && "bg-sidebar-accent text-foreground hover:bg-sidebar-accent",
+            )}
+          >
+            <ConversationOpener
+              row={row}
+              busy={busy}
+              current={current}
+              title={row.title}
+              className={selectorClass}
+              onOpen={conversation.open}
             >
-              {row.agent !== undefined && isLive(row.agent) ? (
-                <Link
-                  to="/agents/$agentId"
-                  params={{ agentId: row.agent.id }}
-                  disabled={busy}
-                  aria-current={current ? "page" : undefined}
-                  title={row.title}
-                  className={selectorClass}
-                >
-                  {content}
-                </Link>
-              ) : (
-                <button
-                  type="button"
-                  disabled={busy || !rowOpenable(row)}
-                  aria-current={current ? "page" : undefined}
-                  title={row.title}
-                  className={cn(selectorClass, "text-left")}
-                  onClick={() => conversation.open(row)}
-                >
-                  {content}
-                </button>
+              {content}
+            </ConversationOpener>
+            <DeleteButton
+              title={row.title}
+              agent={row.agent}
+              file={row.sessionFile}
+              className={cn(
+                "mr-1 transition-none focus-visible:ring-inset",
+                !current &&
+                  "pointer-fine:not-group-hover/tab:not-group-has-focus-visible/tab:opacity-0",
               )}
-              {(desktop || current || !rowOpenable(row)) && (
-                <DeleteButton
-                  title={row.title}
-                  agent={row.agent}
-                  file={row.sessionFile}
-                  className={cn(
-                    "mr-1 transition-none focus-visible:ring-inset",
-                    !current &&
-                      "pointer-fine:not-group-hover/tab:not-group-has-focus-visible/tab:opacity-0",
-                  )}
-                />
-              )}
-            </div>
-          );
-        })}
-        {desktop && plus}
-      </nav>
-      {!desktop && plus}
-    </>
+            />
+          </div>
+        );
+      })}
+      {plus}
+    </nav>
   );
 }

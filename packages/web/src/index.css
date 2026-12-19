@@ -58,6 +58,8 @@
   --ease-standard: var(--ease);
   --shadow-float: var(--float-shadow);
   --color-fill: var(--fill);
+  --color-canvas: var(--canvas);
+  --color-panel: var(--panel);
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
   --color-brand-text: var(--brand-text);
@@ -169,6 +171,11 @@
   --composer-pad: 4px;
   /* Content inset inside cards and step lines; a line's icon column and the gap after it. */
   --inset: 16px;
+  /* A two-line list row's padding (`ConversationRowContent`). */
+  --row-pad-x: 16px;
+  --row-pad-y: 12px;
+  /* The phone shell's header: a round button with 12px above and below. */
+  --header-h: calc(var(--btn) + 24px);
   --lead-span: 28px;
   /* Where a step line's label starts. */
   --label-col: calc(var(--inset) + var(--lead-span));
@@ -294,6 +301,14 @@
   --fill: color-mix(in oklab, var(--foreground) 4%, var(--background));
   /* A palette's backdrop behind the page (Galaxy's glow). */
   --page-glow: none;
+  /*
+   * The phone shell's backdrop, a step below the page: the inbox and the headers sit on it, the
+   * transcript panel and the inbox's cards on the page. Darker than the page in both themes, so
+   * the transcript's cards keep the contrast they have on the page.
+   */
+  --canvas: color-mix(in oklab, var(--foreground) 5%, var(--background));
+  /* Cards on the phone's backdrop (the inbox's tiles and groups): the page, a step up in dark. */
+  --panel: var(--background);
   /* A PR's state, as GitHub colours it: open green, merged purple, closed red. */
   --pr-open: var(--status-online);
   --pr-merged: var(--ultraspawn);
@@ -318,9 +333,19 @@
   --surface-chrome: var(--chrome-main);
 }
 
+/* Phones: the browser's toolbar takes the phone shell's backdrop, behind its headers. */
+@media not (min-width: 64rem) {
+  :root,
+  [data-palette] {
+    --surface-chrome: var(--canvas);
+  }
+}
+
 .dark,
 .dark [data-palette] {
   --fill: color-mix(in oklab, var(--foreground) 7%, var(--background));
+  --canvas: color-mix(in oklab, black 30%, var(--background));
+  --panel: color-mix(in oklab, var(--foreground) 4%, var(--background));
   --brand-soft: color-mix(in oklab, var(--brand) 20%, transparent);
   --status-input-soft: color-mix(in oklab, var(--status-input) 20%, transparent);
   --status-done-soft: color-mix(in oklab, var(--status-done) 20%, transparent);
@@ -448,6 +473,11 @@
   background: var(--page-glow), var(--background);
 }
 
+/* The phone shell's backdrop (`--canvas`) under the palette's glow. */
+@utility bg-canvas-page {
+  background: var(--page-glow), var(--canvas);
+}
+
 /*
  * `animate-enter`'s fade and rise as a transition from `@starting-style`, which applies only to an
  * element's first style: adding the class to an element already shown doesn't replay it.
@@ -460,6 +490,49 @@
     opacity: 0;
     translate: 0 6px;
   }
+}
+
+/*
+ * The working dot's halo: an accent disc behind the dot, growing 4px past it and fading. Scaled
+ * and faded rather than a growing shadow, so it animates on the compositor without repainting.
+ */
+@utility halo {
+  position: relative;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--brand);
+    animation: halo 1.6s var(--ease) infinite;
+  }
+}
+
+@keyframes halo {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: none;
+  }
+  60% {
+    opacity: 0.12;
+    transform: scale(2);
+  }
+}
+
+/*
+ * The phone's floating composer (the inbox's pill, the conversation's dock): `--dock-bottom` above
+ * the bottom of the screen, and `--dock-space` from there to 32px above it, the scroller's bottom
+ * padding and the fade's height. `--dock-h` is the dock's measured height, the resting pill's
+ * until measured.
+ */
+@utility dock-space {
+  --dock-bottom: calc(env(safe-area-inset-bottom) + 0.75rem);
+  --dock-space: calc(
+    var(--dock-bottom) +
+    var(--dock-h, calc(var(--btn) + 2 * var(--composer-pad))) +
+    2rem
+  );
 }
 
 @utility shimmer-ultraspawn {
@@ -490,6 +563,11 @@
   .animate-dot {
     animation: none;
     opacity: 1;
+  }
+  .halo::before {
+    animation: none;
+    opacity: 0.25;
+    transform: scale(2);
   }
 }
 

@@ -1,6 +1,7 @@
 import { formatFileBlock, initialLiveState, type LiveState } from "@pi-code/protocol";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useReviewStore } from "@/features/review/review-state";
@@ -9,7 +10,7 @@ import { useDrafts } from "@/store/drafts";
 import { stubMatchMedia } from "@/test/dom-stubs";
 import { formatPrBlock, makeAgent, makePr } from "@/test/fixtures";
 import { hydratedStore, renderWithStore, stubFetch } from "@/test/render";
-import { Composer } from "./composer";
+import { Composer, type ComposerVariant } from "./composer";
 import { QueueDisplay } from "./queue-display";
 
 vi.mock("sonner", async (importOriginal) => {
@@ -67,7 +68,33 @@ describe("Composer", () => {
     const shell = screen.getByTestId("composer");
     expect(shell).toHaveAttribute("data-variant", "card");
     expect(shell).toHaveClass("bg-popover", "shadow-float", "rounded-(--composer-radius)");
-    expect(shell.className).not.toMatch(/\bborder\b/);
+    expect(shell.className).not.toMatch(/(^|\s)border(\s|$)/);
+  });
+
+  it("rests as a pill: one row of attach, the textarea and Send, without the model chip", async () => {
+    stubFetch();
+    let expand: () => void = () => {};
+    function Dock() {
+      const [variant, setVariant] = useState<ComposerVariant>("pill");
+      expand = () => setVariant("card");
+      return <Composer variant={variant} />;
+    }
+    await renderWithStore(<Dock />, hydratedStore());
+    const shell = screen.getByTestId("composer");
+    expect(shell).toHaveAttribute("data-variant", "pill");
+    expect(shell).toHaveClass("rounded-full", "flex", "items-center");
+    expect(screen.getByRole("button", { name: "Attach file" })).toHaveClass("order-first");
+    expect(screen.getByRole("button", { name: "Send" })).toHaveAttribute("data-tone", "quiet");
+    expect(screen.queryByTitle("Model and thinking")).toBeNull();
+    const box = screen.getByRole("textbox", { name: "Message" });
+    expect(box).toHaveClass("h-6", "field-sizing-fixed");
+    act(() => box.focus());
+    // The card keeps the same textarea, so focus and the caret stay.
+    act(() => expand());
+    expect(screen.getByTestId("composer")).toHaveAttribute("data-variant", "card");
+    expect(screen.getByRole("textbox", { name: "Message" })).toBe(box);
+    expect(box).toHaveFocus();
+    expect(screen.getByTitle("Model and thinking")).toBeInTheDocument();
   });
 
   it("sends a prompt when idle and clears the text", async () => {

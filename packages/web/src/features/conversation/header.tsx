@@ -1,17 +1,12 @@
-import { Link } from "@tanstack/react-router";
 import { PanelRightCloseIcon, PanelRightOpenIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { HomeBackButton } from "@/components/home-back-button";
 import { Button } from "@/components/ui/button";
-import { agentSession } from "@/features/catalog/listing-groups";
 import { REVIEW_PANE_ID, useReview, useReviewStore } from "@/features/review/review-state";
-import { conversationTitle, type SidebarFolder } from "@/features/sidebar/sidebar-model";
-import { SidebarSheet } from "@/features/sidebar/sidebar-sheet";
+import type { SidebarFolder } from "@/features/sidebar/sidebar-model";
 import { useFolder } from "@/features/sidebar/use-overview";
-import { useIsDesktop } from "@/lib/use-media-query";
-import { useConversation, useLive } from "@/store/context";
-import { selectSessionName } from "@/store/selectors";
+import { useConversation } from "@/store/context";
 import { ConversationTabs } from "./conversation-tabs";
+import { useConversationAgent, useConversationTitle } from "./use-conversation-agent";
 
 /** The muted dot on the side-pane toggle while the working tree has uncommitted changes. */
 function DirtyDot() {
@@ -25,25 +20,13 @@ function DirtyDot() {
 }
 
 /**
- * The side pane's one header button. Desktop: toggles the review pane, which opens on its tab
- * (`tabOf`); the pane's Close returns focus here. Phones: a link to the review page (`/diff`).
- * Dotted while the working tree has uncommitted changes.
+ * The side pane's one header button: toggles the review pane, which opens on its tab (`tabOf`);
+ * the pane's Close returns focus here. Dotted while the working tree has uncommitted changes.
  */
 function PaneToggle({ agentId }: { agentId: string }) {
-  const desktop = useIsDesktop();
   const open = useReview(agentId).paneOpen;
   const dirty = useConversation((s) => s.gitStatus?.dirty === true);
   const suffix = dirty ? ", uncommitted changes" : "";
-  if (!desktop) {
-    return (
-      <Button variant="ghost" size="icon" className="relative shrink-0" asChild>
-        <Link to="/agents/$agentId/diff" params={{ agentId }} aria-label={`Side pane${suffix}`}>
-          <PanelRightOpenIcon />
-          {dirty && <DirtyDot />}
-        </Link>
-      </Button>
-    );
-  }
   return (
     <Button
       variant="ghost"
@@ -61,10 +44,9 @@ function PaneToggle({ agentId }: { agentId: string }) {
 }
 
 /**
- * One title-bar row (`titlebar`): Home and the conversations sheet below the desktop breakpoint,
- * the page's visually hidden heading, then the folder's tabs (`agentId` the current one) and
- * `trailing`. A plain folder has no tabs: the sidebar lists its conversations. `inert` while a
- * scoped sheet covers it.
+ * One desktop title-bar row (`titlebar`): the page's visually hidden heading, then the folder's
+ * tabs (`agentId` the current one) and `trailing`. A plain folder has no tabs: the sidebar lists
+ * its conversations. `inert` while a scoped sheet covers it.
  */
 export function TabsHeader({
   folder,
@@ -79,14 +61,11 @@ export function TabsHeader({
   inert?: boolean | undefined;
   trailing?: ReactNode;
 }) {
-  const desktop = useIsDesktop();
   return (
     <header
       inert={inert}
       className="titlebar box-content flex h-10 shrink-0 items-center gap-1 bg-chrome-main px-3 pt-[env(safe-area-inset-top)]"
     >
-      <HomeBackButton />
-      {!desktop && <SidebarSheet />}
       <h1 className="sr-only">{title}</h1>
       {folder?.kind === "folder" ? (
         <div className="flex-1" />
@@ -99,23 +78,21 @@ export function TabsHeader({
 }
 
 /**
- * The conversation's header: the tabs of its folder (none for a plain folder), then the
- * side-pane toggle. The title stays the page's heading, visually hidden.
+ * The conversation's desktop header: the tabs of its folder (none for a plain folder), then the
+ * side-pane toggle. The title stays the page's heading, visually hidden. Phones have
+ * `PhoneConversationHeader` instead.
  */
 export function ConversationHeader({ inert }: { inert?: boolean }) {
   const agentId = useConversation((s) => s.agentId);
-  // The overview tracks the agent's current session file; the store's copy is its snapshot's.
-  const storeAgent = useConversation((s) => s.agent);
-  const agent = useLive((s) => s.agents[agentId]) ?? storeAgent;
-  const name = useConversation(selectSessionName);
-  const session = useLive((s) => agentSession(agent, s.sessions));
+  const { agent, session } = useConversationAgent();
+  const title = useConversationTitle(session);
   // Unknown until the overview lists the agent (its cwd is empty before the snapshot): no tabs.
   const folder = useFolder(agent.cwd);
   return (
     <TabsHeader
       folder={folder}
       agentId={agentId}
-      title={conversationTitle(name, session)}
+      title={title}
       inert={inert}
       trailing={<PaneToggle agentId={agentId} />}
     />

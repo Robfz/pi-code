@@ -199,31 +199,6 @@ describe("StatusBar", () => {
     expect(screen.queryByTestId("status-dirty")).toBeNull();
   });
 
-  it.each([
-    ["running", { run: { active: true } }],
-    ["compacting", { run: { active: true, compaction: { reason: "manual" as const } } }],
-    [
-      "retrying",
-      {
-        run: {
-          active: true,
-          retry: { attempt: 2, maxAttempts: 3, delayMs: 1000, errorMessage: "529", startedAt: 0 },
-        },
-      },
-    ],
-  ])("reads Working while %s", async (_, patch) => {
-    stubFetch();
-    await renderWithStore(
-      <StatusBar />,
-      hydratedStore({ state: state(), live: { ...initialLiveState(), ...patch } }),
-    );
-    expect(screen.getByTestId("run-indicator")).toHaveTextContent(/^Working$/);
-    // Last on the line, after the context bar and the cost.
-    expect(screen.getByTestId("status-bar").lastElementChild).toBe(
-      screen.getByTestId("run-indicator"),
-    );
-  });
-
   it("the context bar opens the stats sheet with get_session_stats values", async () => {
     stubFetch((call) =>
       call.url === "/api/agents/a1/rpc"

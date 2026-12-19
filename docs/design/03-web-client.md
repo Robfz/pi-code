@@ -19,15 +19,15 @@ React SPA, mobile-first, installable PWA, with a desktop shell at ≥1024px. Sou
 
 | Path | Screen |
 |---|---|
-| `/` | Phone: Home (open agents with status badges, recent sessions, "New conversation"). Desktop: "Pick a conversation or start a new one" with a New conversation button |
-| `/sessions` | All sessions, filterable by project (`?cwd=`), in listing groups |
+| `/` | Phone: the inbox (below). Desktop: "Pick a conversation or start a new one" with a New conversation button |
+| `/sessions` | All sessions, filterable by project (`?cwd=`), in listing groups; the inbox's Search on phones |
 | `/agents/$agentId` | Conversation |
 | `/agents/$agentId/tree` | Session tree (phone). On desktop it opens the review pane on its Tree tab and replaces itself with `/agents/$agentId` |
 | `/agents/$agentId/diff` | Review page (phone): the review panel's Changes and Files tabs, then a tab per open PR. On desktop it opens the review pane and replaces itself with `/agents/$agentId` |
 | `/share` | Share-target landing (`?title&text&url`) |
 | `/settings` | Notifications permission, transcript density, theme, palette, about |
 
-Home and the conversation are in the entry chunk; the other screens are lazy route components (`lazyRouteComponent`), loaded on first visit or on hovering a link to them, with a "Loading…" fallback when that takes a while. Third-party code sits in vendor chunks (React, Radix, TanStack, Streamdown with unified/remark/rehype), so an app-only deploy keeps their hashes.
+The index screen (the inbox on phones) and the conversation are in the entry chunk; the other screens are lazy route components (`lazyRouteComponent`), loaded on first visit or on hovering a link to them, with a "Loading…" fallback when that takes a while. Third-party code sits in vendor chunks (React, Radix, TanStack, Streamdown with unified/remark/rehype), so an app-only deploy keeps their hashes.
 
 "New conversation" opens the **project picker**: recent projects (`GET /api/projects`, in listing groups) plus a path field with autocomplete (`GET /api/fs/dirs`), then `POST /api/agents { cwd }`. Opening a session from a list calls `POST /api/agents { sessionFile }` and navigates to the agent (existing agent if already open).
 
@@ -37,15 +37,15 @@ Home and the conversation are in the entry chunk; the other screens are lazy rou
 
 | | Desktop (≥1024px) | Phone (<1024px) |
 |---|---|---|
-| Sidebar | Docked left (280px), shown on load. One "Toggle sidebar" button, at the top of the sidebar while it is shown and alone in a collapsed rail while hidden; not persisted | Left sheet, opened from the "Conversations" button in the conversation header; closes when something is picked |
-| `/` | "Pick a conversation or start a new one" | Home: agents from `live`, recent sessions from `GET /api/sessions` |
-| Back chevron to Home | Hidden (conversation header, sessions, "Conversation closed" and other placeholder screens) | Shown |
-| Back chevron on settings | Shown: back to the previous page (`useCanGoBack`), Home when settings is the first page | Same |
-| Settings | Sidebar footer | Home header, sidebar sheet footer |
-| Conversation column | Centred, `max-w-[46rem]` with `px-6`; fits the width beside the review pane while that is open | Centred, `max-w-[46rem]` with `px-4` |
-| Review panel | Pane beside the conversation (Changes, Files, Tree, then a tab per open PR), opened from the activity rail at the right edge, `/diff`, `/tree`, a `#N` reference or a sent message naming PRs | `/agents/$agentId/diff` page (Changes, Files, then the open PRs), from the header menu's Diff, `/diff` or a `#N` reference; the tree is its own page |
+| Shell | Docked sidebar, the screens' 40px title bars (`ScreenHeader`, the conversation's tab strip) | The phone shell (`features/phone`, below): round-button headers on a backdrop, no sidebar |
+| Sidebar | Docked left (280px), shown on load. One "Toggle sidebar" button, at the top of the sidebar while it is shown and alone in a collapsed rail while hidden; not persisted | None: the inbox lists the conversations |
+| `/` | "Pick a conversation or start a new one" | The inbox |
+| Back | None on the conversation, sessions and placeholder screens (the sidebar is the way back); settings: back to the previous page (`useCanGoBack`), Home when settings is the first page | Every screen but the inbox: a round back button (`PhoneBackButton`) |
+| Settings | Sidebar footer | The inbox header, the session sheet |
+| Conversation column | Centred, `max-w-[46rem]` with `px-6`; fits the width beside the review pane while that is open | Centred, `max-w-[46rem]` with `px-4`, on a rounded panel under the header, the composer floating over it |
+| Review panel | Pane beside the conversation (Changes, Files, Tree, then a tab per open PR), opened from the activity rail at the right edge, `/diff`, `/tree`, a `#N` reference or a sent message naming PRs | `/agents/$agentId/diff` page (Changes, Files, then the open PRs), from the session sheet's Review changes, `/diff` or a `#N` reference; the tree is its own page |
 
-The phone tree and review pages keep their "Back to conversation" chevron. The sidebar ([`05-desktop.md`](05-desktop.md), "Sidebar") reads `live`:
+The sidebar ([`05-desktop.md`](05-desktop.md), "Sidebar") reads `live`:
 
 - **Active:** above the groups, every live agent (in `live.agents`, not exited) in one flat list, in row order, each row followed by its group's label (`repo/checkout` for a checkout's rows); derived from the displayed groups (`activeRows`), so search filters it alike. Hidden while no agent is live; no collapse, no pin; its rows also stay in their groups. A row leaves when its agent exits or leaves `live.agents` ([`05-desktop.md`](05-desktop.md), "Sidebar").
 - **Rows:** every agent in `live.agents`, exited included, plus every session no agent holds (matched by `sessionFile`), in listing groups (below); pinned repos first, by label, then groups and rows by their last prompt ([`05-desktop.md`](05-desktop.md), "Ordering"). Group label: folder basename, with the parent's prepended when two top-level groups share it; the branch from `live.branches` on the header owning the cwd while the folder has a live agent.
@@ -56,26 +56,60 @@ The phone tree and review pages keep their "Back to conversation" chevron. The s
 
 ### Listing groups and worktrees
 
-Every listing (sidebar, Home, `/sessions`, the picker's recent projects) goes through `groupListing` (`features/catalog/listing-groups.ts`): items without `layout` form folder groups by cwd; items of a layout repo ([`06-worktrees.md`](06-worktrees.md)) form one repo group keyed by `RepoLayout.repo`, with the container's own items under its header and one sub-group per checkout, the main checkout first (labelled `main` when it is the repo's folder, in the `.worktrees` layout). In a missing worktree, exited agents and the sessions no live agent holds are disabled.
+Every listing (sidebar, inbox, `/sessions`, the picker's recent projects) goes through `groupListing` (`features/catalog/listing-groups.ts`): items without `layout` form folder groups by cwd; items of a layout repo ([`06-worktrees.md`](06-worktrees.md)) form one repo group keyed by `RepoLayout.repo`, with the container's own items under its header and one sub-group per checkout, the main checkout first (labelled `main` when it is the repo's folder, in the `.worktrees` layout). In a missing worktree, exited agents and the sessions no live agent holds are disabled.
 
 `WorktreeActionsProvider` (`features/worktrees/worktree-actions.tsx`) owns the "New worktree" sheet (`POST /api/worktrees`, then navigate to the new agent) and the "Remove worktree" confirmations (`DELETE /api/worktrees`, a second confirmation and `force` on `worktree_dirty`); header buttons reach it through `useWorktreeActions`.
 
 ### Stop and Delete
 
-`StopOrDeleteProvider` (`features/sessions/stop-or-delete.tsx`) owns the Stop-or-Delete dialog; the sidebar, Home ("Open conversations", "Recent sessions"), `/sessions` and the conversation header reach it through `useStopOrDelete`. The `×` rule, on every row of those lists (not the share screen):
+`StopOrDeleteProvider` (`features/sessions/stop-or-delete.tsx`) owns the Stop-or-Delete dialog; the sidebar, `/sessions`, the conversation header and the phone session sheet reach it through `useStopOrDelete`. The `×` rule, on every row of those lists (not the share screen):
 
 - Live agent → dialog "Stop or delete {title}?" with Cancel, Stop and Delete; labelled "Stop or delete {title} ({folder})".
 - Exited agent, or session no agent holds → deletes at once; labelled "Delete {title} ({folder})". It works in a missing worktree too, where the row is disabled for opening.
-- Home or `/sessions` session held by an agent (in `live.agents`, by `sessionFile`) → that agent's rule.
+- `/sessions` session held by an agent (in `live.agents`, by `sessionFile`) → that agent's rule.
 
 Stop is `DELETE /api/agents/:id`; Delete is `deleteSession(file)` (`DELETE /api/sessions`), with the agent's `sessionFile` for an agent row (only Stop when it has none yet). Both `drop` the agent; a delete invalidates the `sessions` and `projects` queries. Stopping or deleting the conversation on screen navigates to `/`. A row's `×` is disabled while its own request runs; failures show a toast; success shows nothing.
+
+## Phone shell
+
+Below the desktop breakpoint the screens take the phone shell's chrome (`features/phone`; mockup [`mockups/redesign.html`](mockups/redesign.html), screens A–F), chosen once per screen (`useIsDesktop`); the shared components inside (transcript, tool rows, composer, rows) are the desktop's. Every phone screen sits on `--canvas` (the page a step darker, under the palette's glow) with a `PhoneHeader`: 68px under the top safe area, 44px round buttons (`RoundButton`, on `--chip`) 16px from the edges, the title (`PhoneTitle`, the page's `<h1>`, 17px semibold) 4px past the back button.
+
+- **Back** (`PhoneBackButton`): `history.back()` while the router can go back (`useCanGoBack`), so going back never grows the history; on the page the app opened on, a link to the screen's fallback (the inbox, or the conversation for the review and tree pages) that replaces the page's entry, so the fallback's own back doesn't return to it. The conversation, review, tree, sessions, folder, settings and placeholder screens have it.
+- **Bottom sheets** (the session sheet, and the action sheets of `action-sheets.tsx` on phones): 24px top corners, a grabber that closes them, the bottom safe area, a plain scrim. While one is open it owns a history entry (`useSheetBack`): opening pushes the current location again, marked `sheet` in the history state, so Android's back gesture pops it and closes the sheet instead of leaving the page; closing it any other way pops the entry a tick later, unless another sheet opens meanwhile and takes the entry over (`replace`). A navigation pushed while a sheet's entry is on top (a sheet's action leaving the page, Fork returning to the conversation, New conversation once pi starts) takes that entry instead, or pops it when it goes to the same page (Review changes on the review page), through a history blocker installed only while such an entry is on top. A sheet's entry shares its page's scroll-restoration key (`scrollRestorationKey`), so opening and closing a sheet never restores an older scroll position. The review page's ⋮ also opens the session sheet; the tree page's Go here goes back to the conversation as its back button does.
+
+### Inbox
+
+`InboxScreen` (`features/phone/inbox-screen.tsx`), the phone's `/`:
+
+- **Header:** Settings on the left; Search (`/sessions`) and New conversation (the project picker) on the right. Under it the large title "Inbox" and one line, "••• 2 working · 1 needs you", the working dots in the accent and the second part in `status-input-text`, each part left out at zero and the line at both. Scrolled 48px, the large title has gone under the header and a compact "Inbox" shows in it, on a blurred backdrop.
+- **Tiles:** All, Working, Needs you and Done, 2 × 2, 96px tall: a tinted icon disc, the label and the count of the rows under it (before filtering; Needs you's count in `status-input-text`). A tile filters the list to its rows; tapping the selected one returns to All. Selected: an accent-soft fill and a solid accent disc. `tileOf` maps the status vocabulary: Working → Working, Needs input and Failed → Needs you, Finished → Done; Idle and Closed only count under All.
+- **List** (`buildInbox`, `features/phone/inbox-model.ts`): the overview's rows (`overviewGroups`: every agent, exited included, and the sessions no agent holds). First "Needs you", the rows needing input or failed, most recent first, listed only there while in that state; then the overview's groups in their order, pinned repos first, each with its other rows, its checkouts' included, most recent first. Empty sections are left out. Section labels have a 14px icon on the rows' status column (Needs you's chat bubble, a pin on pinned repos, a folder otherwise) and their text on the titles' line; a repo's label ends in a `…` menu with New worktree and Remove worktree for each linked or missing checkout.
+- **Rows** (`ConversationRowContent`, `components/conversation-row.tsx`): rounded group cards (`--panel`) with inset hairlines from the title column; two lines, at least 64px: the status in a 16px lead column (`StatusDot`: a pulsing accent dot for Working, an amber dot with a halo for Needs input, red for Failed, a green check for Finished, a hollow ring for Idle and Closed), the title (`conversationTitle`), and the meta line (`rowMeta`): "Waiting for you" in `status-input-text` or "Failed" in `status-error-text`, else the branch (`live.branches`) or the checkout's name; then " · " and the group's label under Needs you; the relative time at its end. A live agent's row links to it; any other restarts or resumes it (`useOpenConversation`), off in a missing folder and while one opens.
+- **Composer pill:** "Ask pi to build…" floating at the bottom over a fade, opening the project picker; the list scrolls under it.
+- Older sessions are under Search; deleting a conversation is in its session sheet, or in `/sessions`.
+
+### Phone conversation
+
+`ConversationScreen` on phones (mockup screens B and C):
+
+- **Header** (`PhoneConversationHeader`): back, the title over `repo · branch` (the layout repo's name, else the folder's, and `gitStatus.branch`), the working dots before them while the agent works, and ⋮. The title block and ⋮ open the session sheet. No tabs, pane toggle or new-conversation button.
+- **Transcript** on a panel with 24px top corners under the header, its top 16px fading the content scrolling under it.
+- **Composer dock** (`ComposerDock`): floating 12px above the bottom safe area, under a fade into the panel: the queued messages as one chip (`QueueDisplay chip`: the first message, how many more, Stop & edit), the extension widgets and the composer. The composer is a pill at rest (attach, a one-line textarea, the send slot), and the card while focus is in the dock, while the draft has text or attachments, or while pi reports no model (the model chip is in the card only). A `ResizeObserver` writes the dock's height to `--dock-h` (`useDockHeight`), from which the transcript's bottom padding and the fade's height follow; a transcript at its bottom stays there as the dock grows.
+- No status bar: its facts are in the session sheet.
+
+### Session sheet
+
+`SessionSheet` (`features/phone/session-sheet.tsx`, mockup screen D), from the conversation's and the review page's ⋮:
+
+- The title, then 13px meta lines with their glyph on the lead column: the status ("Working · 2m 13s" with the working dots while it works, else the agent's status word) and the connection indicator; `repo · branch` with a muted dot while the working tree is dirty; "42% of 200k" with the context meter (neutral, `status-error` from 80%) and the cost (`(sa $x)` with subagent spend), which opens the stats sheet; the extension `setStatus` chips.
+- Actions in a grouped card, 48px rows, › on the ones that go to another page: Review changes (the review page on Changes), Session tree, Fork, Rename, Compact (their action sheets), New conversation in this folder (`POST /api/agents { cwd }`, not in a container or missing folder), Settings, Delete conversation (the Delete confirmation, in `status-error-text`); then Stop run (`abort`, `useStopRun`) in its own card while the run is active.
 
 ## Live registry
 
 `LiveRegistry` (`src/store/live-registry.ts`) is created once in `App`, started and stopped with it, and provided by context (`useLiveRegistry`, `useLive`). It owns the tab's only EventSource on `GET /api/stream` and every opened conversation store; routes own no connection. See [`05-desktop.md`](05-desktop.md), "Live registry".
 
 ```ts
-interface LiveOverview {                     // Zustand; read by the sidebar, Home, badge and share
+interface LiveOverview {                     // Zustand; read by the sidebar, inbox, badge and share
   loaded: boolean;                           // false until the first baseline
   agents: Record<AgentId, AgentInfo>;        // every agent the server holds, exited included
   sessions: SessionSummary[];                // every session, most recently prompted first
@@ -282,11 +316,11 @@ On phone, dialogs and the trust sheet are modal bottom sheets; outside taps don'
 
 ### Status bar
 
-One 12px faint line under the composer: folder name (from 1024px) · git branch + dirty dot, then on the right the context bar (5 cells from `stats.contextUsage.percent`, with its percentage from 1024px) · cost, with `(sa $x)` once the conversation has a `spawn` call: the summed `usage.cost` of its results' details, from committed tool results on all branches (like the session cost) plus uncommitted calls in `live.tools` · "Working" with a spinner while the run is active, compacting or retrying (below 640px; from there the header shows the timed run state). The context bar and cost open the stats sheet. Extension `setStatus` chips sit below. The session name is in the header; the model and its thinking level are in the composer's picker.
+Desktop only (phones show the same in the session sheet). One 12px faint line under the composer: folder name · git branch + dirty dot, then on the right the context bar (5 cells from `stats.contextUsage.percent`, with its percentage) · cost, with `(sa $x)` once the conversation has a `spawn` call: the summed `usage.cost` of its results' details, from committed tool results on all branches (like the session cost) plus uncommitted calls in `live.tools`. The context bar and cost open the stats sheet. Extension `setStatus` chips sit below. The session name is in the header; the model and its thinking level are in the composer's picker.
 
 ## Tree screen
 
-`TreeView` (`features/tree/tree-view.tsx`) is the body of both the phone's `/agents/$agentId/tree` page (`TreeScreen`, with its back chevron and "Session tree" title) and the desktop review pane's Tree tab (no header of its own). It shows the store's transcript (all branches) and labels as a compact git-graph-style tree of user and assistant entries (tool traffic collapsed) plus compaction and branch-summary markers (the summary's text):
+`TreeView` (`features/tree/tree-view.tsx`) is the body of both the phone's `/agents/$agentId/tree` page (`TreeScreen`, under the phone header with its back button and "Session tree" title) and the desktop review pane's Tree tab (no header of its own). It shows the store's transcript (all branches) and labels as a compact git-graph-style tree of user and assistant entries (tool traffic collapsed) plus compaction and branch-summary markers (the summary's text):
 
 - **Gutter.** A linear chain stays in one column; each branch point's branches start one column to the right, joined by `├` / `└` elbows (several roots hang off a virtual root, the first with a `┌`), with a vertical guide wherever an enclosing branch continues below. Depth is uncapped; preview text truncates instead. A node dot marks each row: filled on the path to the current leaf, hollow off it (those rows are muted too), ringed on the current row, which also gets a "current" badge and a tinted background.
 - **Rows.** One line each: kind icon, one-line preview (full preview in the tooltip), label badge, a `+N` badge on collapsed branch points, and the relative time. Branch points have a chevron to collapse or expand their branches, in a slot every row keeps so text lines up by depth; the collapsed set is kept per conversation in the review store for the tab's lifetime (not persisted), so it survives switching tabs.
@@ -300,13 +334,13 @@ Actions are disabled while a run is active, with a notice sticking to the top of
 
 ## Review panel
 
-Specified in [`07-code-review.md`](07-code-review.md). `ReviewPanel` has one strip of tabs, Refresh (Changes, Files and PR tabs) and the active tab, and renders as the desktop pane beside the conversation (Changes, Files, Tree) or as the phone's `/agents/$agentId/diff` page (Changes, Files); both end the strip with a tab per open PR:
+Specified in [`07-code-review.md`](07-code-review.md). `ReviewPanel` has one strip of tabs, Refresh (Changes, Files and PR tabs) and the active tab, and renders as the desktop pane beside the conversation (Changes, Files, Tree) or as the phone's `/agents/$agentId/diff` page (Changes, Files); both end the strip with a tab per open PR. On the phone page (mockup screen F) the phone header comes first: back to the conversation, "Changes" over the Changes tab's `+n −m`, and ⋮ for the session sheet; the tabs follow as a segmented control with the text size and Refresh beside it, and the view sits on a panel with rounded top corners:
 
 - **Changes**: `GET /git/diff` in uncommitted or branch mode (base from `GET /git/branches`, compared as `origin/<base>` when it exists, optional uncommitted changes; a Fetch button runs `POST /git/fetch` on demand and refreshes the diff and branches). File list with status and `+/−` counts; expanding a file shows its patch in a selectable diff viewer. Handles `binary`, `tooLarge`, `not_a_git_repo` and branch-mode errors.
 - **Files**: fuzzy search (`GET /files?q=`) and a file viewer (`GET /files/content`) with selectable lines.
 - **Tree** (pane only): the tree view (Tree screen).
 - **`#N`** (one per open PR, [`10-pr-review.md`](10-pr-review.md), "PR tab"): the PR's header, title, description and pinned diff; its close button closes the PR.
-- Selecting lines inserts a reference into the composer: on desktop on mouse release, on phone through the Add to chat bar, which returns to the conversation.
+- Selecting lines inserts a reference into the composer: on desktop on mouse release, on phone through the Add to chat bar, which goes back to the conversation as the back button does.
 - Every `git_status` event and snapshot hydration invalidates the agent's review queries, so the diff and open file refresh after each turn.
 
 `DiffViewer` renders unified diffs at every width.
@@ -321,7 +355,7 @@ Specified in [`07-code-review.md`](07-code-review.md). `ReviewPanel` has one str
 
 **Title bar colour:** the manifest's `theme_color` and `index.html`'s `theme-color` meta are a static dark grey, which the window shows until the app starts. From then on `lib/theme-color.ts` (started in `main.tsx`) keeps the meta on `--surface-chrome` (the surface beside the window controls: the docked sidebar's, or the main title bar's while `AppShell` marks `<html>` with `data-sidebar="collapsed"`), converted to hex, re-reading it whenever `.dark`, `data-palette` or `data-sidebar` on `<html>` changes. After the first contentful paint it clears the meta for a frame and sets it again: Chromium drops changes made before a page's first paint and then sends the colour only if it differs from the last one sent, so after a reload the title bar would keep the static colour. Browsers that tint the title bar from the meta follow the theme and palette live.
 
-**Window Controls Overlay** (the installed app with its title bar hidden): the top rows (the sidebar's New conversation row, the conversation header and every `ScreenHeader`, the review pane's included) carry `titlebar` (`src/index.css`, `@media (display-mode: window-controls-overlay)`): they take `env(titlebar-area-height)`, drag the window (`app-region: drag`, its links, buttons, inputs and tabs `no-drag`) and pad clear of the traffic lights (`titlebar-area-x`) and the browser's controls where they reach them. A row's distance from the window's edges comes from `--titlebar-left` / `--titlebar-right`, set by the shell beside the docked or collapsed sidebar, by the sidebar itself, by the sidebar sheet, and on the conversation screen: the activity rail's width for the pane header, plus the pane's for the conversation header. The activity rail's top cell is an empty title-bar cell with no inset of its own, which the browser's controls may cover. The collapsed sidebar and Home start below the title bar area. Outside the overlay nothing changes.
+**Window Controls Overlay** (the installed app with its title bar hidden): the top rows (the sidebar's New conversation row, the conversation header and every `ScreenHeader`, the review pane's included) carry `titlebar` (`src/index.css`, `@media (display-mode: window-controls-overlay)`): they take `env(titlebar-area-height)`, drag the window (`app-region: drag`, its links, buttons, inputs and tabs `no-drag`) and pad clear of the traffic lights (`titlebar-area-x`) and the browser's controls where they reach them. A row's distance from the window's edges comes from `--titlebar-left` / `--titlebar-right`, set by the shell beside the docked or collapsed sidebar, by the sidebar itself, and on the conversation screen: the activity rail's width for the pane header, plus the pane's for the conversation header. The activity rail's top cell is an empty title-bar cell with no inset of its own, which the browser's controls may cover. The collapsed sidebar starts below the title bar area. Outside the overlay nothing changes.
 
 **Service worker** (`src/sw.ts`, injectManifest):
 

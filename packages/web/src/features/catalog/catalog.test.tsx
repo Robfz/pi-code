@@ -17,7 +17,6 @@ import { DeleteConversationProvider } from "@/features/sessions/delete-conversat
 import { WorktreeActionsProvider } from "@/features/worktrees/worktree-actions";
 import { createQueryClient } from "@/lib/query-client";
 import { DESKTOP_QUERY } from "@/lib/use-media-query";
-import { HomeScreen } from "@/routes/home";
 import { LiveRegistryProvider } from "@/store/context";
 import { type LiveOverview, LiveRegistry } from "@/store/live-registry";
 import { stubMatchMedia } from "@/test/dom-stubs";
@@ -273,97 +272,21 @@ describe("ProjectPicker", () => {
 });
 
 describe("Sessions", () => {
-  it("home shows open agents with their status and the 10 most recent sessions", async () => {
-    const sessions = Array.from({ length: 12 }, (_, i) =>
-      session({ file: `/s/${i}.jsonl`, firstMessage: `message ${i}` }),
-    );
-    const { calls } = stubFetch((call) =>
-      call.url === "/api/sessions" ? [200, { sessions }] : undefined,
-    );
-    await renderRoutes(<HomeScreen />, "/", {
-      loaded: true,
-      agents: { a1: makeAgent({ id: "a1", attention: "input" }) },
-      connection: "live",
-    });
-    expect(await screen.findByText("Needs input")).toBeInTheDocument();
-    const recent = await screen.findByRole("list", { name: "Recent sessions" });
-    expect(within(recent).getAllByTestId("session-row")).toHaveLength(10);
-    expect(within(recent).getByText("message 0")).toBeInTheDocument();
-    expect(within(recent).queryByText("message 10")).toBeNull();
-    expect(calls.some((c) => c.url === "/api/agents")).toBe(false);
-  });
-
-  it("home's agent rows show one status badge each", async () => {
-    stubFetch((call) => (call.url === "/api/sessions" ? [200, { sessions: [] }] : undefined));
-    const agents = [
-      makeAgent({ id: "a1", sessionName: "Asking", isStreaming: true, attention: "input" }),
-      makeAgent({ id: "a2", sessionName: "Streaming", isStreaming: true }),
-      makeAgent({ id: "a3", sessionName: "Broke", attention: "failed" }),
-      makeAgent({ id: "a4", sessionName: "Done", attention: "finished" }),
-      makeAgent({ id: "a5", sessionName: "Quiet" }),
-      makeAgent({ id: "a6", sessionName: "Gone", status: "exited" }),
-    ];
-    await renderRoutes(<HomeScreen />, "/", {
-      loaded: true,
-      agents: Object.fromEntries(agents.map((agent) => [agent.id, agent])),
-      connection: "live",
-    });
-    const open = await screen.findByRole("list", { name: "Open conversations" });
-    const badges = (name: string) => {
-      const row = within(open).getByText(name).closest("li") as HTMLElement;
-      return [...row.querySelectorAll("[data-slot=badge]")].map((badge) => badge.textContent);
-    };
-    expect(badges("Asking")).toEqual(["Needs input"]);
-    expect(badges("Streaming")).toEqual(["Working"]);
-    expect(badges("Broke")).toEqual(["Failed"]);
-    expect(badges("Done")).toEqual(["Finished"]);
-    expect(badges("Quiet")).toEqual(["Idle"]);
-    expect(badges("Gone")).toEqual(["Closed"]);
-    const working = within(open).getByText("Working").closest("[data-slot=badge]");
-    expect(working?.querySelector("svg")).toHaveClass("animate-spin");
-  });
-
-  it("a recent session held by an agent shows that agent's badge", async () => {
+  it("a session held by an agent shows that agent's badge", async () => {
     const sessions = [
       session({ file: "/s/held.jsonl", firstMessage: "held", ownedBy: "a1" }),
       session({ file: "/s/free.jsonl", firstMessage: "free" }),
     ];
     stubFetch((call) => (call.url === "/api/sessions" ? [200, { sessions }] : undefined));
-    await renderRoutes(<HomeScreen />, "/", {
+    await renderRoutes(null, "/sessions", {
       loaded: true,
       agents: { a1: makeAgent({ id: "a1", sessionFile: "/s/held.jsonl", attention: "finished" }) },
       connection: "live",
     });
-    const recent = await screen.findByRole("list", { name: "Recent sessions" });
+    const recent = await screen.findByRole("list", { name: "Sessions" });
     const [held, free] = within(recent).getAllByTestId("session-row") as HTMLElement[];
     expect(held?.querySelector("[data-slot=badge]")).toHaveTextContent("Finished");
     expect(free?.querySelector("[data-slot=badge]")).toBeNull();
-  });
-
-  it("orders Home's open conversations by their last prompt, not by when they started", async () => {
-    stubFetch((call) => (call.url === "/api/sessions" ? [200, { sessions: [] }] : undefined));
-    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
-    await renderRoutes(<HomeScreen />, "/", {
-      loaded: true,
-      agents: {
-        // Just restarted, last prompted two hours ago.
-        a1: makeAgent({ id: "a1", cwd: "/home/me/alpha", startedAt: ago(0), sessionFile: "/s/a" }),
-        b1: makeAgent({ id: "b1", cwd: "/home/me/beta", startedAt: ago(600), sessionFile: "/s/b" }),
-        // Fresh: no session file, so no prompt yet.
-        c1: makeAgent({ id: "c1", cwd: "/home/me/gamma", startedAt: ago(0) }),
-      },
-      sessions: [
-        session({ file: "/s/b", cwd: "/home/me/beta", lastPromptAt: ago(1) }),
-        session({ file: "/s/a", cwd: "/home/me/alpha", lastPromptAt: ago(120) }),
-      ],
-      connection: "live",
-    });
-    const open = screen.getByRole("list", { name: "Open conversations" });
-    expect(
-      within(open)
-        .getAllByRole("group")
-        .map((g) => document.getElementById(g.getAttribute("aria-labelledby") ?? "")?.textContent),
-    ).toEqual(["beta", "alpha", "gamma"]);
   });
 
   it("/sessions filters by project and opens a session through POST /api/agents, the desktop review pane closed", async () => {
@@ -449,8 +372,8 @@ describe("Sessions", () => {
     fetchMock.mockImplementation((input, init) =>
       init?.method === "POST" ? new Promise(() => {}) : original(input, init),
     );
-    await renderRoutes(<HomeScreen />, "/", { loaded: true, agents: {}, connection: "live" });
-    const recent = await screen.findByRole("list", { name: "Recent sessions" });
+    await renderRoutes(null, "/sessions", { loaded: true, agents: {}, connection: "live" });
+    const recent = await screen.findByRole("list", { name: "Sessions" });
     const [first, second] = within(recent).getAllByTestId("session-row") as HTMLElement[];
     await userEvent.setup().click(first as HTMLElement);
     await waitFor(() => expect(first).toBeDisabled());
@@ -458,7 +381,7 @@ describe("Sessions", () => {
   });
 });
 
-describe("Delete from Home and /sessions", () => {
+describe("Delete from /sessions", () => {
   const deletes = (calls: FetchCall[]) =>
     calls.filter((c) => c.method === "DELETE").map((c) => ({ url: c.url, body: c.body }));
   const listings = (calls: FetchCall[]) =>
@@ -471,7 +394,7 @@ describe("Delete from Home and /sessions", () => {
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
   }
 
-  it("deletes a recent session once confirmed and refetches the list; Cancel does nothing", async () => {
+  it("deletes a session once confirmed and refetches the list; Cancel does nothing", async () => {
     const { calls } = stubFetch((call) => {
       if (call.url === "/api/sessions" && call.method === "GET") {
         return [200, { sessions: [session({ file: "/s/a.jsonl", firstMessage: "first" })] }];
@@ -479,9 +402,9 @@ describe("Delete from Home and /sessions", () => {
       if (call.method === "DELETE") return [204, null];
       return undefined;
     });
-    await renderRoutes(<HomeScreen />, "/", { loaded: true, agents: {}, connection: "live" });
+    await renderRoutes(null, "/sessions", { loaded: true, agents: {}, connection: "live" });
     const user = userEvent.setup();
-    const recent = await screen.findByRole("list", { name: "Recent sessions" });
+    const recent = await screen.findByRole("list", { name: "Sessions" });
     await user.click(within(recent).getByRole("button", { name: "Delete first (alpha)" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete first?" });
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -496,7 +419,7 @@ describe("Delete from Home and /sessions", () => {
     await waitFor(() => expect(listings(calls)).toBe(2));
   });
 
-  it("deletes the holding agent's conversation from an Open session and its open conversation row", async () => {
+  it("deletes the holding agent's conversation from a session it holds", async () => {
     const { calls } = stubFetch((call) => {
       if (call.url === "/api/sessions" && call.method === "GET") {
         return [
@@ -504,7 +427,12 @@ describe("Delete from Home and /sessions", () => {
           {
             sessions: [
               session({ file: "/s/live.jsonl", name: "Held live", ownedBy: "a1" }),
-              session({ file: "/s/exited.jsonl", name: "Held exited", ownedBy: "a2" }),
+              session({
+                file: "/s/exited.jsonl",
+                cwd: "/home/me/beta",
+                name: "Held exited",
+                ownedBy: "a2",
+              }),
             ],
           },
         ];
@@ -512,7 +440,7 @@ describe("Delete from Home and /sessions", () => {
       if (call.method === "DELETE") return [204, null];
       return undefined;
     });
-    await renderRoutes(<HomeScreen />, "/", {
+    await renderRoutes(null, "/sessions", {
       loaded: true,
       agents: {
         a1: makeAgent({ id: "a1", sessionName: "Live agent", sessionFile: "/s/live.jsonl" }),
@@ -523,12 +451,11 @@ describe("Delete from Home and /sessions", () => {
           status: "exited",
           sessionFile: "/s/exited.jsonl",
         }),
-        a3: makeAgent({ id: "a3", cwd: "/home/me/gamma", sessionName: "Fresh" }),
       },
       connection: "live",
     });
     const user = userEvent.setup();
-    const recent = await screen.findByRole("list", { name: "Recent sessions" });
+    const recent = await screen.findByRole("list", { name: "Sessions" });
 
     await user.click(within(recent).getByRole("button", { name: "Delete Held live (alpha)" }));
     await confirm(user, "Held live");
@@ -536,21 +463,13 @@ describe("Delete from Home and /sessions", () => {
       expect(deletes(calls)).toEqual([{ url: "/api/sessions", body: { file: "/s/live.jsonl" } }]),
     );
 
-    const open = screen.getByRole("list", { name: "Open conversations" });
-    await user.click(within(open).getByRole("button", { name: "Delete Exited agent (beta)" }));
-    await confirm(user, "Exited agent");
+    await user.click(within(recent).getByRole("button", { name: "Delete Held exited (beta)" }));
+    await confirm(user, "Held exited");
     await waitFor(() =>
       expect(deletes(calls)).toContainEqual({
         url: "/api/sessions",
         body: { file: "/s/exited.jsonl" },
       }),
-    );
-
-    // Nothing on disk yet: the agent is closed.
-    await user.click(within(open).getByRole("button", { name: "Delete Fresh (gamma)" }));
-    await confirm(user, "Fresh");
-    await waitFor(() =>
-      expect(deletes(calls)).toContainEqual({ url: "/api/agents/a3", body: undefined }),
     );
   });
 
@@ -590,8 +509,8 @@ describe("Delete from Home and /sessions", () => {
       const pending = original(input, init);
       return init?.method === "DELETE" ? new Promise(() => {}) : pending;
     });
-    await renderRoutes(<HomeScreen />, "/", { loaded: true, agents: {}, connection: "live" });
-    const recent = await screen.findByRole("list", { name: "Recent sessions" });
+    await renderRoutes(null, "/sessions", { loaded: true, agents: {}, connection: "live" });
+    const recent = await screen.findByRole("list", { name: "Sessions" });
     const first = within(recent).getByRole("button", { name: "Delete first (alpha)" });
     const user = userEvent.setup();
     await user.click(first);
@@ -602,7 +521,7 @@ describe("Delete from Home and /sessions", () => {
   });
 });
 
-describe("Layout repos on Home, /sessions and the picker", () => {
+describe("Layout repos on /sessions and the picker", () => {
   const R = "/home/me/Dev/pi-code";
   const layout = (role: RepoLayout["role"], missing = false): RepoLayout => ({
     repo: R,
@@ -648,11 +567,11 @@ describe("Layout repos on Home, /sessions and the picker", () => {
   const sessionRow = (name: string) =>
     screen.getAllByTestId("session-row").find((row) => row.textContent?.includes(name));
 
-  it("groups Home's open conversations and recent sessions", async () => {
+  it("/sessions groups the list with its worktree actions", async () => {
     stubFetch((call) =>
       call.url === "/api/sessions" ? [200, { sessions: layoutSessions }] : undefined,
     );
-    await renderRoutes(<HomeScreen />, "/", {
+    await renderRoutes(null, "/sessions", {
       loaded: true,
       agents: {
         a1: makeAgent({
@@ -675,19 +594,7 @@ describe("Layout repos on Home, /sessions and the picker", () => {
       sessions: layoutSessions,
       connection: "live",
     });
-    const open = screen.getByRole("list", { name: "Open conversations" });
-    const openRepo = within(open).getByRole("group", { name: "pi-code" });
-    expect(within(openRepo).getAllByRole("group").map(groupName)).toEqual(["main", "old-spike"]);
-    expect(within(open).getByRole("group", { name: "beta" })).toBeInTheDocument();
-    expect(within(openRepo).getByRole("link", { name: /Main agent/ })).toHaveAttribute(
-      "href",
-      "/agents/a1",
-    );
-    // An exited agent in a missing worktree can't be restarted.
-    expect(within(openRepo).queryByRole("link", { name: /Exited in gone/ })).toBeNull();
-    expect(within(openRepo).getByText("Exited in gone")).toBeVisible();
-
-    const recent = await screen.findByRole("list", { name: "Recent sessions" });
+    const recent = await screen.findByRole("list", { name: "Sessions" });
     const repo = within(recent).getByRole("group", { name: "pi-code" });
     expect(within(repo).getAllByRole("group").map(groupName)).toEqual([
       "main",
@@ -711,9 +618,6 @@ describe("Layout repos on Home, /sessions and the picker", () => {
     // Only opening is off in a missing worktree; its rows stay deletable.
     expect(
       within(recent).getByRole("button", { name: "Delete Try the thing (pi-code/old-spike)" }),
-    ).toBeEnabled();
-    expect(
-      within(open).getByRole("button", { name: "Delete Exited in gone (pi-code/old-spike)" }),
     ).toBeEnabled();
   });
 

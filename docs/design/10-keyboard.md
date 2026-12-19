@@ -81,11 +81,11 @@ While a modal, sheet, popover or menu is open, the leader still arms but the onl
 | `keyboard-provider.tsx` | `KeyboardProvider`: the handler registry, the leader state, the window listeners, the pill and the help dialog. `useCommand(id, handler)` registers a handler for the component's lifetime; `conversation.goTo`'s handler takes the position (1–9) |
 | `shell-commands.tsx` | `ShellCommands`: registers `conversation.new`, `.previous`, `.next` and `.goTo`, and hosts the `ProjectPicker` that `conversation.new` opens |
 
-`AppShell` (`packages/web/src/features/pwa/app-shell.tsx`) renders `KeyboardProvider`, with `ShellCommands` and, on desktop, `SidebarCommand` inside it, inside `WorktreeActionsProvider` and `StopOrDeleteProvider`, around the layout div: the picker's `NewWorktreeButton` on repo groups calls `useWorktreeActions()`, which throws outside its provider (`packages/web/src/features/worktrees/worktree-actions.tsx`). The provider mounts one `keydown` listener on `window` in the capture phase, which runs before Radix's document-level Escape listener and React's root listener, so swallowing a key keeps it from the composer, the slash menu and open dialogs. A key bound to a command with no registered handler behaves as unbound. The Active-list commands register from `AppShell`, not from `Sidebar`: `AppShell` unmounts `<Sidebar>` when it's closed, and phone sizes mount it only inside `SidebarSheet` (`packages/web/src/features/sidebar/sidebar-sheet.tsx`) (F12).
+`AppShell` (`packages/web/src/features/pwa/app-shell.tsx`) renders `KeyboardProvider`, with `ShellCommands` and, on desktop, `SidebarCommand` inside it, inside `WorktreeActionsProvider` and `StopOrDeleteProvider`, around the layout div: the picker's `NewWorktreeButton` on repo groups calls `useWorktreeActions()`, which throws outside its provider (`packages/web/src/features/worktrees/worktree-actions.tsx`). The provider mounts one `keydown` listener on `window` in the capture phase, which runs before Radix's document-level Escape listener and React's root listener, so swallowing a key keeps it from the composer, the slash menu and open dialogs. A key bound to a command with no registered handler behaves as unbound. The Active-list commands register from `AppShell`, not from `Sidebar`: `AppShell` unmounts `<Sidebar>` when it's closed, and phone sizes don't mount it (F12).
 
 ## Toggle sidebar
 
-⌘K B and ⌘B hide and show the docked sidebar, as its toggle button does, and `aria-expanded` on the toggle follows. `AppShell` holds the open state, so it registers `sidebar.toggle` through `SidebarCommand`, a child of `KeyboardProvider` it renders only where the docked sidebar exists (`DESKTOP_QUERY`). Below that the command isn't registered: ⌘K B shows "not a command" and ⌘B goes to the browser; opening the sidebar sheet from the keyboard is deferred.
+⌘K B and ⌘B hide and show the docked sidebar, as its toggle button does, and `aria-expanded` on the toggle follows. `AppShell` holds the open state, so it registers `sidebar.toggle` through `SidebarCommand`, a child of `KeyboardProvider` it renders only where the docked sidebar exists (`DESKTOP_QUERY`). Below that the command isn't registered: ⌘K B shows "not a command" and ⌘B goes to the browser; phones have no sidebar.
 
 The shortcut leaves focus where it is, unless focus is inside `<aside id="app-sidebar">`, whose contents (the sidebar or the rail) swap on every toggle and would drop focus to the body: then the new toggle button takes focus, as after a click.
 
@@ -96,7 +96,7 @@ The list is the sidebar's Active section: live agents (`isLive`) in `compareRece
 Positions ignore the sidebar's search filter.
 
 - **⌘K 1–9** (and ⌘1–9 in the Chrome app window) open the conversation at that position. An empty position does nothing.
-- **⌘K N / ⌘K P** step to the next or previous row, wrapping at both ends. From a view outside the list (Home, Settings, `/sessions`, an exited or closed conversation) N opens the first row and P the last, as if stepping in from beyond the ends; the tabs' trailing exited conversation steps the same way. With no live agent they do nothing.
+- **⌘K N / ⌘K P** step to the next or previous row, wrapping at both ends. From a view outside the list (`/`, Settings, `/sessions`, an exited or closed conversation) N opens the first row and P the last, as if stepping in from beyond the ends; the tabs' trailing exited conversation steps the same way. With no live agent they do nothing.
 - **Opening a row** navigates to `/agents/$agentId`, as clicking a live row does. Active rows are always live and the tabs' one exited row is the current conversation, so a shortcut never restarts or resumes anything.
 
 ## New conversation
@@ -108,7 +108,7 @@ Positions ignore the sidebar's search filter.
 A dialog (`packages/web/src/components/ui/dialog.tsx`) titled "Keyboard shortcuts", opened by ⌘K H or the entry point, closed by ⌘K H, Esc or its ×.
 
 - **Contents** are generated from `commands.ts` and the current context's bindings in `keymap.ts`: one table per section (Conversations, View, Help), each row the command's title and its keys in the platform's labels ("⌘K 1–9", plus "⌘1–9" in the Chrome app window; "⌘K B ⌘B"). A line above the tables says the leader is ⌘K followed by a key, with or without ⌘, and that Esc cancels. Under Safari rules, a note says to press the digit without ⌘.
-- **Entry point:** a ghost icon button (`KeyboardIcon`, `aria-label` and `title` "Keyboard shortcuts") rendered by `AppShell`. Docked, it follows the toggle in `Sidebar`'s `action`, at the row's right end (`ml-auto`), and `action`'s docstring names both buttons; in the collapsed rail it sits under the toggle. It exists only where the docked sidebar does (`DESKTOP_QUERY`, 64rem, `packages/web/src/lib/use-media-query.ts`), so it is hidden at phone sizes and on portrait iPads; `SidebarSheet` doesn't get it. Its title carries no keys: v1 has no tooltip or menu hints.
+- **Entry point:** a ghost icon button (`KeyboardIcon`, `aria-label` and `title` "Keyboard shortcuts") rendered by `AppShell`. Docked, it follows the toggle in `Sidebar`'s `action`, at the row's right end (`ml-auto`), and `action`'s docstring names both buttons; in the collapsed rail it sits under the toggle. It exists only where the docked sidebar does (`DESKTOP_QUERY`, 64rem, `packages/web/src/lib/use-media-query.ts`), so it is hidden at phone sizes and on portrait iPads. Its title carries no keys: v1 has no tooltip or menu hints.
 
 ## Tests
 
@@ -125,7 +125,7 @@ A dialog (`packages/web/src/components/ui/dialog.tsx`) titled "Keyboard shortcut
 - Positions follow prompts: sending a prompt moves that agent to 1 and renumbers the rest (F8), and a conversation started with ⌘K C stays below every prompted one until its first prompt. Positions are shown nowhere but the sidebar's order.
 - On Windows and Linux, which keys Chrome keeps for itself comes from Chromium's source (F5); only macOS was tested by hand (F16, F17).
 - Whether ⌘B reaches the page in Safari is unverified by hand; ⌘K B works wherever the leader does.
-- Below `DESKTOP_QUERY` there is no docked sidebar and `sidebar.toggle` isn't registered, so neither ⌘K B nor ⌘B opens the sidebar sheet.
+- Below `DESKTOP_QUERY` there is no docked sidebar and `sidebar.toggle` isn't registered, so ⌘K B shows "not a command" and ⌘B goes to the browser.
 - The leader costs two keystrokes per action, by design: no single modifier family is free of system, browser and layout clashes (F9).
 
 ### Open question: iPad

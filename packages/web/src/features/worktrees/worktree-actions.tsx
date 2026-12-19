@@ -221,7 +221,7 @@ export type ListingGroupKind = "folder" | "repo" | "worktree";
 
 const listingGroupIconClass = "size-3.5 shrink-0 text-muted-foreground";
 
-/** Folder, repo, or worktree header icon for catalog listings (Home, sidebar, picker). */
+/** Folder, repo, or worktree header icon for catalog listings (the sidebar, `/sessions`). */
 export function ListingGroupIcon({ kind }: { kind: ListingGroupKind }) {
   const Icon = kind === "folder" ? FolderIcon : kind === "repo" ? FolderGit2Icon : GitForkIcon;
   return <Icon aria-hidden className={listingGroupIconClass} />;

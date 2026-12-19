@@ -75,7 +75,7 @@ const EVENT_SOURCE_CLOSED = 2;
 /** A stream silent for this long (≥ 2 missed pings) is treated as dead when the page shows. */
 export const STALE_AFTER_MS = 35_000;
 
-/** Read by the sidebar, Home, the badge and the share screen. */
+/** Read by the sidebar, the inbox, the badge and the share screen. */
 export interface LiveOverview {
   /** False until the first baseline: `agents` is empty because nothing is known yet. */
   loaded: boolean;

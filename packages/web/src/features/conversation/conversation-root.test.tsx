@@ -138,7 +138,7 @@ describe("ConversationRoot", () => {
     sendFrame({ type: "agent_closed", agentId: "a1" });
     expect(await screen.findByRole("heading", { name: "Conversation closed" })).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/");
 
     expect(screen.queryByRole("button", { name: "Reopen" })).toBeNull();
 

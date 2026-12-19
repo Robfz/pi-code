@@ -228,10 +228,16 @@ describe("ConversationScreen width", () => {
     }
   };
 
-  it("caps the transcript and composer columns on phone", async () => {
+  it("caps the transcript column and the floating composer dock on phone", async () => {
     stubMatchMedia(() => false);
     await renderWithStore(<ConversationScreen />, hydratedStore());
-    expectCapped();
+    expect(screen.getByTestId("transcript-column")).toHaveClass(...CAP);
+    expect(screen.getByTestId("composer-column")).toHaveClass(
+      "absolute",
+      "mx-auto",
+      "max-w-[46rem]",
+      "px-4",
+    );
   });
 
   it("caps them on desktop with the review pane closed and open", async () => {

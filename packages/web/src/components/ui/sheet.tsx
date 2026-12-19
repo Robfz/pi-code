@@ -51,10 +51,12 @@ function SheetContent({
   showCloseButton = true,
   container,
   loopFocus = true,
+  overlayClassName,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
   side?: "top" | "right" | "bottom" | "left";
   showCloseButton?: boolean;
+  overlayClassName?: string;
   /** Portal target (defaults to `document.body`). */
   container?: HTMLElement | null;
   /**
@@ -79,7 +81,7 @@ function SheetContent({
   );
   return (
     <SheetPortal container={container}>
-      <SheetOverlay />
+      <SheetOverlay className={overlayClassName} />
       <SheetPrimitive.Content
         data-slot="sheet-content"
         data-side={side}

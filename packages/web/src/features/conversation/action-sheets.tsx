@@ -13,15 +13,22 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { phoneScrimClass, phoneSheetClass, SheetGrabber } from "@/features/phone/bottom-sheet";
+import { useSheetBack } from "@/features/phone/use-sheet-back";
 import { errorMessage, rpc } from "@/lib/api";
 import { queryKeys } from "@/lib/query-client";
 import { formatCost, formatTokens } from "@/lib/time";
+import { useIsDesktop } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 import { useConversation } from "@/store/context";
 import { selectSessionName } from "@/store/selectors";
 import { type ActionSheet, useConversationUi } from "./conversation-ui";
 import { useSessionActions } from "./session-actions";
 
+/**
+ * An action sheet, shown while mounted. On phones it takes the phone sheet's look, a grabber in
+ * place of the close button, and system back closes it (`useSheetBack`).
+ */
 function BottomSheet({
   title,
   description,
@@ -35,15 +42,26 @@ function BottomSheet({
   onClose(): void;
   children: ReactNode;
 }) {
+  const desktop = useIsDesktop();
+  useSheetBack(!desktop, onClose);
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         side="bottom"
         data-testid={testId}
-        className="max-h-[85dvh] rounded-t-2xl pb-[env(safe-area-inset-bottom)]"
+        showCloseButton={desktop}
+        overlayClassName={desktop ? undefined : phoneScrimClass}
+        className={
+          desktop
+            ? "max-h-[85dvh] rounded-t-2xl pb-[env(safe-area-inset-bottom)]"
+            : cn(phoneSheetClass, "gap-4")
+        }
       >
-        <SheetHeader className="pr-12">
-          <SheetTitle>{title}</SheetTitle>
+        {!desktop && <SheetGrabber />}
+        <SheetHeader className={desktop ? "pr-12" : "pt-0"}>
+          <SheetTitle className={cn(!desktop && "text-xl leading-7 font-semibold")}>
+            {title}
+          </SheetTitle>
           <SheetDescription className={cn(!description && "sr-only")}>
             {description ?? title}
           </SheetDescription>
@@ -458,7 +476,10 @@ const SHEETS: Record<ActionSheet, (props: { onClose(): void }) => ReactNode> = {
   stats: StatsSheet,
 };
 
-/** Renders the action sheet opened from the status bar, the composer or a slash command. */
+/**
+ * Renders the action sheet opened from the status bar, the session sheet, the composer or a slash
+ * command.
+ */
 export function ActionSheets() {
   const agentId = useConversation((s) => s.agentId);
   const sheet = useConversationUi((s) => s.sheet);

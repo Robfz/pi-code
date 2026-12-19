@@ -145,6 +145,8 @@ function pendingNavigate() {
 async function renderTree(running = false) {
   const store = sampleStore(running);
   const result = await renderWithStore(<TreeScreen />, store);
+  // Opened from the conversation, as the session sheet does.
+  await result.router.navigate({ to: "/agents/$agentId", params: { agentId: "a1" } });
   await result.router.navigate({ to: "/agents/$agentId/tree", params: { agentId: "a1" } });
   await screen.findAllByTestId("tree-row");
   return { ...result, store };
@@ -605,6 +607,8 @@ describe("TreeScreen", () => {
       }),
     );
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1"));
+    // Back to the conversation's entry, so the tree isn't left between it and a new one.
+    expect(router.history.location.state.__TSR_index).toBe(1);
   });
 
   it("Go here without a summary, and a toast when cancelled", async () => {

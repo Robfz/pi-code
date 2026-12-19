@@ -51,7 +51,7 @@ test("desktop: the review pane updates after a turn and adds selected lines to t
   await expect(composer(page)).toHaveValue(/@src\/app\.ts:13(?![-\d])/);
 });
 
-test("mobile: the side-pane link opens the Diff page, which adds a line range to the composer", async ({
+test("mobile: the session sheet opens the review page, which adds a line range to the composer", async ({
   app,
   page,
 }, testInfo) => {
@@ -62,10 +62,12 @@ test("mobile: the side-pane link opens the Diff page, which adds a line range to
   await sendPrompt(page, conversation.prompt);
   await app.waitForRunEnd(conversation);
 
-  const link = page.getByRole("link", { name: "Side pane, uncommitted changes" });
-  await expect(link.getByTestId("pane-dirty")).toBeVisible(GIT_REFRESH);
-  await link.click();
+  await page.getByRole("button", { name: "Session menu", exact: true }).click();
+  const sheet = page.getByTestId("session-sheet");
+  await expect(sheet.getByRole("img", { name: "uncommitted changes" })).toBeVisible(GIT_REFRESH);
+  await sheet.getByRole("button", { name: "Review changes" }).click();
   await expect(page).toHaveURL(`/agents/${conversation.id}/diff`);
+  await expect(sheet).toBeHidden();
   const file = changedApp(page);
   await expect(file).toBeVisible(GIT_REFRESH);
 

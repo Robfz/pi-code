@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ProjectPicker } from "@/features/catalog/project-picker";
 import { useOpenAgent } from "@/features/catalog/use-open-agent";
-import { useOpenConversation } from "@/features/conversation/conversation-tabs";
+import { ConversationOpener, useOpenConversation } from "@/features/conversation/conversation-tabs";
 import { DeleteButton } from "@/features/sessions/delete-conversation";
 import {
   ListingGroupIcon,
@@ -29,7 +29,6 @@ import {
   worktreeSubgroupGuideClass,
 } from "@/features/worktrees/worktree-actions";
 import { type AgentStatusKind, agentStatus } from "@/lib/agent-status";
-import { isLive } from "@/lib/agents";
 import { errorMessage } from "@/lib/api";
 import { formatRelative } from "@/lib/time";
 import { RELATIVE_TIME_TICK_MS, useNow } from "@/lib/use-now";
@@ -45,7 +44,6 @@ import {
   containerFolder,
   hiddenMarks,
   liveBranch,
-  rowOpenable,
   type SidebarFolder,
   type SidebarGroup,
   type SidebarRow,
@@ -120,9 +118,9 @@ const ActiveItem = memo(function ActiveItem({
 });
 
 /**
- * One conversation of a plain folder: a live agent's row links to it, any other opens it through
- * `onOpen` (restart or resume) while `rowOpenable`. Its `×` (Delete) shows after the time on
- * touch; with a fine pointer it takes the time's slot on the current, hovered or focused row.
+ * One conversation of a plain folder, opening it (`ConversationOpener`). Its `×` (Delete) shows
+ * after the time on touch; with a fine pointer it takes the time's slot on the current, hovered or
+ * focused row.
  * Memoised, as `ActiveItem`: the minute tick re-renders only the rows whose time it changes.
  */
 const ConversationItem = memo(function ConversationItem({
@@ -171,31 +169,16 @@ const ConversationItem = memo(function ConversationItem({
   );
   return (
     <li data-testid="sidebar-row" className={itemClass(current)}>
-      {row.agent !== undefined && isLive(row.agent) ? (
-        <Link
-          to="/agents/$agentId"
-          params={{ agentId: row.agent.id }}
-          disabled={busy}
-          aria-current={current ? "page" : undefined}
-          className={rowClass}
-          onClick={onSelect}
-        >
-          {content}
-        </Link>
-      ) : (
-        <button
-          type="button"
-          disabled={busy || !rowOpenable(row)}
-          aria-current={current ? "page" : undefined}
-          className={rowClass}
-          onClick={() => {
-            onOpen(row);
-            onSelect();
-          }}
-        >
-          {content}
-        </button>
-      )}
+      <ConversationOpener
+        row={row}
+        busy={busy}
+        current={current}
+        className={rowClass}
+        onOpen={onOpen}
+        onSelect={onSelect}
+      >
+        {content}
+      </ConversationOpener>
       <DeleteButton
         title={row.title}
         folder={folder}
@@ -398,11 +381,11 @@ function GroupHeader({
  * rows it hides; repo rows carry Pin and New worktree, linked worktrees Remove worktree. Open
  * folder (the project picker) sits between the Active list and the folders; a footer holds the
  * connection and Settings.
- * `action` fills the titlebar row: the shell's toggle and its keyboard shortcuts button, or the
- * sheet's close; `onSelect` runs whenever a row, an Active row, "+", a picked folder or Settings
- * is picked. Docked (`data-region="side"`), the titlebar row takes the sidebar's chrome
- * (`--chrome-sidebar`), the sidebar's own surface: under Window Controls Overlay the traffic
- * lights sit on it, on `theme-color` (`--surface-chrome`, the sidebar's).
+ * `action` fills the titlebar row: the shell's toggle and its keyboard shortcuts button;
+ * `onSelect` runs whenever a row, an Active row, "+", a picked folder or Settings is picked.
+ * Docked (`data-region="side"`), the titlebar row takes the sidebar's chrome (`--chrome-sidebar`),
+ * the sidebar's own surface: under Window Controls Overlay the traffic lights sit on it, on
+ * `theme-color` (`--surface-chrome`, the sidebar's).
  */
 export function Sidebar({ action, onSelect }: { action?: ReactNode; onSelect?: () => void }) {
   const { loaded, branches, sidebar } = useLive(

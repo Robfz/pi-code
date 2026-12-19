@@ -83,15 +83,16 @@ function NavigateForm({
   busy,
   setBusy,
   onClose,
+  onMoved,
 }: {
   item: TreeItem;
   busy: boolean;
   setBusy(busy: boolean): void;
   onClose(): void;
+  onMoved(): void;
 }) {
   const store = useConversationStore();
   const agentId = useConversation((s) => s.agentId);
-  const navigate = useNavigate();
   const [summarize, setSummarize] = useState(false);
   const [instructions, setInstructions] = useState("");
   // Whether the form is still on screen once the request (and `waitForSeq`) resolves.
@@ -124,7 +125,7 @@ function NavigateForm({
       // Routed away meanwhile: the user is elsewhere now, don't pull them back.
       if (!mounted.current) return;
       onClose();
-      void navigate({ to: "/agents/$agentId", params: { agentId } });
+      onMoved();
     } catch (error) {
       toast.error(errorMessage(error));
       setBusy(false);
@@ -177,13 +178,23 @@ function NavigateForm({
 }
 
 /** Go here's confirmation: a centered dialog on desktop, a bottom sheet on phones. */
-function NavigateConfirm({ item, onClose }: { item: TreeItem; onClose(): void }) {
+function NavigateConfirm({
+  item,
+  onClose,
+  onMoved,
+}: {
+  item: TreeItem;
+  onClose(): void;
+  onMoved(): void;
+}) {
   const desktop = useIsDesktop();
   const [busy, setBusy] = useState(false);
   const onOpenChange = (open: boolean) => {
     if (!open && !busy) onClose();
   };
-  const form = <NavigateForm item={item} busy={busy} setBusy={setBusy} onClose={onClose} />;
+  const form = (
+    <NavigateForm item={item} busy={busy} setBusy={setBusy} onClose={onClose} onMoved={onMoved} />
+  );
 
   if (desktop) {
     return (
@@ -504,8 +515,13 @@ const Row = memo(function Row({
  * review store, so they survive switching tabs; the selection is local. It doesn't scroll by
  * itself; its host does, and the run notice sticks to the top of that scroll area.
  */
-export function TreeView() {
+/**
+ * `onMoved` takes the user to the conversation once Go here moved its leaf; by default a
+ * navigation to it.
+ */
+export function TreeView({ onMoved }: { onMoved?: () => void } = {}) {
   const agentId = useConversation((s) => s.agentId);
+  const navigate = useNavigate();
   const hydrated = useConversation((s) => s.hydrated);
   const ready = useConversation((s) => s.hydrated && s.agent.status === "ready");
   const running = useConversation(selectIsRunning);
@@ -694,7 +710,13 @@ export function TreeView() {
         )}
       </div>
       {navigateTarget && (
-        <NavigateConfirm item={navigateTarget} onClose={() => setNavigateTarget(null)} />
+        <NavigateConfirm
+          item={navigateTarget}
+          onClose={() => setNavigateTarget(null)}
+          onMoved={
+            onMoved ?? (() => void navigate({ to: "/agents/$agentId", params: { agentId } }))
+          }
+        />
       )}
     </>
   );
