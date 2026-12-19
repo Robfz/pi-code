@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Command as CommandPrimitive } from "cmdk";
 import { ChevronDownIcon, LoaderIcon, SearchIcon, SparklesIcon } from "lucide-react";
 import { useState } from "react";
+import { DotSep } from "@/components/dot-sep";
 import {
   Command,
   CommandEmpty,
@@ -147,7 +148,7 @@ export function ModelPicker() {
       <span className="min-w-0 truncate">{label.name}</span>
       {label.level && (
         <>
-          <span className="-mx-1 text-faint-foreground">·</span>
+          <DotSep />
           <span className="shrink-0">{label.level}</span>
         </>
       )}

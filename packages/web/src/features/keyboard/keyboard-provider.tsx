@@ -12,7 +12,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { Button } from "@/components/ui/button";
+import { RoundButton } from "@/components/round-button";
 import {
   Dialog,
   DialogContent,
@@ -307,15 +307,14 @@ function HelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange(open: 
 export function ShortcutsButton({ className }: { className?: string }) {
   const { openHelp } = useKeyboard();
   return (
-    <Button
-      variant="ghost"
-      size="icon"
+    <RoundButton
+      quiet
       aria-label="Keyboard shortcuts"
       title="Keyboard shortcuts"
       className={className}
       onClick={openHelp}
     >
       <KeyboardIcon />
-    </Button>
+    </RoundButton>
   );
 }

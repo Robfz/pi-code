@@ -35,7 +35,7 @@ const AGENTS = 3;
 
 /**
  * Waits for the run the page shows to start, then for the first frame in which no run shows: no
- * live turn, and no Working agent (the sidebar's marks, the phone's status bar). Checked every
+ * live turn, and no Working agent (the sidebar's and the inbox's status marks). Checked every
  * frame, so a stream window ends when the page shows the end, not on a poll's schedule.
  */
 async function runsEndOnPage(page: Page): Promise<void> {
@@ -171,8 +171,8 @@ const SCENARIOS: Scenario[] = [
       const start = await metrics.mark();
       const sidebar = page.getByRole("navigation", { name: "Conversations" });
       for (const c of rest) {
-        // Through the sidebar (it lists the conversation under Active and under its folder): a
-        // page load would start from an empty heap.
+        // Through the sidebar (it lists the conversation under its folder): a page load would
+        // start from an empty heap.
         await sidebar.locator(`a[href="/agents/${c.id}"]`).first().click();
         await expect(page.getByTestId("user-message")).toHaveText(c.prompt);
         await expect(composer(page)).toBeEnabled();

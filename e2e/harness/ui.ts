@@ -37,12 +37,17 @@ export function isPinned(page: Page): Promise<boolean> {
   }, PINNED_SLACK_PX);
 }
 
+/** Desktop: the conversation header's Review toggle. */
+export function reviewToggle(page: Page): Locator {
+  return page.locator('button[aria-controls="review-pane"]');
+}
+
 /**
- * Desktop: opens the review pane from the conversation header's side-pane toggle, on its stored
- * tab (Changes by default); returns the pane.
+ * Desktop: opens the review pane from the conversation header's Review toggle, on its stored tab
+ * (Changes by default); returns the pane.
  */
 export async function openReviewPane(page: Page): Promise<Locator> {
-  await page.getByRole("button", { name: /^Toggle side pane/ }).click();
+  await reviewToggle(page).click();
   const pane = page.getByRole("complementary", { name: "Review" });
   await expect(pane).toBeVisible();
   return pane;
@@ -65,7 +70,7 @@ export function folderRow(page: Page, project: { name: string }): Locator {
     });
 }
 
-/** A plain folder's conversation row titled `title`, in the sidebar tree. */
+/** A folder's conversation row titled `title`, in the sidebar tree. */
 export function folderConversation(page: Page, project: { name: string }, title: string): Locator {
   const header = page.getByTestId("sidebar-folder").filter({
     has: page
@@ -78,29 +83,16 @@ export function folderConversation(page: Page, project: { name: string }, title:
     .filter({ has: header })
     .getByTestId("sidebar-row")
     .filter({
-      has: page.getByTestId("sidebar-row-title").and(page.getByText(title, { exact: true })),
+      has: page.getByTestId("conversation-row-title").and(page.getByText(title, { exact: true })),
     });
 }
 
-/** The sidebar tree's row of a live agent, under its plain folder. */
+/** The sidebar tree's row of a live agent, under its folder. */
 export function treeRow(page: Page, agentId: string): Locator {
   return sidebar(page)
     .getByRole("list", { name: "Folders" })
     .getByTestId("sidebar-row")
     .filter({ has: page.locator(`a[href="/agents/${agentId}"]`) });
-}
-
-/** The sidebar's Active row of a live agent. */
-export function activeRow(page: Page, agentId: string): Locator {
-  return sidebar(page)
-    .getByRole("group", { name: "Active" })
-    .getByTestId("sidebar-row")
-    .filter({ has: page.locator(`a[href="/agents/${agentId}"]`) });
-}
-
-/** The conversation header's tab strip (a checkout's or container's; a plain folder has none). */
-export function conversationTabs(page: Page): Locator {
-  return page.getByRole("navigation", { name: "Conversation tabs" });
 }
 
 /**

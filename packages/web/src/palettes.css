@@ -13,8 +13,8 @@
  * Regions relate as in Cursor, measured from the page (`--background`) in the palette's hue: in
  * light the sidebar sits 0.036 under the page and the side surface and `--card` 0.018 over it
  * (white at most, losing chroma near white to stay in gamut); in dark the sidebar sits 0.026 over
- * the page and the side surface and `--card` 0.018 under it (Galaxy's raised cards excepted). Title
- * bars and the shared chrome follow from `index.css`.
+ * the page and the side surface and `--card` 0.018 under it (Galaxy's raised cards excepted). The
+ * shells' backdrop and the window's chrome follow from `index.css`.
  */
 
 /* macOS: light / dark system appearance. Hue-free greys and label alphas, primary systemBlue at
@@ -1064,7 +1064,7 @@
 /* Galaxy (original, after Samsung One UI): cool off-white / navy-black, the One UI blue
  * (`#3e91ff`) as the accent in both modes, text in deeper blue in light. Unlike the others its
  * cards sit above the page in dark too, in navy-grey, and its page has a faint indigo glow
- * (`--page-glow`), which the main title bar lets through. Primary is the blue deepened for white
+ * (`--page-glow`) behind the shells' backdrop. Primary is the blue deepened for white
  * text, link the accent text; needs input amber, done mint-green, errors coral red, ultraspawn
  * violet. Syntax: violet keywords, pink types, gold strings, blue properties, cyan functions,
  * salmon numbers. */
@@ -1113,7 +1113,6 @@
   --ultraspawn: oklch(0.53 0.2 300);
   --scrollbar-thumb: oklch(0.25 0.04 275 / 0.18);
   --fill: var(--card);
-  --chrome-main: transparent;
   --page-glow: radial-gradient(
     ellipse 130% 55% at 72% 0%,
     #e6e0ff 0%,
@@ -1176,7 +1175,6 @@
   --ultraspawn: #c6a4ff;
   --scrollbar-thumb: oklch(0.96 0.01 275 / 0.14);
   --fill: var(--card);
-  --chrome-main: transparent;
   --page-glow:
     radial-gradient(
       ellipse 130% 55% at 72% 0%,
@@ -1195,9 +1193,4 @@
   --syntax-variable: #e4e5ee;
   --syntax-type: #ff8fc7;
   --syntax-punctuation: #a6a7b4;
-}
-
-/* Galaxy's main title bar is see-through; beside it, the window's chrome takes the page's colour. */
-:root[data-palette="galaxy"][data-sidebar="collapsed"] {
-  --surface-chrome: var(--background);
 }

@@ -2,7 +2,7 @@
 
 The web client's look and feel: tokens, typography, motion, the transcript (turns, tool rows, thinking, exploration groups, diff and file cards, density), the composer and its model picker. Decisions and rationale: [`../../maps/2026-10-10-ui-overhaul.md`](../../maps/2026-10-10-ui-overhaul.md). Where this document overlaps `03-web-client.md` or `05-desktop.md`, it takes precedence.
 
-The visual reference is the mockup [`mockups/redesign.html`](mockups/redesign.html) (open it in a browser; keys 1–6 switch screens, P the palette, T the theme). Its comments document the token system and the alignment lines. The app takes its tokens, its palettes' accent family, its transcript components (bubble, prose, step lines, diff and file cards, live line, turn footer), its composer card and pill, and its phone shell (inbox, round-button headers, floating composer dock, session sheet, review page; [Phone shell](#phone-shell)); the mockup's desktop shell (sidebar, header, review pane) isn't built, and desktop keeps its own. Where the mockup and this document differ, this document wins.
+The visual reference is the mockup [`mockups/redesign.html`](mockups/redesign.html) (open it in a browser; keys 1–6 switch screens, P the palette, T the theme). Its comments document the token system and the alignment lines. The app takes its tokens, its palettes' accent family, its transcript components (bubble, prose, step lines, diff and file cards, live line, turn footer), its composer card and pill, its phone shell (inbox, round-button headers, floating composer dock, session sheet, review page; [Phone shell](#phone-shell)) and its desktop shell (sidebar, header, composer status, review pane; [Desktop shell](#desktop-shell)). Where the mockup and this document differ, this document wins.
 
 ## Design tokens
 
@@ -19,7 +19,7 @@ The visual reference is the mockup [`mockups/redesign.html`](mockups/redesign.ht
 | Round buttons (`--btn`), one-line rows (`--row-1`) | 44px | 36px | `size-(--btn)`, `min-h-(--row-1)` |
 | Chips (`--chip-h`) | 36px | 32px | `h-(--chip-h)` |
 | Two-line rows' padding (`--row-pad-y`, `--row-pad-x`): the phone inbox's rows only | 12, 16px | — | `py-(--row-pad-y) px-(--row-pad-x)` |
-| Header height (`--header-h`): a round button with 12px above and below; the phone header | 68px | 60px | `h-(--header-h)` |
+| Header height (`--header-h`): a round button with 12px above and below; the phone header, and the desktop panels' 60px headers (`h-15`) | 68px | 60px | `h-(--header-h)` |
 | Composer corner (`--composer-radius`), button padding (`--composer-pad`) | 24px, 4px | 16px, 8px | |
 | Transcript rhythm: within a turn (`--tx-gap`), beside a step line (`--tx-step-gap`), between turns (`--tx-turn-gap`) | 20, 12, 32px | 12, 4, 24px | |
 | Longest user bubble (`--bubble-max`) | the column less 44px | the same, at most 560px | `max-w-(--bubble-max)` |
@@ -46,21 +46,17 @@ Neutral pairs hue-free surfaces with a subtle blue accent. The accent (`--brand`
 | Role | Variables | Light | Dark |
 |---|---|---|---|
 | Page | `--background` | `oklch(0.992 0 0)` | `oklch(0.16 0 0)` |
-| Docked sidebar | `--sidebar` | `oklch(0.956 0 0)` | `oklch(0.186 0 0)` |
-| Review pane and its sticky file headers | `--surface-side` *new* | `oklch(1 0 0)` | `oklch(0.142 0 0)` |
-| Title bars of the main column, the review pane and the docked sidebar | `--chrome-main`, `--chrome-side`, `--chrome-sidebar` *new* | `var(--background)`, `var(--surface-side)`, `var(--sidebar)` | same |
-| Shared chrome: the installed app's window controls (`theme-color`) | `--surface-chrome` *new* | `var(--sidebar)` | `var(--sidebar)` |
+| Window chrome: the installed app's title bar and window controls (`theme-color`) | `--surface-chrome` *new* | `var(--canvas)` | `var(--canvas)` |
 | Surface: code blocks, the review pane's diffs | `--card` | `oklch(1 0 0)` | `oklch(0.142 0 0)` |
 | Filled cards on the page: tool bodies, diff and file cards | `--fill` *new* | `foreground` at 4% over the page | `foreground` at 7% over the page |
 | Raised surface: selected segment | `--secondary`, `--muted` | `oklch(0.95 0 0)` | `oklch(0.215 0 0)` |
 | Popover, the composer card | `--popover` | `oklch(1 0 0)` | `oklch(0.2 0 0)` |
 | User message bubble | `--user-message` *new* | `oklch(0.947 0.02 255)` | `oklch(0.25 0.022 255)` |
 | Hover | `--accent` | `oklch(0.3 0 0 / 0.05)` | `oklch(0.96 0 0 / 0.045)` |
-| Active sidebar row | `--sidebar-accent` | `oklch(0.55 0 0 / 0.09)` | `oklch(0.7 0 0 / 0.13)` |
 | Hairline | `--border`, `--sidebar-border` | `oklch(0.3 0 0 / 0.11)` | `oklch(0.96 0 0 / 0.085)` |
 | Strong hairline: popovers, inputs | `--input` | `oklch(0.3 0 0 / 0.17)` | `oklch(0.96 0 0 / 0.14)` |
 | Chip and quiet fill: inline code, the model chip, quiet buttons, segmented track, the phone's round buttons | `--chip` *new* | `oklch(0.3 0 0 / 0.065)` | `oklch(0.96 0 0 / 0.075)` |
-| Phone backdrop: behind the phone headers, the inbox and the transcript panel | `--canvas` *new* | `foreground` at 5% over the page | the page with 30% black |
+| Backdrop of both shells: behind the phone headers, the inbox and the transcript panel; the desktop sidebar and panels | `--canvas` *new* | `foreground` at 5% over the page | the page with 30% black |
 | Phone cards on the backdrop: the inbox's tiles and groups | `--panel` *new* | the page | `foreground` at 4% over the page |
 | Foreground | `--foreground` and every `--*-foreground` above | `oklch(0.21 0 0)` | `oklch(0.93 0 0)` |
 | Secondary text: commands, sidebar rows | `--subtle-foreground` *new* | `oklch(0.32 0 0)` | `oklch(0.82 0 0)` |
@@ -96,7 +92,7 @@ Status colours come in two shades: the fill (`--status-input`, `--status-done`, 
 | `--status-done-text` *new* | Finished, as text | `oklch(0.52 0.122 160)` | `oklch(0.76 0.15 160)` |
 | `--status-input-soft`, `--status-done-soft`, `--status-error-soft` *new* | Tints: alerts, icon discs | the fill at 16% (error 14%) | the fill at 20% (error 18%) |
 | `--status-idle` *new* | Idle | `var(--faint-foreground)` | `var(--faint-foreground)` |
-| `--status-online` *new* | Connection live (the header's dot only) | `oklch(0.66 0.17 145)` | `oklch(0.74 0.17 145)` |
+| `--status-online` *new* | A PR's open state (`--pr-open`) | `oklch(0.66 0.17 145)` | `oklch(0.74 0.17 145)` |
 | `--diff-add` *new* | Added lines' bar and operator | `var(--status-done)` | `var(--status-done)` |
 | `--diff-del` *new* | Deleted lines' bar and operator | `var(--status-error)` | `var(--status-error)` |
 | `--diff-add-text`, `--diff-del-text` *new* | `+n`, `−m` in diff and file cards | `var(--status-done-text)`, `var(--status-error-text)` | same |
@@ -111,15 +107,15 @@ No component uses raw palette classes (`emerald-*`, `amber-*`, `red-*`, `green-*
 |---|---|
 | `+n −m` in diff and file cards | `diff-add-text` / `diff-del-text` |
 | Review `+n −m`, diff viewer line backgrounds and bars, review "A" | `diff-add` / `diff-del` |
-| `+n −m` in a tool row's meta, review "M", the status bar's and the side-pane toggle's dirty dots | `muted-foreground` |
-| Needs input: sidebar dots, inbox status dots, the inbox's Needs you count and "Waiting for you" | `status-input` (dots), `status-input-text` (text and icons) |
-| The context bar from 80% | `status-error` |
+| `+n −m` in a tool row's meta, review "M", the header's and the Review toggle's dirty dots, the connected dot | `muted-foreground` |
+| Needs input: status dots, the inbox's Needs you count, the Needs you chip's icon and "Waiting for you" | `status-input` (dots), `status-input-text` (text and icons) |
+| The context meter from 80% | `status-error` |
 | A failed tool's verb, a non-zero exit code, run and assistant errors | `status-error-text` (errors on `status-error-soft`) |
 | Review "R", the tree's user marker | `muted-foreground`, `foreground` |
 | Subagent card "done" | `status-done` |
 | Line references (`REF_COLOR`), links in tool bodies | `link` |
 | Sidebar marks, inbox status dots, `/sessions` badges, attention | the status vocabulary (below) |
-| Connection indicator | live: `status-online` dot; connecting, reconnecting: pulsing `status-idle` dot with its label; offline: `status-error` dot with its label |
+| Connection indicator | connected: `muted-foreground` dot (green is Finished's); connecting, reconnecting: pulsing `status-idle` dot with its label; offline: `status-error` dot with its label |
 
 ### Syntax
 
@@ -147,8 +143,8 @@ Aurora, Sumi, Deco, Volt, Dusk and Galaxy are our own designs; the others follow
 
 - **Where.** `data-palette` on `<html>`, set by the app and, before first paint, by an inline script in `index.html` reading the saved preference. Palettes other than neutral live in `src/palettes.css`, imported after `index.css`. Selectors match `<html>` or any element inside it, so the Settings swatches (dots in `brand`, `link`, `status-done`, `ultraspawn` inside their own `data-palette`) show each palette's colours without repeating them. A palette's dark block sets every token its light block does: the light block ties with neutral's `.dark` in specificity and wins by order.
 - **Surfaces.** Every palette lays out its regions as Cursor does (below), with popovers above the page; hover, hairlines, inputs, chips and the scrollbar are the palette's text colour at neutral's opacities. macOS follows the system: hue-free greys (page `#FFFFFF` / `#1E1E1E`), text at AppKit's label alphas flattened onto the page, and hairlines at its separator alpha (black / white at 0.1); its light page is already white, so its side surface and cards there are the page's white. Cursor is hue-free too, its surfaces taken from the app: page `#F9F9F9` / `#181818`, sidebar `#EDEDED` / `#1E1E1E`, and side surface and cards its review pane (`#FFFFFF` / `#141414`). The original palettes tint every surface faintly: Aurora snow / night sky (blue-violet, ≈275 / 280), Sumi warm washi / ink stone (≈85, near-grey), Deco blue porcelain / midnight navy (≈250 / 256), Volt cool white / graphite (≈250, near-grey), Dusk pale lavender / twilight purple (≈300 / 302).
-  - **Regions.** Three UI regions each have their own surface, as in an IDE: the main content on `--background`, the docked sidebar on `--sidebar`, and the review pane and its sticky file headers on `--surface-side`, which `--card` (code blocks, tool bodies, the composer) shares. Every palette relates them as Cursor does, stepping the lightness L of its own page in the page's hue and keeping each surface's chroma: in light the sidebar is L − 0.036 and the side surface and cards L + 0.018, at most white (white has no chroma, and just under white chroma shrinks to stay in sRGB), so the sidebar sits under the page and the review pane over it; in dark the sidebar is L + 0.026 and the side surface and cards L − 0.018, so the sidebar sits over the page and the review pane under it. Each title bar takes its region's surface: `--chrome-main` (the conversation header, `ScreenHeader`) is the page, `--chrome-side` (`ScreenHeader` in the review pane, its tab bar) the side surface, and `--chrome-sidebar` (the docked sidebar's titlebar row) the sidebar, set once in `index.css` for every palette. The shared chrome, `--surface-chrome`, is the sidebar's: the installed app's title bar follows it through `theme-color` (`lib/theme-color.ts`, [web client](03-web-client.md)), so the window controls at the top left sit on the sidebar; with the docked sidebar collapsed it takes `--chrome-main`, matching the conversation header beside them. The surfaces alone set regions apart: title bars, the sidebar's top block, the Changes toolbar and file list have no bottom border; the hairlines left are the sidebar's right edge, the review pane's left edge and one between diff files.
-- **Galaxy** follows Samsung's One UI: a navy-black page (`#0b0c12`) under a faint indigo glow (`--page-glow`, painted by the app shell's `bg-page`, and let through by a transparent main title bar, `--chrome-main`), raised navy-grey cards (`#1d1e28`; unlike the other palettes its cards sit above the page in dark), and a navy-tinted user bubble; in light a cool off-white page (`#f6f6fa`) with white cards. The accent is `#3e91ff` in both modes, its text shade deeper blue in light. With the docked sidebar collapsed, the window's chrome (`--surface-chrome`) takes the page's colour, since the title bar beside it has none.
+  - **Regions.** The shells set regions apart by surface, not hairlines: both sit on `--canvas` (the page stepped toward black in dark, toward the foreground in light) under the palette's glow, and their content on the page (`--background`) in rounded panels: on desktop the main panel and the review pane, 16px corners, inset 8px, beside a sidebar with no surface of its own; on phones the transcript panel and the inbox's cards. `--card` (code blocks, the review pane's diffs) and `--fill` (tool bodies, diff and file cards) sit on the page. The palettes keep shadcn's `--sidebar*` and `--surface-side` tokens, stepping them from the page as Cursor does (light: sidebar L − 0.036, side surface and cards L + 0.018; dark: sidebar L + 0.026, side surface and cards L − 0.018). The window's chrome, `--surface-chrome`, is the backdrop: the installed app's title bar follows it through `theme-color` (`lib/theme-color.ts`, [web client](03-web-client.md)). The hairlines left are one between diff files and the floating surfaces' rings.
+- **Galaxy** follows Samsung's One UI: a navy-black page (`#0b0c12`) under a faint indigo glow (`--page-glow`, painted under the backdrop by `bg-canvas-page`), raised navy-grey cards (`#1d1e28`; unlike the other palettes its cards sit above the page in dark), and a navy-tinted user bubble; in light a cool off-white page (`#f6f6fa`) with white cards. The accent is `#3e91ff` in both modes, its text shade deeper blue in light.
 - **Accent family.** Every palette, light and dark, sets `--brand`, `--brand-foreground` and `--brand-text`, and the text shades of its status colours (`--status-*-text`); `src/lib/palettes.test.ts` checks it. The accent is the palette's signature colour: its primary, or a blue where the primary is the foreground (Neutral, Cursor). Text shades keep the fill's hue and move its lightness until they reach 4.5:1 on the page, on cards and on `--fill`.
 - **Primary.** Neutral's primary is the foreground. macOS fills `--primary` with systemBlue deepened to selectedContentBackground (`#0063E1` / `#0058D0`) so white text reads on it, and rings with systemBlue itself (`#0088FF` / `#0091FF`). The others tint `--primary`, `--ring` and `--sidebar-primary` with their signature colour, with `--primary-foreground` from the palette's base. Deco, Volt and Dusk keep a luminous primary in both modes (gold, lime, coral) and put their darkest ink on it instead of white; in light, where a bright ring would not show on the page, `--ring` is a deeper shade of the same hue (about 3.7:1 or more on the page) and `--sidebar-primary` stays bright. Semantics hold across palettes: needs input is yellow (systemOrange in macOS), errors red, done green or teal, online green, links blue or cyan, ultraspawn purple or pink. The original palettes keep the link off the primary: ice blue under Aurora's green, hanada (pale indigo-blue) under Sumi's ai, sapphire under Deco's gold, electric cyan under Volt's lime, sky blue under Dusk's coral. Sumi names its semantics after dyes (shu errors, matcha done, kincha needs input); Deco's are jewel tones (ruby errors, jade done, emerald online, amethyst ultraspawn); Volt's done is mint-teal and Dusk's errors raspberry, so neither reads as the primary.
 - **Syntax** follows each palette's own editor theme (Catppuccin: mauve keywords, green strings, blue functions; Tokyo Night: magenta keywords, green strings, blue functions). macOS instead takes Apple's cool system colours, softened for code and with no warm hues: indigo keywords, lavender-purple types, mint strings, teal properties, cyan functions, blue numbers, a slate-grey comment, plain text for variables and the secondary label grey for punctuation. The original palettes: Aurora only the aurora's hues (violet keywords, magenta types, green strings, teal functions, ice-blue numbers and properties); Sumi mostly ink with muted dyes (ai keywords, murasaki types, matcha strings, kincha properties, iron-teal functions, shu numbers); Deco jewel tones (gold keywords, amethyst types, jade strings, champagne properties, sapphire functions, garnet numbers, slate-navy comments); Volt lime keywords, magenta types, mint strings, lavender properties, cyan functions, amber numbers, cool-grey comments; Dusk the sunset's spectrum (coral keywords, lilac types, golden strings, rose-violet properties, sky-blue functions, apricot numbers, mauve-grey comments). Keyword / type, string / property and function / number stay at least 0.08 apart in OKLab.
@@ -178,7 +174,7 @@ Icons are sized by context ([Design tokens](#design-tokens)): 20px in round butt
 - **Entrance.** What the live turn adds (steps, cards, its footer) and a pending user message fade in and rise 6px (220ms on `--ease`): the message with `animate-enter`, the turn's additions with `enter-on-mount`, a transition from `@starting-style`, so what a turn already showed when it went live (a run continuing the last turn) doesn't fade in again. A pending message's committed copy replaces it without fading again.
 - **Collapsible.** Opening and closing animates the height in 220ms on `--ease` (`tw-animate-css`'s `collapsible-down` / `collapsible-up` on `--radix-collapsible-content-height`); the chevron rotates 90° in the same time.
 - **Reduced motion.** Under `prefers-reduced-motion: reduce` the shimmer is static `foreground` text, the working dots stand still, nothing fades in and collapsibles open without animation.
-- Spinners are neutral (`muted-foreground`), used only for Working in dense lists and the status bar.
+- Spinners are neutral (`muted-foreground`), used only for Working in a collapsed sidebar label's marks.
 
 ## Code and links
 
@@ -191,15 +187,9 @@ Icons are sized by context ([Design tokens](#design-tokens)): 20px in round butt
 
 ## Layout
 
-The transcript and the composer area share one column: `mx-auto w-full max-w-[46rem]` (736px), with `px-4` below 1024px and `px-6` from 1024px, on phone and desktop alike. With the review pane open the column fits the space left beside it. The header spans the full width up to the activity rail. Turns are `--tx-turn-gap` apart (32px on phones, 24px on desktop), as is a user message from what follows it; within a turn, blocks beside step lines are `--tx-step-gap` apart and the files card `--tx-gap` below the text.
+The transcript and the composer area share one column: `mx-auto w-full max-w-[46rem]` (736px), with `px-4` below 1024px and `px-6` from 1024px, on phone and desktop alike. On desktop it sits in the main panel and fits the panel beside the review pane. Turns are `--tx-turn-gap` apart (32px on phones, 24px on desktop), as is a user message from what follows it; within a turn, blocks beside step lines are `--tx-step-gap` apart and the files card `--tx-gap` below the text.
 
-Desktop title bars (the conversation header, every `ScreenHeader`) are 40px rows under the top safe area, with 12px inline padding; the activity rail's empty top cell and the docked sidebar's titlebar row take the same 40px, so the row runs level across the window, and the collapsed sidebar's toggle sits 4px from the top, level with the header's 32px buttons. Under Window Controls Overlay they take `env(titlebar-area-height, 2.5rem)` instead.
-
-The docked sidebar is 280px wide, its scroll area inset 12px. Conversation rows are 28px tall; top-level group headers (Active, folders, repos) sit 20px below the group above, nested checkout headers 6px. In Active rows the title has priority over the project label after it: the label (12px `muted-foreground`) is at most 30% of the row and shrinks first, truncating down to 40px, before the title truncates.
-
-With a fine pointer (`pointer-fine:`), a row's age and its `×` share one trailing slot (at least 24px wide): the age shows by default, and the `×` covers it, the age hidden, while the row is hovered, holds keyboard focus (`:focus-visible` inside it) or is the current row. The `×` stays focusable while hidden, so Tab reaches it from the row. On coarse pointers the `×` sits after the age on every row.
-
-On desktop the activity rail is a 44px column at the right edge (`--surface-chrome`, with a `border-l` hairline below its title-bar cell): an empty cell the height of the header row, then 32px ghost icon buttons (Changes, Files, Tree) in `muted-foreground`; the one whose tab the review pane shows sits on `--sidebar-accent` in `foreground`, like the active sidebar row. Tooltips open to the left. Details in [`07-code-review.md`](07-code-review.md), "Desktop pane".
+The desktop shell's sizes are in [Desktop shell](#desktop-shell).
 
 ### Conversation outline
 
@@ -215,9 +205,9 @@ On desktop, `ConversationOutline` (`features/conversation/conversation-outline.t
 
 ## Status vocabulary
 
-One word and one colour per state, everywhere. Among agent states green is only Finished (`status-done`); the connection's own green, `status-online` (a purer, yellower hue), marks the header's live dot and nothing else. `agentStatus(agent, pending)` (`lib/agent-status.ts`) takes the first match:
+One word and one colour per state, everywhere. Green is only Finished (`status-done`): the connection's dot is neutral while connected. `agentStatus(agent, pending)` (`lib/agent-status.ts`) takes the first match:
 
-| Status | When | Colour | Sidebar mark | `/sessions` badge icon |
+| Status | When | Colour | Collapsed label's mark | `/sessions` badge icon |
 |---|---|---|---|---|
 | Needs input | `attention: "input"`, or `status: "awaiting_trust"` | `status-input` | dot | `MessageCircleQuestion` |
 | Working | the row's resume or restart is in flight, `status: "starting"`, or `isStreaming` | `status-working` | spinner | spinner |
@@ -228,11 +218,11 @@ One word and one colour per state, everywhere. Among agent states green is only 
 
 `components/agent-status.tsx` renders it:
 
-- **`StatusMark`** (sidebar, dense): the spinner or a 7px dot, labelled with the word (`aria-label` and `title`); it is the row's only status or attention mark. A collapsed sidebar group's header shows its hidden rows' marks ([`05-desktop.md`](05-desktop.md), "Sidebar").
+- **`StatusMark`** (dense): the spinner or a 7px dot, labelled with the word (`aria-label` and `title`): a collapsed sidebar label's marks for its hidden rows ([`05-desktop.md`](05-desktop.md), "Sidebar").
 - **`StatusBadge`** (`/sessions`, roomy): icon plus the word, on session rows held by an agent.
-- **`StatusDot`** (the phone inbox's rows, the session sheet): the mark in a 16px lead column: an 8px `brand` dot pulsing a halo (`halo`: a disc behind the dot scaled and faded, on the compositor; still under reduced motion) for Working, an 8px `status-input` dot with a 4px `status-input-soft` halo for Needs input, a `status-error` dot for Failed, a 12px `status-done` check for Finished (so green and amber are never the only difference), a hollow `faint-foreground` ring for Idle and Closed.
+- **`StatusDot`** (every conversation row: the desktop sidebar's, the strip's corners, the phone inbox's; the session sheet): the mark in a 16px lead column: an 8px `brand` dot pulsing a halo (`halo`: a disc behind the dot scaled and faded, on the compositor; still under reduced motion) for Working, an 8px `status-input` dot with a 4px `status-input-soft` halo for Needs input, a `status-error` dot for Failed, a 12px `status-done` check for Finished (so green and amber are never the only difference), a hollow `faint-foreground` ring for Idle and Closed.
 - **Phone conversation header:** the working dots before `repo · branch` while the agent works; the session sheet reads "Working · 2m 13s".
-- **Conversation header** (from 640px): "Working · 2m 13s" in `shimmer` beside the connection dot in the same cases, timed from the run's `agent_start` (`selectWorking`, `selectRunStartedAt`).
+- **Desktop conversation header:** the working dots and "Working" (`muted-foreground`) while the agent works (`selectWorking`), "Waiting for you" in `status-input-text` while it needs input, "Failed" in `status-error-text` after a failed run (`runStatus`).
 
 ## Transcript
 
@@ -373,8 +363,7 @@ One persisted preference, `density: "compact" | "balanced" | "detailed"` (`store
 
 - **"Worked" row:** `ListChecks` icon, the verb in `muted-foreground` at weight 500, the turn duration (see Turn footer; "Worked" alone without one). Expanded, it shows the folded steps as Balanced does. A turn with nothing to fold has no "Worked" row.
 - **Local override:** toggling a row keeps its state until the density changes, which resets every row.
-- **Header:** a density dropdown: `ListCollapse` icon, the current level's name (from 1024px) and a chevron. The menu, "Transcript density", lists Compact ("Finished turns fold into ‘Worked for …’"), Balanced ("Every step, exploration grouped") and Detailed ("No grouping, everything expanded"), the current one checked.
-- **Settings:** a "Transcript density" section with the same three choices.
+- **Settings:** a "Transcript density" section with the three choices: Compact ("Finished turns fold into ‘Worked for …’"), Balanced ("Every step, exploration grouped") and Detailed ("No grouping, everything expanded"). Compact also makes the desktop sidebar's rows one line.
 
 ### Live-status row
 
@@ -399,7 +388,7 @@ Under each finished turn that changed files (never the live turn), above the foo
 One `text-meta` `faint-foreground` line under each finished turn with an assistant message (never the live turn), "2m 14s · $0.42 Copy":
 
 - **Duration** (not in Compact): from the user message's `timestamp` to the last assistant message's `timestamp + durationMs` (`durationMs` counted as 0 when absent). Absent without a user message.
-- **Cost:** the sum of the turn's assistant `usage.cost.total` plus its `spawn` results' usage (`subagentCost`), formatted as the status bar's cost.
+- **Cost:** the sum of the turn's assistant `usage.cost.total` plus its `spawn` results' usage (`subagentCost`), formatted as the composer status's cost.
 - **Copy:** a quiet pill (copy icon and "Copy") that copies the final text as markdown (text blocks joined by a blank line); always shown; absent without final text.
 
 ## Composer
@@ -408,13 +397,13 @@ One `text-meta` `faint-foreground` line under each finished turn with an assista
 ┌ composer card ────────────────────────────────────────────────────┐
 │ attachments                                                       │
 │ textarea (text-prose, auto-growing)                               │
-│ (+) (✦ Opus 5 · High ⌄)                             Queue  (↑)    │
+│ (+) 38% context ▬ · $1.24              (✦ Opus 5 · High ⌄)  (↑)   │
 └───────────────────────────────────────────────────────────────────┘
-  folder  ⎇ branch ●                               ▮▮▯▯▯ 38%   $1.24
+  desktop; on phones (+) (✦ Opus 5 · High ⌄) … (↑), the status in the session sheet
 ```
 
 - **Shell:** `Composer`'s `variant`: `"card"` (desktop, and the phone's expanded composer) or `"pill"` (the phone's resting composer, [Phone shell](#phone-shell)). The pill is one fully rounded row padded `--composer-pad`: attach, a one-line textarea (24px, no wrapping, the placeholder truncated), and the send slot (Send, or Stop while running with an empty draft); no model chip and no attachments. Both variants keep the same textarea element, so switching between them keeps focus and the caret, and the corner animates. The card is a raised, floating surface: `--popover`, `--composer-radius` (24px on phones, 16px on desktop), `shadow-float` (no border in dark, a hairline ring in light); focused, a 1.5px `brand-soft` ring joins the shadow. The textarea is `text-prose`, inset 16px.
-- **Bottom row** (padded `--composer-pad`): on the left attach, a round `--btn` button on `--chip` with a 20px `Plus` ("Attach file"), and the model chip; on the right the send buttons. The chip truncates first.
+- **Bottom row** (padded `--composer-pad`): on the left attach, a round `--btn` button on `--chip` with a 20px `Plus` ("Attach file"); on desktop the composer status after it (Composer status, below), then the model chip on the right before the send buttons; on phones the model chip after attach. The chip truncates first.
 - **Send** (idle) and **Steer** (running): round `--btn`, `ArrowUp`. Quiet (`--chip`, `muted-foreground` icon) while there's nothing to send; with text or attachments, and pi ready, the accent (`brand` fill, `brand-foreground` icon). `data-tone` is `quiet` or `accent`.
 - **Running:** with an empty draft, Stop alone on the right: quiet, round, a 12px square. Once the draft has text or attachments, Stop gives way to Queue (a `--chip` pill `--btn` tall) and Steer, so Stop never sits beside a loud button; clearing the draft brings it back, and Escape in the composer stops the run either way.
 - **Stop & edit** sits at the end of the queue display while the queue is non-empty.
@@ -429,9 +418,9 @@ One `text-meta` `faint-foreground` line under each finished turn with an assista
 - **Phone:** the button opens the model bottom sheet, which shows the same thinking segmented control at its bottom for reasoning models.
 - `/model` and `/thinking` keep their sheets.
 
-### Status bar
+### Composer status
 
-Desktop only; on phones the session sheet holds the same. 12px `faint-foreground`, one line: folder, branch with the dirty dot (`muted-foreground`), then on the right the context bar with its percentage and the cost with `(sa $x)`; extension `setStatus` chips below. The context bar is `muted-foreground`, `status-error` from 80%. The context bar and cost open the stats sheet. The session name (in the header), the model and the thinking level (in the picker) aren't in it.
+Desktop only (`ComposerStatus`, mockup `.status`); on phones the session sheet holds the same. In the card's bottom row after attach: `text-micro` `muted-foreground`, "42% context" with the 40 × 4px context meter (`muted-foreground`, `status-error` from 80%), a faint ·, the cost with `(sa $x)`. It opens the stats sheet, grows into the row's free space without shrinking (`flex: 1 0 auto`), so the model chip after it truncates first, and stays while a run is active. The branch is in the header; the extension `setStatus` chips sit in a slim row above the composer.
 
 ## Phone shell
 
@@ -443,6 +432,17 @@ Below 64rem every screen takes the phone shell's chrome (`features/phone`; behav
 - **Composer dock:** 16px from the sides and 12px above the bottom safe area; the fade under it runs from transparent, 32px above the dock, to the surface beneath 24px lower. The transcript's bottom padding and the fade follow the measured dock: the `dock-space` utility (`index.css`) sets `--dock-bottom` and `--dock-space` from `--dock-h`, the resting pill's height until measured, so the inbox's pill uses the same values. The queued-messages chip is `--chip-h` tall on `--popover` with `shadow-float`.
 - **Bottom sheets:** `--popover`, 24px top corners, a top highlight and a soft upward shadow, a 36 × 4px grabber, 16px over the bottom safe area, a plain scrim (black at 30% light, 60% dark). The session sheet: a 20 / 28px semibold title, 13px meta lines (glyph on the lead column 32px in, text at 60px), the context meter 40 × 4px (`muted-foreground`, `status-error` from 80%), and actions in a `--chip` card with a 16px radius: 48px rows at body size, inset hairlines, › in `faint-foreground` on rows that go to another page, `status-error-text` for Delete and Stop run.
 - **Review page:** the tabs as a segmented control (a `--chip` track, the selected tab on `--popover`) beside the text size and Refresh buttons.
+
+## Desktop shell
+
+From 64rem every screen takes the desktop shell's chrome (`features/desktop`, `features/sidebar`; mockup screen E; behaviour in [`05-desktop.md`](05-desktop.md), "Shell and routes", "Sidebar", "Layout"):
+
+- **Backdrop and panels:** the shell on `--canvas` under the palette's glow (`bg-canvas-page`); the sidebar on it with no surface or border; the main panel and the review pane (`DesktopPanel`) on the page, 16px corners, 8px from the window's edges and from each other.
+- **Sidebar:** 280px; the top row 60px: the search pill (`--btn` tall on `--chip`, its icon 8px from its left edge on the rows' status column, its text on their title column) and New conversation (a quiet round button); the filter chips (`--chip-h`, 4px apart across the 248px, icon 14px in the tile's tone and the count in semibold); section labels 13px semibold `muted-foreground`, 32px tall, 12px above their rows, their icon on the status column; rows 56px (8px padding, 14 / 20px medium title, 12 / 16px meta, 4px between), 12px corners, hover `--chip`, the current row `--brand` 14% over `--fill`; the list fades out over its last 24px above the 60px footer. The strip is 52px, its links 36px round.
+- **Header** (60px, level with the review pane's): its padding puts the title (16 / 20px semibold) on the transcript column's left edge (`max(0, (100% − 46rem) / 2) + 24px`), the last button 12px from the panel's edge; the run status and folder · branch in `text-meta`, their icons 14px `faint-foreground`; the Review toggle a `--btn`-tall chip (`--chip`, `brand-soft` and `brand-text` while open) and ⋮ a round `--btn` button 4px after it. The ⋮ menu is a 288px dropdown with 16px corners and 36px items.
+- **Composer dock:** floating 16px above the main panel's bottom in the transcript's column, under a fade from transparent, 32px above the dock, to the page 24px lower; `--dock-h` is measured as on phones (`dock-space` sets the desktop's `--dock-bottom`). The composer card keeps its 16px corners.
+- **Review pane:** `--pane-width` wide; its 60px header holds the tabs as the phone page's segmented control (`SEGMENTED_TABS`), the text size, Refresh and a quiet round Close.
+- **User bubble:** at most 560px wide (`--bubble-max`).
 
 ## Protocol: timing in `reduceLive`
 
@@ -483,7 +483,7 @@ interface LiveState {
 
 ## Tests
 
-Reducer tests for the timing fields, the `thinkingMs` cap and the reconnect invariant over every fixture; unit tests for the status vocabulary, the duration formats, turns (and their identity across commits), grouping (no step lost or repeated over every fixture) and the density migration; an end-to-end test from a fixture's events through the store to "Thought for Ns"; component tests for every row, the turn views per density, the live-status row, the footer, the header dropdown, Settings, the composer, the picker and the conversation outline (items, current prompt, jumps and following live). Coverage per task in [`../plan/09-ui-overhaul.md`](../plan/09-ui-overhaul.md).
+Reducer tests for the timing fields, the `thinkingMs` cap and the reconnect invariant over every fixture; unit tests for the status vocabulary, the duration formats, turns (and their identity across commits), grouping (no step lost or repeated over every fixture) and the density migration; an end-to-end test from a fixture's events through the store to "Thought for Ns"; component tests for every row, the turn views per density, the live-status row, the footer, Settings, the composer, the picker and the conversation outline (items, current prompt, jumps and following live). Coverage per task in [`../plan/09-ui-overhaul.md`](../plan/09-ui-overhaul.md).
 
 ## Limitations
 

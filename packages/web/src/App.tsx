@@ -45,7 +45,7 @@ export function App({ router, queryClient }: { router?: AppRouter; queryClient?:
             <Toaster
               position="top-center"
               closeButton
-              // Bottom toasts (the update prompt) clear the composer and status bar.
+              // Bottom toasts (the update prompt) clear the composer.
               offset={{ bottom: BOTTOM_TOAST_OFFSET }}
               mobileOffset={{ bottom: BOTTOM_TOAST_OFFSET }}
             />

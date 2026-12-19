@@ -477,8 +477,8 @@ const SHEETS: Record<ActionSheet, (props: { onClose(): void }) => ReactNode> = {
 };
 
 /**
- * Renders the action sheet opened from the status bar, the session sheet, the composer or a slash
- * command.
+ * Renders the action sheet opened from the session menu or sheet, the composer (its status, its
+ * model chip) or a slash command.
  */
 export function ActionSheets() {
   const agentId = useConversation((s) => s.agentId);

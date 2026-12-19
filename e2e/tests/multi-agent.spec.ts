@@ -1,9 +1,9 @@
 import { expect, test } from "../harness/test.ts";
-import { activeRow, composer, sendPrompt, transcriptDigest, treeRow } from "../harness/ui.ts";
+import { composer, sendPrompt, transcriptDigest, treeRow } from "../harness/ui.ts";
 
 const prompt = "Walk me through the project";
 
-test("two agents streaming at once in one tab both end correct, with the right statuses on folder and Active rows", async ({
+test("two agents streaming at once in one tab both end correct, with the right statuses on their sidebar rows", async ({
   app,
   page,
 }, testInfo) => {
@@ -16,9 +16,8 @@ test("two agents streaming at once in one tab both end correct, with the right s
 
   const a = await app.conversation({ kind: "long-stream", speed: 2, prompt });
   const b = await app.conversation({ kind: "long-stream", speed: 2, prompt });
-  const row = (conversation: { id: string }) => activeRow(page, conversation.id);
   /** The conversation's row under its folder in the sidebar tree. */
-  const folderRow = (conversation: { id: string }) => treeRow(page, conversation.id);
+  const row = (conversation: { id: string }) => treeRow(page, conversation.id);
 
   await app.open(a);
   await sendPrompt(page, prompt);
@@ -31,17 +30,19 @@ test("two agents streaming at once in one tab both end correct, with the right s
   await expect(page.getByTestId("live-turn")).toBeVisible();
   await expect(row(a).getByRole("img", { name: "Working" })).toBeVisible();
   await expect(row(b).getByRole("img", { name: "Working" })).toBeVisible();
-  await expect(folderRow(b).getByRole("img", { name: "Working" })).toBeVisible();
+  // The header's run status follows the conversation on screen.
+  await expect(page.getByTestId("run-status")).toHaveText("Working");
   expect(await app.runEnded(a)).toBe(false);
 
   await row(a).getByRole("link").click();
   await expect(page).toHaveURL(`/agents/${a.id}`);
   await app.waitForRunEnd(a);
+  // A ended on screen: its header has no run status, whatever B is doing.
+  await expect(page.getByTestId("run-status")).toHaveCount(0);
   await expect.poll(() => app.runEnded(b), { timeout: 60_000 }).toBe(true);
   expect(await transcriptDigest(page)).toEqual(expected);
   // A finished on screen (seen); B finished out of sight.
   await expect(row(a).getByRole("img", { name: "Idle" })).toBeVisible();
-  await expect(folderRow(a).getByRole("img", { name: "Idle" })).toBeVisible();
   await expect(row(b).getByRole("img", { name: "Finished" })).toBeVisible();
 
   await row(b).getByRole("link").click();
@@ -49,5 +50,5 @@ test("two agents streaming at once in one tab both end correct, with the right s
   await app.waitForRunEnd(b);
   expect(await transcriptDigest(page)).toEqual(expected);
   await expect(row(b).getByRole("img", { name: "Idle" })).toBeVisible();
-  await expect(folderRow(b).getByRole("img", { name: "Idle" })).toBeVisible();
+  await expect(page.getByTestId("run-status")).toHaveCount(0);
 });

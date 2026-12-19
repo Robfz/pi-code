@@ -60,7 +60,7 @@ describe("SidebarStrip", () => {
     expect(strip().previousElementSibling).toHaveTextContent("Toggle sidebar");
   });
 
-  it("tints each number by status; Working puts it in the spinner", async () => {
+  it("puts each entry's status dot on its corner", async () => {
     const statuses: Partial<AgentInfo>[] = [
       { attention: "input" },
       { attention: "failed" },
@@ -69,16 +69,13 @@ describe("SidebarStrip", () => {
       { isStreaming: true },
     ];
     await renderStrip(agents(5, (index) => statuses[index] ?? {}));
-    const tint = (index: number) => entries()[index]?.querySelector("span");
-    expect(tint(0)).toHaveClass("text-status-input-text");
-    expect(tint(1)).toHaveClass("text-status-error-text");
-    expect(tint(2)).toHaveClass("text-status-done-text");
-    expect(tint(3)).toHaveClass("text-status-idle");
-    const working = entries()[4] as HTMLElement;
-    expect(working).toHaveTextContent("5");
-    expect(working.querySelector("svg.animate-spin")).not.toBeNull();
-    expect(working.querySelector("span")).toHaveClass("text-muted-foreground");
-    expect(working).toHaveAccessibleName("5 Task 5 (p5), Working");
+    const dot = (index: number) =>
+      within(entries()[index] as HTMLElement)
+        .getByRole("img")
+        .getAttribute("data-status");
+    expect([0, 1, 2, 3, 4].map(dot)).toEqual(["input", "failed", "finished", "idle", "working"]);
+    expect(entries()[4]).toHaveTextContent("5");
+    expect(entries()[4]).toHaveAccessibleName("5 Task 5 (p5), Working");
   });
 
   it("shows entries past nine as their status mark, without a number", async () => {
@@ -96,20 +93,20 @@ describe("SidebarStrip", () => {
   it("marks the route's agent's entry current", async () => {
     await renderStrip(agents(2), "/agents/a2");
     expect(entries()[1]).toHaveAttribute("aria-current", "page");
-    expect(entries()[1]).toHaveClass("bg-sidebar-accent");
+    expect(entries()[1]?.className).toMatch(/var\(--brand\)/);
     expect(entries()[0]).not.toHaveAttribute("aria-current");
   });
 
-  it("ends with the connection dot, Open folder and Settings", async () => {
+  it("ends with the connection dot, New conversation and Settings", async () => {
     await renderStrip([]);
     expect(within(strip()).queryAllByRole("link")).toEqual([]);
     const connection = screen.getByTestId("connection");
     expect(connection).toHaveAttribute("data-state", "live");
-    expect(connection).toHaveAttribute("title", "Live");
-    expect(within(connection).getByText("Live")).toHaveClass("sr-only");
+    expect(connection).toHaveAttribute("title", "Connected");
+    expect(within(connection).getByText("Connected")).toHaveClass("sr-only");
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
-    await userEvent.setup().click(screen.getByRole("button", { name: "Open folder" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "New conversation" }));
     const picker = await screen.findByTestId("project-picker");
-    expect(within(picker).getByRole("heading", { name: "Open folder" })).toBeInTheDocument();
+    expect(within(picker).getByRole("heading", { name: "New conversation" })).toBeInTheDocument();
   });
 });

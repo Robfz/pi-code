@@ -1,24 +1,11 @@
 import { type RefObject, useRef, useState } from "react";
 import { Composer } from "@/features/conversation/composer";
+import { DockFade } from "@/features/conversation/dock-fade";
 import { Widgets } from "@/features/conversation/extension-ui";
 import { QueueDisplay } from "@/features/conversation/queue-display";
+import { useDockHeight } from "@/features/conversation/use-dock-height";
 import { useConversation } from "@/store/context";
 import { EMPTY_DRAFT, useDrafts } from "@/store/drafts";
-import { useDockHeight } from "./use-dock-height";
-
-/**
- * The fade under a phone dock (`dock-space`): `--dock-space` tall, from transparent into `to`, the
- * surface the dock floats over, across its top 1.5rem.
- */
-export function DockFade({ to }: { to: string }) {
-  return (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-(--dock-space)"
-      style={{ backgroundImage: `linear-gradient(to bottom, transparent, ${to} 1.5rem)` }}
-    />
-  );
-}
 
 /**
  * The phone conversation's composer dock (mockup `.ph-dock`), floating over the transcript above
@@ -59,7 +46,17 @@ export function ComposerDock({
         inert={inert}
         onFocus={() => setFocused(true)}
         onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+          const dock = event.currentTarget;
+          if (dock.contains(event.relatedTarget)) return;
+          if (event.relatedTarget !== null) {
+            setFocused(false);
+            return;
+          }
+          // A tapped button that takes no focus (WebKit) leaves no `relatedTarget`, and its click
+          // comes after this blur: collapsing now would move the card's buttons from under it.
+          setTimeout(() => {
+            if (!dock.contains(document.activeElement)) setFocused(false);
+          }, 0);
         }}
         className="absolute inset-x-0 bottom-(--dock-bottom) z-20 mx-auto flex w-full max-w-[46rem] flex-col gap-2 px-4"
       >

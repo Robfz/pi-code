@@ -121,9 +121,9 @@ function RepoGroup({
 }
 
 /**
- * The project picker, titled "New conversation" or "Open folder": recent projects (in listing
- * groups, with "New worktree" on layout repos) plus a path field with debounced autocomplete under
- * `$HOME`, then `POST /api/agents { cwd }` (a container's main checkout for a container), close
+ * The project picker, titled "New conversation" unless `title` says otherwise: recent projects
+ * (in listing groups, with "New worktree" on layout repos) plus a path field with debounced
+ * autocomplete under `$HOME`, then `POST /api/agents { cwd }` (a container's main checkout for a container), close
  * and navigate to the new agent.
  */
 export function ProjectPicker({

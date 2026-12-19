@@ -3,9 +3,7 @@ import type { Page } from "@playwright/test";
 import { HISTORY, SHORT_ANSWER } from "../harness/fixtures/generate.ts";
 import { expect, test } from "../harness/test.ts";
 import {
-  activeRow,
   composer,
-  conversationTabs,
   folderConversation,
   folderRow,
   inboxRow,
@@ -13,6 +11,9 @@ import {
   sidebar,
   treeRow,
 } from "../harness/ui.ts";
+
+/** A conversation tab strip, which neither shell's header has. */
+const tabStrip = (page: Page) => page.getByRole("navigation", { name: "Conversation tabs" });
 
 /** The conversation id in the page's URL (`/agents/<id>`). */
 function agentIdOf(page: Page): string {
@@ -59,12 +60,21 @@ test("desktop: a folder's rows open, switch, follow and delete its conversations
   await expect(row(first)).toBeVisible();
   await expect(row(second)).toBeVisible();
 
+  // The search field filters the rows by title as you type; Escape clears it.
+  const search = sidebar(page).getByRole("searchbox", { name: "Search conversations" });
+  await search.fill(first.prompt);
+  await expect(row(first)).toBeVisible();
+  await expect(row(second)).toHaveCount(0);
+  await search.press("Escape");
+  await expect(row(second)).toBeVisible();
+
   // A session's row resumes it, then marks it current.
   await opener(first).click();
   await expectTranscript(page, first.prompt, HISTORY_END);
   const firstId = agentIdOf(page);
-  await expect(conversationTabs(page)).toHaveCount(0);
+  await expect(tabStrip(page)).toHaveCount(0);
   await expect(opener(first)).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(first.prompt);
 
   await opener(second).click();
   await expectTranscript(page, second.prompt, HISTORY_END);
@@ -73,23 +83,28 @@ test("desktop: a folder's rows open, switch, follow and delete its conversations
   await expect(opener(second)).toHaveAttribute("aria-current", "page");
   await expect(opener(first)).not.toHaveAttribute("aria-current", "page");
 
-  // Both run now: an Active row jumps to its conversation, current in the tree too.
-  await activeRow(page, firstId).getByRole("link").click();
+  // Both run now: a row links to its conversation.
+  await treeRow(page, firstId).getByRole("link").click();
   await expect(page).toHaveURL(`/agents/${firstId}`);
   await expectTranscript(page, first.prompt, HISTORY_END);
   await expect(opener(first)).toHaveAttribute("aria-current", "page");
-  await expect(activeRow(page, firstId).getByRole("button")).toHaveCount(0);
 
-  // Open folder: the project picker starts a conversation there.
-  await sidebar(page).getByRole("button", { name: "Open folder", exact: true }).click();
-  await startIn(page, fresh.cwd, "Open folder");
+  // New conversation: the project picker starts a conversation there.
+  await sidebar(page).getByRole("button", { name: "New conversation", exact: true }).click();
+  await startIn(page, fresh.cwd);
   await expect(page).toHaveURL(/\/agents\/[^/]+$/);
   const freshId = agentIdOf(page);
   expect(freshId).not.toBe(firstId);
   await expect(composer(page)).toBeEnabled();
   await sendPrompt(page, fresh.prompt);
   await expect(treeRow(page, freshId).getByRole("img", { name: "Working" })).toBeVisible();
-  await expect(activeRow(page, freshId).getByRole("img", { name: "Working" })).toBeVisible();
+  // A filter chip keeps its rows; tapped again, it returns to All.
+  const filters = sidebar(page).getByRole("group", { name: "Filter" });
+  await filters.getByRole("button", { name: /^Working, / }).click();
+  await expect(treeRow(page, freshId)).toBeVisible();
+  await expect(row(first)).toHaveCount(0);
+  await filters.getByRole("button", { name: /^Working, / }).click();
+  await expect(row(first)).toBeVisible();
   await expectTranscript(page, fresh.prompt, SHORT_ANSWER.text);
   // Seen while it finished: Idle, not Finished.
   await expect(treeRow(page, freshId).getByRole("img", { name: "Idle" })).toBeVisible();
@@ -99,7 +114,7 @@ test("desktop: a folder's rows open, switch, follow and delete its conversations
   await expect(row(added)).toBeVisible();
 
   // A row's × deletes after confirming; the folder stays on screen with no conversation open.
-  await activeRow(page, secondId).getByRole("link").click();
+  await treeRow(page, secondId).getByRole("link").click();
   await expect(page).toHaveURL(`/agents/${secondId}`);
   await row(second)
     .getByRole("button", { name: `Delete ${second.prompt} (${second.name})`, exact: true })
@@ -135,7 +150,7 @@ test("mobile: the inbox, the sessions list and the session sheet open, switch an
   await expectTranscript(page, first.prompt, HISTORY_END);
   const firstId = agentIdOf(page);
   // The phone header: no tab strip, no conversations sheet.
-  await expect(conversationTabs(page)).toHaveCount(0);
+  await expect(tabStrip(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Conversations", exact: true })).toHaveCount(0);
 
   // Back returns to the inbox, where the row now links to the running conversation.

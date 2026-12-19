@@ -120,9 +120,6 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --color-chrome-main: var(--chrome-main);
-  --color-chrome-side: var(--chrome-side);
-  --color-chrome-sidebar: var(--chrome-sidebar);
   --color-surface-side: var(--surface-side);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
@@ -135,8 +132,6 @@
 
 :root {
   --radius: 0.625rem;
-  /* The desktop sidebar's width while open (`app-shell.tsx`). */
-  --sidebar-width: 280px;
 
   /*
    * The design tokens (`docs/design/09-ui-overhaul.md`, "Design tokens"). Phone values here; the
@@ -171,9 +166,11 @@
   --composer-pad: 4px;
   /* Content inset inside cards and step lines; a line's icon column and the gap after it. */
   --inset: 16px;
-  /* A two-line list row's padding (`ConversationRowContent`). */
+  /* A two-line list row's padding and type (`ConversationRowContent`). */
   --row-pad-x: 16px;
   --row-pad-y: 12px;
+  --fs-row-title: var(--fs-body);
+  --fs-row-meta: var(--fs-meta);
   /* The phone shell's header: a round button with 12px above and below. */
   --header-h: calc(var(--btn) + 24px);
   --lead-span: 28px;
@@ -318,27 +315,10 @@
   --diff-del-bg: color-mix(in oklab, var(--diff-del) 10%, var(--card));
   --diff-del-highlight: color-mix(in oklab, var(--diff-del) 28%, var(--card));
   /*
-   * Each region's title bar takes its region's surface: the main column's the page, the review
-   * pane's the side surface, the docked sidebar's the sidebar. The window's shared chrome (the
-   * installed app's window controls, `lib/theme-color.ts`) is the sidebar's, beside which the
-   * controls sit; with the docked sidebar collapsed they sit beside the main title bar instead.
+   * The window's chrome (the installed app's title bar and window controls, `lib/theme-color.ts`):
+   * the backdrop both shells' chrome sits on.
    */
-  --chrome-main: var(--background);
-  --chrome-side: var(--surface-side);
-  --chrome-sidebar: var(--sidebar);
-  --surface-chrome: var(--sidebar);
-}
-
-:root[data-sidebar="collapsed"] {
-  --surface-chrome: var(--chrome-main);
-}
-
-/* Phones: the browser's toolbar takes the phone shell's backdrop, behind its headers. */
-@media not (min-width: 64rem) {
-  :root,
-  [data-palette] {
-    --surface-chrome: var(--canvas);
-  }
+  --surface-chrome: var(--canvas);
 }
 
 .dark,
@@ -521,10 +501,10 @@
 }
 
 /*
- * The phone's floating composer (the inbox's pill, the conversation's dock): `--dock-bottom` above
- * the bottom of the screen, and `--dock-space` from there to 32px above it, the scroller's bottom
- * padding and the fade's height. `--dock-h` is the dock's measured height, the resting pill's
- * until measured.
+ * The floating composer (the phone inbox's pill, the conversation's dock on both shells):
+ * `--dock-bottom` above the bottom of its surface, and `--dock-space` from there to 32px above
+ * it, the scroller's bottom padding and the fade's height. `--dock-h` is the dock's measured
+ * height, until measured the phone's resting pill or the desktop's one-line card.
  */
 @utility dock-space {
   --dock-bottom: calc(env(safe-area-inset-bottom) + 0.75rem);
@@ -533,6 +513,14 @@
     var(--dock-h, calc(var(--btn) + 2 * var(--composer-pad))) +
     2rem
   );
+  @media (min-width: 64rem) {
+    --dock-bottom: 1rem;
+    --dock-space: calc(
+      var(--dock-bottom) +
+      var(--dock-h, calc(var(--btn) + 2 * var(--composer-pad) + var(--lh-body) + 1.5rem)) +
+      2rem
+    );
+  }
 }
 
 @utility shimmer-ultraspawn {
@@ -572,24 +560,23 @@
 }
 
 /*
- * Window Controls Overlay (the installed app with its title bar hidden): each surface's top row,
- * marked `titlebar`, takes the title bar's height, drags the window, and pads clear of the window
- * controls where it reaches them. A row's distance from the window's left and right edges comes
- * from `--titlebar-left` / `--titlebar-right` (set beside the sidebar and the review pane; 0 by
- * default), its usual inline padding from `--titlebar-pad`. Unlayered, so it overrides utilities.
+ * Window Controls Overlay (the installed app with its title bar hidden): the rows at the top of
+ * the window, marked `titlebar` (the sidebar's search row, the panels' headers, the collapsed
+ * strip's top, the shell's top gap), drag the window and pad clear of the window controls where
+ * they reach them. A row's distance from the window's left and right edges comes from
+ * `--titlebar-left` / `--titlebar-right` (set by the shell beside the sidebar and the review pane;
+ * 0 by default), its usual padding from `--titlebar-pad-left` / `--titlebar-pad-right`. Unlayered,
+ * so it overrides utilities.
  */
 @media (display-mode: window-controls-overlay) {
   .titlebar {
-    box-sizing: border-box;
-    height: env(titlebar-area-height, 2.5rem);
-    padding-top: 0;
     padding-left: max(
-      var(--titlebar-pad, 0.75rem),
+      var(--titlebar-pad-left, 0px),
       env(titlebar-area-x, 0px) -
       var(--titlebar-left, 0px)
     );
     padding-right: max(
-      var(--titlebar-pad, 0.75rem),
+      var(--titlebar-pad-right, 0px),
       100vw -
       env(titlebar-area-x, 0px) -
       env(titlebar-area-width, 100vw) -

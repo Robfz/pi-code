@@ -12,7 +12,7 @@ import { PhoneBackButton, PhoneHeader, PhoneTitle, useGoBack } from "@/features/
 import { useSessionMenu } from "@/features/phone/session-sheet";
 import { sumCounts, useChangesDiff } from "@/features/review/changes-view";
 import { useConversationPrs } from "@/features/review/pr";
-import { ReviewPanel } from "@/features/review/review-panel";
+import { ReviewPanel, SEGMENTED_TABS } from "@/features/review/review-panel";
 import {
   DEFAULT_REVIEW,
   pageTabs,
@@ -39,17 +39,8 @@ function ChangesTotals({ agentId }: { agentId: string }) {
   );
 }
 
-/**
- * The page's tabs as a segmented control under the header (mockup screen F), the view on a panel
- * with rounded top corners.
- */
-const SEGMENTED = {
-  tabList: "no-scrollbar mr-auto gap-0.5 rounded-full bg-chip p-1",
-  tab: "h-8 rounded-full px-3 text-meta font-normal text-muted-foreground hover:bg-transparent aria-selected:bg-popover aria-selected:text-foreground aria-selected:shadow-[0_1px_3px_oklch(0_0_0/0.18)]",
-  prTab:
-    "h-8 rounded-full text-muted-foreground data-[selected=true]:bg-popover data-[selected=true]:shadow-[0_1px_3px_oklch(0_0_0/0.18)]",
-  panel: "rounded-t-24 bg-background pt-2",
-};
+/** The page's tabs under the header (mockup screen F), the view on a panel with rounded top corners. */
+const PAGE_TABS = { ...SEGMENTED_TABS, panel: "rounded-t-24 bg-background pt-2" };
 
 export function DiffScreen() {
   const { agentId = "" } = useParams({ strict: false }) as { agentId?: string };
@@ -90,7 +81,7 @@ export function DiffScreen() {
             <div className="flex shrink-0 items-center gap-1 px-4 pb-3">{controls}</div>
           </>
         )}
-        classNames={SEGMENTED}
+        classNames={PAGE_TABS}
         onAdded={backToConversation}
       />
       {menu.sheet}

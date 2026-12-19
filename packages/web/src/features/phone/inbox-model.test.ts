@@ -1,9 +1,10 @@
 import type { RepoLayout, SessionSummary } from "@pi-code/protocol";
 import { describe, expect, it } from "vitest";
+import { type InboxFilter, rowMeta, tileOf } from "@/features/catalog/inbox-filter";
 import { buildSidebarGroups, type SidebarRow } from "@/features/sidebar/sidebar-model";
 import { type AgentStatusKind, agentStatus } from "@/lib/agent-status";
 import { makeAgent } from "@/test/fixtures";
-import { buildInbox, type InboxFilter, rowMeta, tileOf } from "./inbox-model";
+import { buildInbox } from "./inbox-model";
 
 function session(patch: Partial<SessionSummary> & { file: string }): SessionSummary {
   return {

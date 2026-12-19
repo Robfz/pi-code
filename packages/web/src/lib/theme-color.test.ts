@@ -41,23 +41,16 @@ afterEach(() => {
   document.head.querySelector('meta[name="theme-color"]')?.remove();
   document.documentElement.className = "";
   delete document.documentElement.dataset.palette;
-  delete document.documentElement.dataset.sidebar;
 });
 
 describe("syncThemeColor", () => {
-  it("sets the meta to the chrome surface as hex, then follows theme, palette and sidebar", async () => {
+  it("sets the meta to the chrome surface as hex, then follows theme and palette", async () => {
     stubCanvas({
       "oklch(0.992 0 0)": [253, 253, 253],
       "oklch(0.16 0 0)": [14, 14, 14],
       "oklch(0.2 0.03 280)": [20, 22, 40],
-      "oklch(0.18 0.03 280)": [16, 18, 34],
     });
-    stubChrome(
-      "oklch(0.992 0 0)",
-      "oklch(0.16 0 0)",
-      "oklch(0.2 0.03 280)",
-      "oklch(0.18 0.03 280)",
-    );
+    stubChrome("oklch(0.992 0 0)", "oklch(0.16 0 0)", "oklch(0.2 0.03 280)");
     const meta = addMeta();
 
     const stop = syncThemeColor();
@@ -68,9 +61,6 @@ describe("syncThemeColor", () => {
 
     document.documentElement.dataset.palette = "aurora";
     await vi.waitFor(() => expect(meta.content).toBe("#141628"));
-
-    document.documentElement.dataset.sidebar = "collapsed";
-    await vi.waitFor(() => expect(meta.content).toBe("#101222"));
     stop();
   });
 

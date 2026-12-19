@@ -4,7 +4,8 @@ import type { AgentStatusKind } from "@/lib/agent-status";
 
 /**
  * A two-line conversation row's own element (`Link` or `button`): `--row-pad-y` / `--row-pad-x`
- * padding, at least 64px tall on phones, tinted while pressed. In a list, `rowDividerClass` on
+ * padding, at least 64px tall on phones (56px in the desktop sidebar, which sets smaller padding
+ * and `--fs-row-title` / `--fs-row-meta`), tinted while pressed. In a list, `rowDividerClass` on
  * its item draws the hairline from the title column.
  */
 export const conversationRowClass =
@@ -42,11 +43,11 @@ export function ConversationRowContent({
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span
           data-testid="conversation-row-title"
-          className="truncate text-[length:var(--fs-body)] leading-5 font-medium"
+          className="truncate text-[length:var(--fs-row-title)] leading-5 font-medium"
         >
           {title}
         </span>
-        <span className="flex min-w-0 items-center text-meta text-muted-foreground">
+        <span className="flex min-w-0 items-center text-[length:var(--fs-row-meta)] leading-4 text-muted-foreground">
           <span className="min-w-0 truncate">{meta}</span>
           <time
             dateTime={new Date(at).toISOString()}

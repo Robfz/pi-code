@@ -247,42 +247,39 @@ describe("ConversationScreen width", () => {
     );
     await renderWithStore(<ConversationScreen />, hydratedStore());
     expectCapped();
-    // Under Window Controls Overlay the header reaches the window's edge, then clears the pane.
-    const column = screen.getByRole("banner").parentElement;
-    expect(column?.className).not.toMatch(/--titlebar-right/);
-    expect(column?.parentElement?.className).not.toMatch(/--titlebar-right/);
-    expect(document.querySelector('[data-testid="review-rail"], [data-rail-tab]')).toBeNull();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Toggle side pane" }));
+    // Under Window Controls Overlay the header clears the shell's gap, then the pane too.
+    const panel = screen.getByTestId("conversation-column");
+    expect(panel).toHaveClass("[--titlebar-right:var(--panel-gap)]");
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Review/ }));
     expect(await screen.findByRole("complementary", { name: "Review" })).toBeInTheDocument();
     expectCapped();
-    expect(column).toHaveClass(
-      "[--titlebar-right:calc(100vw-var(--titlebar-left,0px)-var(--conversation-width))]",
-    );
+    expect(panel).toHaveClass("[--titlebar-right:calc(var(--pane-width)+2*var(--panel-gap))]");
   });
 });
 
 describe("ConversationScreen empty state", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("centres the composer on desktop until a message is sent, sliding it down", async () => {
+  it("centres the composer dock on desktop until a message is sent, sliding it down", async () => {
     stubMatchMedia((query) => query === DESKTOP_QUERY);
     const store = hydratedStore();
     await renderWithStore(<ConversationScreen />, store);
-    const spacer = screen.getByTestId("composer-spacer");
-    expect(spacer).toHaveClass("grow");
-    expect(spacer.className).not.toMatch(/transition/);
+    const dock = screen.getByTestId("composer-column");
+    expect(dock).toHaveAttribute("data-centered");
+    expect(dock.className).not.toMatch(/transition/);
     act(() =>
       store.setState((s) => ({
         live: { ...s.live, pendingUser: { role: "user", content: "hi", timestamp: 0 } },
       })),
     );
-    expect(spacer).toHaveClass("grow-0", "transition-[flex-grow]");
+    expect(dock).not.toHaveAttribute("data-centered");
+    expect(dock).toHaveClass("bottom-(--dock-bottom)", "transition-[bottom]");
   });
 
   it("keeps the composer at the bottom on phone", async () => {
     stubMatchMedia(() => false);
     await renderWithStore(<ConversationScreen />, hydratedStore());
-    expect(screen.queryByTestId("composer-spacer")).toBeNull();
+    expect(screen.getByTestId("composer-column")).not.toHaveAttribute("data-centered");
   });
 });
 

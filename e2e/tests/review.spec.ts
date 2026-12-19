@@ -2,7 +2,7 @@ import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../harness/test.ts";
-import { composer, openReviewPane, sendPrompt } from "../harness/ui.ts";
+import { composer, openReviewPane, reviewToggle, sendPrompt } from "../harness/ui.ts";
 
 /** Lines the test appends to the default project's 12-line `src/app.ts`, as pi's edit would. */
 function editApp(cwd: string): void {
@@ -42,9 +42,10 @@ test("desktop: the review pane updates after a turn and adds selected lines to t
   const file = changedApp(page);
   await expect(file).toBeVisible(GIT_REFRESH);
   await expect(pane).toBeVisible();
-  const toggle = page.getByRole("button", { name: "Toggle side pane, uncommitted changes" });
-  await expect(toggle.getByTestId("pane-dirty")).toBeVisible();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  // The toggle counts the changed files the pane has loaded.
+  const toggle = reviewToggle(page);
+  await expect(toggle).toHaveAccessibleName("Review, 1 changed file");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
 
   await newLine(file, 13).click();
   // One line, not a range.
@@ -96,12 +97,8 @@ test("desktop: the Files tab's viewer shows one line-number column, the changes 
 
   const pane = await openReviewPane(page);
   const file = changedApp(page);
-  await expect(file.locator('[data-testid="diff-viewer"]')).toHaveAttribute(
-    "data-mode",
-    "unified",
-    GIT_REFRESH,
-  );
   // The cascade (the library's stylesheet is unlayered) only shows in a real browser.
+  await expect(file.locator("[data-line-old-num]").first()).toBeVisible(GIT_REFRESH);
   await expect(file.locator("[data-line-old-num]").first()).not.toHaveCSS("display", "none");
 
   await pane.getByRole("tab", { name: "Files" }).click();

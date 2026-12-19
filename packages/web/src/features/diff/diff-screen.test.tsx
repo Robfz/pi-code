@@ -57,8 +57,13 @@ async function renderScreen(agentId = "a1", prs: PrAttachments = {}) {
     path: "/agents/$agentId/diff",
     component: DiffScreen,
   });
+  const tree = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/agents/$agentId/tree",
+    component: () => <p>tree</p>,
+  });
   const router = createRouter({
-    routeTree: rootRoute.addChildren([conversation, diff]),
+    routeTree: rootRoute.addChildren([conversation, diff, tree]),
     history: createMemoryHistory({ initialEntries: [`/agents/${agentId}/diff`] }),
   });
   await router.load();
@@ -146,6 +151,19 @@ describe("DiffScreen", () => {
     await waitFor(() => expect(router.history.location.state.__TSR_index).toBe(0));
     expect(router.state.location.pathname).toBe("/agents/a1/diff");
     expect(router.history.location.state.sheet).toBeUndefined();
+  });
+
+  it("Session tree from the session sheet takes the sheet's entry, marked as above the review page", async () => {
+    stubFetch(() => [200, { files: [] }]);
+    const router = await renderScreen();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Session menu" }));
+    const sheet = await screen.findByTestId("session-sheet");
+    await user.click(within(sheet).getByRole("button", { name: "Session tree" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1/tree"));
+    expect(router.history.location.state.aboveReview).toBe(true);
+    expect(router.history.location.state.sheet).toBeUndefined();
+    expect(router.history.location.state.__TSR_index).toBe(1);
   });
 
   it("leaves a zero side out of the header's totals", async () => {

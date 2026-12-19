@@ -3,8 +3,8 @@
  * and Files, plus Tree in the desktop pane, then a tab per open or opening PR,
  * `docs/design/10-pr-review.md`), diff text size buttons, Refresh for the Changes, Files and PR
  * tabs (a PR's re-fetches and re-pins it), and the active tab's view. The desktop pane and the
- * phone page host it, each adding its own controls to the header; the phone page also lays out
- * the header and restyles the tabs (`header`, `classNames`).
+ * phone page host it, each laying out the header and adding its own controls to it (`header`,
+ * `trailing`); both show the tabs as a segmented control (`SEGMENTED_TABS`).
  */
 
 import type { PrAttachment } from "@pi-code/protocol";
@@ -19,7 +19,6 @@ import { TreeView } from "@/features/tree/tree-view";
 import { closePr, errorMessage, refreshPr } from "@/lib/api";
 import { queryKeys } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
-import { ScreenHeader } from "@/routes/placeholder";
 import { ChangesView, Loading } from "./changes-view";
 import { FilesView } from "./files-view";
 import { PR_STATE, useConversationPrs } from "./pr";
@@ -123,11 +122,22 @@ function PrOpening() {
   );
 }
 
+/**
+ * The tabs as a segmented control (mockup `.seg`, the phone review page's and the desktop pane's):
+ * a tinted track with the selected tab raised.
+ */
+export const SEGMENTED_TABS = {
+  tabList: "no-scrollbar mr-auto gap-0.5 rounded-full bg-chip p-1",
+  tab: "h-8 rounded-full px-3 text-meta font-normal text-muted-foreground hover:bg-transparent hover:text-foreground aria-selected:bg-popover aria-selected:text-foreground aria-selected:shadow-[0_1px_3px_oklch(0_0_0/0.18)]",
+  prTab:
+    "h-8 rounded-full text-muted-foreground data-[selected=true]:bg-popover data-[selected=true]:shadow-[0_1px_3px_oklch(0_0_0/0.18)]",
+};
+
 export function ReviewPanel({
   agentId,
   tabs,
   trailing,
-  header = (controls) => <ScreenHeader>{controls}</ScreenHeader>,
+  header,
   classNames,
   onAdded,
   className,
@@ -137,9 +147,9 @@ export function ReviewPanel({
   tabs: readonly ReviewTab[];
   /** Header controls after Refresh. */
   trailing?: ReactNode;
-  /** Lays out the header around the tab strip and its controls; `ScreenHeader` by default. */
-  header?(controls: ReactNode): ReactNode;
-  /** A host's own look for the tab strip, its static and PR tabs, and the tab panel. */
+  /** Lays out the header around the tabs and their controls. */
+  header(controls: ReactNode): ReactNode;
+  /** A host's own look for the tab list, its static and PR tabs, and the tab panel. */
   classNames?: { tabList?: string; tab?: string; prTab?: string; panel?: string };
   /** After a reference is inserted. */
   onAdded?(): void;

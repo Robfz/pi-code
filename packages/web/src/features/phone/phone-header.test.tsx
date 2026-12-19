@@ -26,8 +26,13 @@ async function renderAt(entries: string[]) {
   const root = createRootRoute();
   const home = createRoute({ getParentRoute: () => root, path: "/", component: () => <p>home</p> });
   const page = createRoute({ getParentRoute: () => root, path: "/sessions", component: Page });
+  const deep = createRoute({
+    getParentRoute: () => root,
+    path: "/settings",
+    component: () => <PhoneBackButton fallback={{ to: "/" }} depth={2} />,
+  });
   const router = createRouter({
-    routeTree: root.addChildren([home, page]),
+    routeTree: root.addChildren([home, page, deep]),
     history: createMemoryHistory({ initialEntries: entries }),
   });
   await router.load();
@@ -54,6 +59,23 @@ describe("PhoneBackButton", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
     expect(router.history.location.state.__TSR_index).toBe(0);
     expect(router.history.length).toBe(2);
+  });
+
+  it("goes back `depth` entries while that many lie below, else replaces with its fallback", async () => {
+    const router = await renderAt(["/"]);
+    await act(() => router.navigate({ to: "/sessions" }));
+    await act(() => router.navigate({ to: "/settings" }));
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Back" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    expect(router.history.location.state.__TSR_index).toBe(0);
+
+    // One entry below, fewer than two: the fallback, in this page's entry.
+    await act(() => router.navigate({ to: "/settings" }));
+    const back = await screen.findByRole("link", { name: "Back" });
+    expect(back).toHaveAttribute("href", "/");
+    await userEvent.setup().click(back);
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    expect(router.history.location.state.__TSR_index).toBe(1);
   });
 });
 

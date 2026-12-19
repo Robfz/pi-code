@@ -10,6 +10,7 @@ import { ArrowUpIcon, FileTextIcon, PlusIcon, XIcon } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
+  type ReactNode,
   type SyntheticEvent,
   useEffect,
   useId,
@@ -18,6 +19,7 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
+import { StopGlyph } from "@/components/stop-glyph";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useOpenSentPrs } from "@/features/review/open-reference";
@@ -164,7 +166,9 @@ function SlashMenu({
  * Prompt composer (`docs/design/09-ui-overhaul.md`, "Composer"), in the `variant` shell: a raised,
  * floating card, or the phone's resting pill (`SHELL`).
  *
- * - Footer: attach and the model picker on the left; on the right Send (idle), or while running
+ * - Footer: attach and the model picker on the left (with `status`, between them the status in a
+ *   box that keeps its width and takes the free room, pushing the model picker right, which
+ *   truncates first); on the right Send (idle), or while running
  *   Stop with an empty draft and Queue and Steer once the draft has text or attachments (Stop
  *   leaves then, so it never sits beside a loud Steer). Send and Steer stay quiet until there's
  *   something to send. Stop & edit sits in `QueueDisplay`.
@@ -197,9 +201,12 @@ function SlashMenu({
 export function Composer({
   onSubmit,
   variant = "card",
+  status,
 }: {
   onSubmit?: () => void;
   variant?: ComposerVariant;
+  /** The card's status after the attach button (desktop's `ComposerStatus`), before the model chip. */
+  status?: ReactNode;
 } = {}) {
   const store = useConversationStore();
   const agentId = useConversation((s) => s.agentId);
@@ -587,8 +594,11 @@ export function Composer({
           >
             <PlusIcon />
           </Button>
+          {!pill && status !== undefined && (
+            <div className="flex flex-[1_0_auto] items-center">{status}</div>
+          )}
           {!pill && <ModelPicker />}
-          {!pill && <span className="flex-1" />}
+          {!pill && status === undefined && <span className="flex-1" />}
           {running ? (
             hasDraft ? (
               <>
@@ -626,7 +636,7 @@ export function Composer({
                 disabled={stopping}
                 onClick={() => void stop()}
               >
-                <span aria-hidden className="size-3 rounded-xs bg-current" />
+                <StopGlyph />
               </Button>
             )
           ) : (

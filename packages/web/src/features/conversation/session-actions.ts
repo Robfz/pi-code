@@ -18,7 +18,7 @@ async function attempt<T>(run: () => Promise<T>): Promise<T | undefined> {
 }
 
 /**
- * Session-level commands shared by slash commands, the status bar and the tree screen. Each
+ * Session-level commands shared by slash commands, the action sheets and the tree screen. Each
  * resolves to `true` when it took effect; failures surface as toasts. New transcripts / state
  * arrive over SSE (`transcript_reset`, `state`).
  */

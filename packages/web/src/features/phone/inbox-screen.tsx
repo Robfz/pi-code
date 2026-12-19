@@ -1,10 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import {
-  ActivityIcon,
   ArrowUpIcon,
-  CircleCheckIcon,
   FolderIcon,
-  LayersIcon,
   type LucideIcon,
   MessageCircleMoreIcon,
   MoreHorizontalIcon,
@@ -21,6 +18,8 @@ import {
   conversationRowClass,
   rowDividerClass,
 } from "@/components/conversation-row";
+import { DotSep } from "@/components/dot-sep";
+import { RoundButton } from "@/components/round-button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -29,10 +28,18 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { WorkingDots } from "@/components/working-dots";
 import { AgentsLoading } from "@/features/catalog/agents-loading";
+import {
+  FILTER_LABEL,
+  INBOX_FILTERS,
+  type InboxFilter,
+  type InboxRow,
+} from "@/features/catalog/inbox-filter";
+import { FILTER_ICON, RowMeta } from "@/features/catalog/inbox-filter-ui";
+import { ConversationOpener, useOpenConversation } from "@/features/catalog/open-conversation";
 import { ProjectPicker } from "@/features/catalog/project-picker";
 import { useNewConversationPicker } from "@/features/catalog/use-new-conversation-picker";
 import { composerShellClass, QUIET_ROUND } from "@/features/conversation/composer";
-import { ConversationOpener, useOpenConversation } from "@/features/conversation/conversation-tabs";
+import { DockFade } from "@/features/conversation/dock-fade";
 import { checkoutLabel, type SidebarRow } from "@/features/sidebar/sidebar-model";
 import { useOverviewGroups } from "@/features/sidebar/use-overview";
 import { useWorktreeActions } from "@/features/worktrees/worktree-actions";
@@ -41,27 +48,11 @@ import { formatRelative } from "@/lib/time";
 import { RELATIVE_TIME_TICK_MS, useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { useLive } from "@/store/context";
-import { DockFade } from "./composer-dock";
-import {
-  buildInbox,
-  FILTER_LABEL,
-  INBOX_FILTERS,
-  type InboxFilter,
-  type InboxRow,
-  type InboxSection,
-  rowMeta,
-} from "./inbox-model";
-import { PhoneHeader, RoundButton } from "./phone-header";
+import { buildInbox, type InboxSection } from "./inbox-model";
+import { PhoneHeader } from "./phone-header";
 
 /** Scrolled past this, the large title has gone under the header and the compact one shows. */
 const TITLE_SCROLL_PX = 48;
-
-const TILE_ICON: Record<InboxFilter, LucideIcon> = {
-  all: LayersIcon,
-  working: ActivityIcon,
-  input: MessageCircleMoreIcon,
-  done: CircleCheckIcon,
-};
 
 const TILE_DISC: Record<InboxFilter, string> = {
   all: "bg-chip text-subtle-foreground",
@@ -85,7 +76,7 @@ function Tile({
   selected: boolean;
   onSelect(): void;
 }) {
-  const Icon = TILE_ICON[filter];
+  const Icon = FILTER_ICON[filter];
   return (
     <button
       type="button"
@@ -123,27 +114,6 @@ function Tile({
   );
 }
 
-/** The meta line of a row: its status (amber or red) or branch, then its folder when elsewhere. */
-function Meta({ item, branches }: { item: InboxRow; branches: Record<string, string> }) {
-  const meta = rowMeta(item, branches);
-  return (
-    <>
-      {meta.status && (
-        <span
-          className={cn(
-            "font-medium",
-            meta.status.tone === "input" ? "text-status-input-text" : "text-status-error-text",
-          )}
-        >
-          {meta.status.text}
-        </span>
-      )}
-      {meta.status && meta.rest !== "" && " · "}
-      {meta.rest}
-    </>
-  );
-}
-
 /**
  * One inbox row, opening its conversation (`ConversationOpener`). Memoised: the minute tick
  * re-renders only the rows whose time changes.
@@ -166,7 +136,7 @@ const InboxItem = memo(function InboxItem({
     <ConversationRowContent
       status={status}
       title={row.title}
-      meta={<Meta item={item} branches={branches} />}
+      meta={<RowMeta row={row} status={status} folder={item.folder} branches={branches} />}
       at={row.recency.at}
       time={time}
     />
@@ -277,7 +247,7 @@ function Summary({ working, input }: { working: number; input: number }) {
           <span>{working} working</span>
         </>
       )}
-      {working > 0 && input > 0 && <span className="-mx-1 text-faint-foreground">·</span>}
+      {working > 0 && input > 0 && <DotSep />}
       {input > 0 && (
         <span className="text-status-input-text">
           {input} need{input === 1 ? "s" : ""} you

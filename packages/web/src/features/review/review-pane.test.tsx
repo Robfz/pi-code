@@ -87,7 +87,7 @@ async function renderApp(
 const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
 const pane = () => screen.queryByRole("complementary", { name: "Review" });
 const paneOpen = () => useReviewStore.getState().reviews.a1?.paneOpen ?? false;
-const toggle = () => screen.getByRole("button", { name: /^Toggle side pane/ });
+const toggle = () => screen.getByRole("button", { name: /^Review(,|$)/ });
 const selectedTab = (root: HTMLElement) =>
   within(root)
     .getAllByRole("tab")
@@ -118,7 +118,7 @@ describe("review pane on desktop", () => {
     await waitFor(() => expect(box()).toBeEnabled());
     const user = userEvent.setup();
     expect(pane()).toBeNull();
-    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
     expect(toggle()).toHaveAttribute("aria-controls", "review-pane");
     expect(screen.queryByRole("toolbar", { name: "Side panel" })).toBeNull();
     expect(screen.getByTestId("transcript-column")).toHaveClass("max-w-[46rem]");
@@ -126,8 +126,11 @@ describe("review pane on desktop", () => {
     await user.click(toggle());
     const shown = await screen.findByRole("complementary", { name: "Review" });
     expect(shown).toHaveAttribute("id", "review-pane");
-    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
     expect(selectedTab(shown)).toBe("Changes");
+    // A panel of its own, `--pane-width` wide, its tabs a segmented control.
+    expect(shown).toHaveClass("rounded-16", "w-(--pane-width)");
+    expect(within(shown).getByRole("tablist")).toHaveClass("rounded-full", "bg-chip");
     expect(
       within(shown)
         .getAllByRole("tab")
@@ -154,10 +157,9 @@ describe("review pane on desktop", () => {
     expect(pane()).toBeNull();
     expect(toggle()).toHaveFocus();
 
-    // The header has no Tree link, menu, Fork or Compact.
-    const header = screen.getByRole("banner");
+    // The header has no Tree link.
+    const header = screen.getAllByRole("banner")[0] as HTMLElement;
     expect(within(header).queryByRole("link", { name: "Tree" })).toBeNull();
-    expect(within(header).queryByRole("button", { name: "More" })).toBeNull();
   });
 
   it("the pane offers a tab per open PR after Tree, and reopens on a persisted PR tab", async () => {
@@ -191,7 +193,7 @@ describe("review pane on desktop", () => {
       snapshot: { gitStatus: { branch: "main", dirty: true } },
     });
     await waitFor(() => expect(box()).toBeEnabled());
-    const button = screen.getByRole("button", { name: "Toggle side pane, uncommitted changes" });
+    const button = screen.getByRole("button", { name: "Review, uncommitted changes" });
     expect(within(button).getByTestId("pane-dirty")).toBeInTheDocument();
   });
 

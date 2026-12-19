@@ -278,6 +278,20 @@ describe("FilesCard", () => {
     expect(router.state.location.pathname).toBe("/");
   });
 
+  it("Review changes and the file rows keep an open pane open on desktop", async () => {
+    stubMatchMedia((query) => query === DESKTOP_QUERY);
+    const { agentId } = await renderTranscript(WORKED);
+    useReviewStore.getState().openPane(agentId, "tree");
+    const user = userEvent.setup();
+    await user.click(within(files()).getAllByTestId("turn-file")[0] as HTMLElement);
+    expect(useReviewStore.getState().reviews[agentId]).toMatchObject({
+      paneOpen: true,
+      tab: "changes",
+    });
+    await user.click(screen.getByRole("button", { name: "Review changes" }));
+    expect(useReviewStore.getState().reviews[agentId]?.paneOpen).toBe(true);
+  });
+
   it("a file row navigates to the diff page on phone", async () => {
     stubMatchMedia(() => false);
     const { agentId, router } = await renderTranscript(WORKED);

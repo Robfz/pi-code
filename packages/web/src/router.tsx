@@ -31,7 +31,7 @@ import { PlaceholderScreen } from "@/routes/placeholder";
 /** Shown in place of a screen whose chunk takes longer than the router's `pendingMs` to load. */
 function ScreenLoading() {
   return (
-    <div className="flex min-h-dvh w-full items-center justify-center">
+    <div className="flex min-h-dvh w-full flex-1 items-center justify-center lg:min-h-0">
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <LoaderIcon className="size-4 animate-spin" /> Loading…
       </p>
@@ -166,5 +166,7 @@ declare module "@tanstack/react-router" {
     sheet?: string;
     /** On a sheet's entry: its page's scroll-restoration key (`scrollRestorationKey`). */
     scrollKey?: string;
+    /** On the phone tree page: opened from the review page's session sheet, which lies below. */
+    aboveReview?: true;
   }
 }

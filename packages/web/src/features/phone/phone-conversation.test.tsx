@@ -1,4 +1,9 @@
-import { initialLiveState, type RpcSessionState, type SessionStats } from "@pi-code/protocol";
+import {
+  type AgentInfo,
+  initialLiveState,
+  type RpcSessionState,
+  type SessionStats,
+} from "@pi-code/protocol";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +14,7 @@ import { stubMatchMedia } from "@/test/dom-stubs";
 import { makeAgent } from "@/test/fixtures";
 import { type FetchCall, hydratedStore, renderWithStore, stubFetch } from "@/test/render";
 
-const agent = makeAgent({ id: "a1", cwd: "/home/me/alpha", sessionName: "Refactor auth" });
+const baseAgent = makeAgent({ id: "a1", cwd: "/home/me/alpha", sessionName: "Refactor auth" });
 
 const stats: SessionStats = {
   sessionFile: "/s/a1.jsonl",
@@ -25,9 +30,11 @@ const stats: SessionStats = {
 };
 
 async function renderPhone({
+  agent = baseAgent,
   running = false,
   handler,
 }: {
+  agent?: AgentInfo;
   running?: boolean;
   handler?: (call: FetchCall) => [number, unknown] | undefined;
 } = {}) {
@@ -127,6 +134,17 @@ describe("session sheet", () => {
     expect(sheet).toHaveTextContent("Working");
     await user.click(within(sheet).getByRole("button", { name: "Stop run" }));
     await waitFor(() => expect(rpcBodies(calls)).toEqual([{ type: "abort" }]));
+  });
+
+  it("states Needs input over a running run, as the desktop header does", async () => {
+    const { user } = await renderPhone({
+      agent: { ...baseAgent, attention: "input" },
+      running: true,
+    });
+    const sheet = await openSheet(user);
+    expect(sheet).toHaveTextContent("Needs input");
+    expect(sheet).not.toHaveTextContent("Working");
+    expect(sheet.querySelector('[data-slot="working-dots"]')).toBeNull();
   });
 
   it("asks before deleting the conversation", async () => {
@@ -255,10 +273,29 @@ describe("composer dock", () => {
     expect(composer).toHaveAttribute("data-variant", "pill");
     fireEvent.focus(box);
     expect(composer).toHaveAttribute("data-variant", "card");
-    fireEvent.blur(box);
+    fireEvent.blur(box, { relatedTarget: screen.getByRole("button", { name: "Session menu" }) });
     expect(composer).toHaveAttribute("data-variant", "pill");
     act(() => useDrafts.getState().replace("a1", "half a thought"));
     expect(composer).toHaveAttribute("data-variant", "card");
+  });
+
+  it("keeps the card's buttons under a tap that takes no focus, collapsing after its click", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await renderPhone();
+      const composer = screen.getByTestId("composer");
+      const box = screen.getByRole("textbox", { name: "Message" });
+      fireEvent.focus(box);
+      // WebKit: tapping a button blurs the textarea without focusing the button.
+      fireEvent.blur(box, { relatedTarget: null });
+      expect(composer).toHaveAttribute("data-variant", "card");
+      fireEvent.click(screen.getByTitle("Model and thinking"));
+      expect(useConversationUi.getState().sheet).toEqual({ agentId: "a1", kind: "model" });
+      act(() => vi.runOnlyPendingTimers());
+      expect(composer).toHaveAttribute("data-variant", "pill");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stays the card while focus moves within the dock", async () => {

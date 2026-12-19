@@ -44,8 +44,8 @@ const exited = makeAgent({
 const everyAgent = [alpha, beta, gamma, exited];
 
 /**
- * One linked worktree's conversations, by creation: p1, p2 (exited), s3 (a session), p4, s5
- * (missing).
+ * One linked worktree's conversations, none prompted, by creation: p1, p2 (exited), s3 (a
+ * session), p4, s5 (missing); the sidebar lists them newest first: s5, p4, s3, p2, p1.
  */
 const PROJ = "/home/me/repo/proj";
 const layout: RepoLayout = {
@@ -129,7 +129,16 @@ function renderApp(
 }
 
 let calls: FetchCall[] = [];
-const tabs = () => screen.findByRole("navigation", { name: "Conversation tabs" });
+const nav = () => screen.getByRole("navigation", { name: "Conversations" });
+/** The sidebar row titled `title`. */
+const sidebarRow = (title: string) =>
+  waitFor(() => {
+    const found = within(nav())
+      .getAllByTestId("sidebar-row")
+      .find((row) => within(row).queryByText(title) !== null);
+    if (!found) throw new Error(`no row ${title}`);
+    return found;
+  });
 /** Restarts and opens. */
 const posts = () =>
   calls.filter((c) => c.method === "POST" && !c.url.endsWith("/ack")).map((c) => [c.url, c.body]);
@@ -231,7 +240,7 @@ describe("go to conversation", () => {
 });
 
 describe("previous and next", () => {
-  it("step through the current folder's tabs, wrapping, skipping disabled ones", async () => {
+  it("step through the current folder's conversations in the sidebar's order, wrapping, skipping disabled ones", async () => {
     const live = folderAgents.filter((agent) => agent.status !== "exited");
     const router = renderApp("/agents/p1");
     await screen.findByRole("heading", { name: "One" });
@@ -243,10 +252,10 @@ describe("previous and next", () => {
       sidebar: { pinned: [], collapsed: [], mains: {} },
       prs: {},
     });
-    await within(await tabs()).findByRole("link", { name: /Four/ });
+    await sidebarRow("Four");
+    // p1 is last: wrapping to the first that opens, p4 (s5 is in a missing folder).
     leader("n");
     await at(router, "/agents/p4");
-    // s5 is in a missing folder: skipped, wrapping to the first.
     leader("n");
     await at(router, "/agents/p1");
     leader("p");
@@ -260,16 +269,16 @@ describe("previous and next", () => {
     const router = renderApp("/agents/p1");
     await screen.findByRole("heading", { name: "One" });
     folderBaseline();
-    await within(await tabs()).findByRole("link", { name: /Four/ });
-    leader("n");
+    await sidebarRow("Four");
+    leader("p");
     await at(router, "/agents/p2");
     expect(posts()).toEqual([["/api/agents/p2/restart", {}]]);
-    leader("n");
+    leader("p");
     await at(router, "/agents/p3");
     expect(posts().at(-1)).toEqual(["/api/agents", { sessionFile: "/s/s3.jsonl" }]);
   });
 
-  it("spin the session tab they resume, stepping no further until it opens", async () => {
+  it("spin the session row they resume, stepping no further until it opens", async () => {
     let release: () => void = () => {};
     const resumed = new Promise<[number, unknown]>((resolve) => {
       release = () =>
@@ -281,15 +290,13 @@ describe("previous and next", () => {
     const router = renderApp("/agents/p1", { resumed });
     await screen.findByRole("heading", { name: "One" });
     folderBaseline();
-    await within(await tabs()).findByRole("link", { name: /Four/ });
-    leader("n");
+    await sidebarRow("Four");
+    leader("p");
     await at(router, "/agents/p2");
-    leader("n");
-    const three = within(await tabs())
-      .getAllByTestId("conversation-tab")
-      .find((tab) => tab.textContent === "Three") as HTMLElement;
+    leader("p");
+    const three = await sidebarRow("Three");
     await waitFor(() => expect(within(three).getByRole("img", { name: "Working" })).toBeVisible());
-    leader("n");
+    leader("p");
     expect(router.history.location.pathname).toBe("/agents/p2");
     release();
     await at(router, "/agents/p3");
@@ -299,20 +306,20 @@ describe("previous and next", () => {
     ]);
   });
 
-  it("step in from /folder: next opens the first tab, previous the last", async () => {
+  it("step in from /folder: next opens the first row that opens, previous the last", async () => {
     const router = renderApp(`/folder?cwd=${encodeURIComponent(PROJ)}`);
     await screen.findByText("No conversation open in proj");
     folderBaseline();
-    await within(await tabs()).findByRole("link", { name: /Four/ });
+    await sidebarRow("Four");
     leader("n");
-    await at(router, "/agents/p1");
+    await at(router, "/agents/p4");
     await router.navigate({ to: "/folder", search: { cwd: PROJ } });
     leader("p");
-    await at(router, "/agents/p4");
+    await at(router, "/agents/p1");
     expect(posts()).toEqual([]);
   });
 
-  it("do nothing on an exited conversation that is its folder's only tab that opens", async () => {
+  it("do nothing on an exited conversation that is its folder's only one that opens", async () => {
     const router = renderApp("/agents/p2");
     await screen.findByRole("heading", { name: "Two" });
     sendFrame({
@@ -323,7 +330,7 @@ describe("previous and next", () => {
       sidebar: { pinned: [], collapsed: [], mains: {} },
       prs: {},
     });
-    await within(await tabs()).findByRole("button", { name: "Two" });
+    await sidebarRow("Two");
     leader("n");
     leader("p");
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));

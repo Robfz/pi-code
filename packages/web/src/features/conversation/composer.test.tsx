@@ -47,6 +47,15 @@ describe("Composer", () => {
     expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
   });
 
+  it("puts `status` between attach and the model chip in a box that keeps its width and grows", async () => {
+    stubFetch();
+    await renderWithStore(<Composer status={<span>42%</span>} />, hydratedStore());
+    const box = screen.getByText("42%").parentElement as HTMLElement;
+    expect(box).toHaveClass("flex-[1_0_auto]");
+    expect(box.previousElementSibling).toBe(screen.getByRole("button", { name: "Attach file" }));
+    expect(box.nextElementSibling).toBe(screen.getByTitle("Model and thinking"));
+  });
+
   it("keeps Send quiet until there's something to send, then fills it with the accent", async () => {
     stubFetch();
     await renderWithStore(<Composer />, hydratedStore());

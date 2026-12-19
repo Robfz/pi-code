@@ -21,7 +21,7 @@ const layout = (role: RepoLayout["role"], missing = false): RepoLayout => ({
   ...(missing ? { missing: true as const } : {}),
 });
 
-/** A linked worktree, which has tabs (a plain folder has none). */
+/** A linked worktree: the sidebar lists its conversations under its checkout row. */
 const W = `${R}/notes`;
 
 function session(patch: Partial<SessionSummary> & { file: string }): SessionSummary {
@@ -69,7 +69,17 @@ function baseline(agents: AgentInfo[], sessions: SessionSummary[]) {
 }
 
 const folderPath = (cwd: string) => `/folder?cwd=${encodeURIComponent(cwd)}`;
-const strip = () => screen.getByRole("navigation", { name: "Conversation tabs" });
+const nav = () => screen.getByRole("navigation", { name: "Conversations" });
+/** The sidebar's row titled `title`, if listed. */
+const sidebarRow = (title: string) =>
+  within(nav())
+    .queryAllByTestId("sidebar-row")
+    .find((row) => within(row).queryByText(title, { exact: true }) !== null);
+/** A sidebar row's link or button. */
+const opener = (title: string) => sidebarRow(title)?.firstElementChild as HTMLElement;
+/** The folder screen's panel header. */
+const header = () =>
+  screen.getAllByTestId("desktop-panel")[0]?.querySelector("header") as HTMLElement;
 /** Requests that start or resume pi. */
 const starts = (calls: FetchCall[]) =>
   calls.filter((c) => c.method === "POST" && !c.url.endsWith("/ack"));
@@ -77,29 +87,55 @@ const starts = (calls: FetchCall[]) =>
 afterEach(() => vi.unstubAllGlobals());
 
 describe("FolderScreen", () => {
-  it("a folder on disk: its tabs with none current, +, and one line; nothing starts", async () => {
+  it("a folder on disk: its label and New conversation over one line, none current; nothing starts", async () => {
     const { calls } = renderApp(folderPath(W));
     baseline([], [session({ file: "/s/a.jsonl", name: "Draft" })]);
     expect(await screen.findByText("No conversation open in pi-code/notes")).toBeInTheDocument();
-    const tab = await within(strip()).findByRole("button", { name: "Draft" });
-    expect(tab).not.toHaveAttribute("aria-current");
+    expect(within(header()).getByRole("heading", { name: "pi-code/notes" })).toBeInTheDocument();
+    await waitFor(() => expect(opener("Draft")).toBeEnabled());
+    expect(opener("Draft")).not.toHaveAttribute("aria-current");
     expect(
-      within(strip()).getByRole("button", { name: "New conversation in pi-code/notes" }),
+      within(header()).getByRole("button", { name: "New conversation in pi-code/notes" }),
     ).toBeEnabled();
-    expect(screen.queryByRole("button", { name: /^Toggle side pane/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Review/ })).toBeNull();
     expect(starts(calls)).toEqual([]);
   });
 
-  it("a plain folder: no tabs, and one line; nothing starts", async () => {
+  it("starts a conversation in the folder from New conversation, spinning meanwhile, then shows it", async () => {
+    let release: () => void = () => {};
+    const { router, calls } = renderApp(folderPath(W), [], (call) =>
+      call.url === "/api/agents" && call.method === "POST"
+        ? (new Promise<[number, unknown]>((resolve) => {
+            release = () => resolve([201, { agent: makeAgent({ id: "n1", cwd: W }) }]);
+          }) as never)
+        : undefined,
+    );
+    baseline([], [session({ file: "/s/a.jsonl", name: "Draft" })]);
+    await screen.findByText("No conversation open in pi-code/notes");
+    const button = await within(header()).findByRole("button", {
+      name: "New conversation in pi-code/notes",
+    });
+    await userEvent.setup().click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(button.querySelector(".animate-spin")).not.toBeNull();
+    expect(starts(calls).map((c) => [c.url, c.body])).toEqual([["/api/agents", { cwd: W }]]);
+    release();
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/n1"));
+  });
+
+  it("a plain folder: its label and New conversation, and one line; nothing starts", async () => {
     const plain = "/home/me/plain";
     const { calls } = renderApp(folderPath(plain));
     baseline([], [session({ file: "/s/p.jsonl", cwd: plain, layout: undefined, name: "Draft" })]);
     expect(await screen.findByText("No conversation open in plain")).toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Conversation tabs" })).toBeNull();
+    expect(within(header()).getByRole("heading", { name: "plain" })).toBeInTheDocument();
+    expect(
+      within(header()).getByRole("button", { name: "New conversation in plain" }),
+    ).toBeEnabled();
     expect(starts(calls)).toEqual([]);
   });
 
-  it("a missing folder: its tabs disabled but deletable, no +", async () => {
+  it("a missing folder: its rows disabled but deletable, no New conversation", async () => {
     renderApp(folderPath(`${R}/old`));
     baseline(
       [],
@@ -113,9 +149,11 @@ describe("FolderScreen", () => {
       ],
     );
     expect(await screen.findByText("This folder is gone from disk.")).toBeInTheDocument();
-    expect(within(strip()).getByRole("button", { name: "Gone" })).toBeDisabled();
-    expect(within(strip()).getByRole("button", { name: "Delete Gone" })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: /^New conversation in/ })).toBeNull();
+    expect(opener("Gone")).toBeDisabled();
+    expect(
+      within(sidebarRow("Gone") as HTMLElement).getByRole("button", { name: /^Delete Gone/ }),
+    ).toBeEnabled();
+    expect(within(header()).queryByRole("button", { name: /^New conversation in/ })).toBeNull();
   });
 
   it("on phones: the phone header, whose back leaves for / without a previous entry", async () => {
@@ -124,13 +162,12 @@ describe("FolderScreen", () => {
     expect(await screen.findByText("No conversation open in pi-code/notes")).toBeInTheDocument();
     const header = screen.getByTestId("phone-header");
     expect(within(header).getByRole("heading", { name: "pi-code/notes" })).toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Conversation tabs" })).toBeNull();
     await userEvent.setup().click(within(header).getByRole("link", { name: "Back" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
     expect(router.history.location.state.__TSR_index).toBe(0);
   });
 
-  it("a container: its legacy tabs, no +", async () => {
+  it("a container: its legacy rows, no New conversation", async () => {
     renderApp(folderPath(R));
     baseline(
       [],
@@ -139,8 +176,8 @@ describe("FolderScreen", () => {
     expect(
       await screen.findByText("Conversations start in a checkout: main or a linked worktree."),
     ).toBeInTheDocument();
-    expect(within(strip()).getByRole("button", { name: "Legacy" })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: /^New conversation in/ })).toBeNull();
+    await waitFor(() => expect(opener("Legacy")).toBeEnabled());
+    expect(within(header()).queryByRole("button", { name: /^New conversation in/ })).toBeNull();
   });
 
   it.each([
@@ -165,10 +202,9 @@ describe("FolderScreen", () => {
       renderApp(folderPath(cwd));
       baseline([], [session({ file: "/s/x.jsonl", cwd, name: "Last", layout: kind })]);
       expect(await screen.findByText(line)).toBeInTheDocument();
+      await waitFor(() => expect(sidebarRow("Last")).toBeDefined());
       sendFrame({ type: "catalog", sessions: [] });
-      await waitFor(() =>
-        expect(within(strip()).queryByRole("button", { name: "Last" })).toBeNull(),
-      );
+      await waitFor(() => expect(sidebarRow("Last")).toBeUndefined());
       expect(screen.getByText(line)).toBeInTheDocument();
       expect(screen.queryAllByRole("button", { name: /^New conversation in/ })).toHaveLength(
         plus ? 1 : 0,
@@ -180,10 +216,10 @@ describe("FolderScreen", () => {
     renderApp(folderPath("/home/me/typed"));
     baseline([], []);
     expect(await screen.findByText("No conversation open in typed")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^New conversation in/ })).toBeNull();
+    expect(within(header()).queryByRole("button", { name: /^New conversation in/ })).toBeNull();
   });
 
-  it("disables the tabs while a resume started from the sidebar runs, and the sidebar's rows while a tab's does", async () => {
+  it("disables the sidebar's rows while a resume runs, spinning the one resuming", async () => {
     let release: () => void = () => {};
     const { router, calls } = renderApp(folderPath(W), [], (call) =>
       call.url === "/api/agents" && call.method === "POST"
@@ -199,21 +235,14 @@ describe("FolderScreen", () => {
         session({ file: "/s/o.jsonl", cwd: `${R}/other`, name: "Elsewhere" }),
       ],
     );
-    const folders = () => screen.getByRole("list", { name: "Folders" });
     const user = userEvent.setup();
-    await screen.findByRole("list", { name: "Folders" });
-    await user.click(within(folders()).getByRole("button", { name: "other" }));
+    await waitFor(() => expect(opener("Draft")).toBeEnabled());
+    await user.click(opener("Draft"));
     await waitFor(() => expect(starts(calls)).toHaveLength(1));
-    expect(within(strip()).getByRole("button", { name: "Draft" })).toBeDisabled();
-    release();
-    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a9"));
-
-    await router.navigate({ to: "/folder", search: { cwd: W } });
-    await user.click(await within(strip()).findByRole("button", { name: "Draft" }));
-    await waitFor(() => expect(starts(calls)).toHaveLength(2));
-    const notes = within(folders()).getByRole("button", { name: /^notes/ });
-    expect(within(notes).getByRole("img", { name: "Working" })).toBeInTheDocument();
-    expect(within(folders()).getByRole("button", { name: "other" })).toBeDisabled();
+    expect(
+      within(sidebarRow("Draft") as HTMLElement).getByRole("img", { name: "Working" }),
+    ).toBeInTheDocument();
+    expect(opener("Elsewhere")).toBeDisabled();
     release();
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a9"));
   });
@@ -223,7 +252,7 @@ describe("FolderScreen", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 
-  it("is where deleting the conversation on screen lands, its other tabs kept", async () => {
+  it("is where deleting the conversation on screen lands, its other conversations kept", async () => {
     const doomed = makeAgent({
       id: "a1",
       cwd: W,
@@ -237,7 +266,7 @@ describe("FolderScreen", () => {
       [session({ file: "/s/d.jsonl" }), session({ file: "/s/k.jsonl", name: "Kept" })],
     );
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Delete Doomed" }));
+    await user.click(await screen.findByRole("button", { name: /^Delete Doomed/ }));
     await user.click(
       within(await screen.findByRole("dialog", { name: "Delete Doomed?" })).getByRole("button", {
         name: "Delete",
@@ -246,9 +275,7 @@ describe("FolderScreen", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/folder"));
     expect(router.state.location.search).toEqual({ cwd: W });
     expect(await screen.findByText("No conversation open in pi-code/notes")).toBeInTheDocument();
-    expect(within(strip()).getByRole("button", { name: "Kept" })).not.toHaveAttribute(
-      "aria-current",
-    );
+    expect(opener("Kept")).not.toHaveAttribute("aria-current");
     expect(starts(calls)).toEqual([]);
   });
 
@@ -274,18 +301,18 @@ describe("FolderScreen", () => {
       });
       baseline([last], [session({ file: "/s/l.jsonl", cwd, layout: kind })]);
       const user = userEvent.setup();
-      await user.click(await screen.findByRole("button", { name: "Delete Last" }));
+      await user.click(await screen.findByRole("button", { name: /^Delete Last/ }));
       await user.click(
         within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }),
       );
       await waitFor(() => expect(router.state.location.pathname).toBe("/folder"));
       expect(await screen.findByText(line)).toBeInTheDocument();
-      expect(within(strip()).queryAllByTestId("conversation-tab")).toEqual([]);
+      expect(sidebarRow("Last")).toBeUndefined();
       expect(screen.queryAllByRole("button", { name: /^New conversation in/ })).toHaveLength(plus);
     },
   );
 
-  it("shows a container's other legacy tabs after deleting the one on screen", async () => {
+  it("shows a container's other legacy conversations after deleting the one on screen", async () => {
     const legacy = makeAgent({
       id: "a1",
       cwd: R,
@@ -302,7 +329,7 @@ describe("FolderScreen", () => {
       ],
     );
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Delete Legacy one" }));
+    await user.click(await screen.findByRole("button", { name: /^Delete Legacy one/ }));
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }),
     );
@@ -311,7 +338,7 @@ describe("FolderScreen", () => {
     expect(
       await screen.findByText("Conversations start in a checkout: main or a linked worktree."),
     ).toBeInTheDocument();
-    expect(within(strip()).getByRole("button", { name: "Legacy two" })).toBeEnabled();
+    expect(opener("Legacy two")).toBeEnabled();
   });
 
   it("goes Home instead once a container is left without conversations", async () => {
@@ -325,14 +352,14 @@ describe("FolderScreen", () => {
     const { router } = renderApp("/agents/a1", [legacy]);
     baseline([legacy], [session({ file: "/s/l.jsonl", cwd: R, layout: layout("container") })]);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Delete Last legacy" }));
+    await user.click(await screen.findByRole("button", { name: /^Delete Last legacy/ }));
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }),
     );
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
   });
 
-  it("goes Home after deleting a container's last legacy tab from its folder screen", async () => {
+  it("goes Home after deleting a container's last legacy conversation from its folder screen", async () => {
     const { router } = renderApp(folderPath(R), [], (call) => {
       if (call.method !== "DELETE") return undefined;
       sendFrame({ type: "catalog", sessions: [] });
@@ -343,7 +370,7 @@ describe("FolderScreen", () => {
       [session({ file: "/s/c.jsonl", cwd: R, name: "Legacy", layout: layout("container") })],
     );
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Delete Legacy" }));
+    await user.click(await screen.findByRole("button", { name: /^Delete Legacy/ }));
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }),
     );

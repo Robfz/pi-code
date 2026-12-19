@@ -1,11 +1,8 @@
-import { DESKTOP_QUERY } from "./use-media-query";
-
 /**
  * The `theme-color` meta, which tints an installed app's title bar (and, under Window Controls
- * Overlay, the window controls' area beside the header), kept on `--surface-chrome` as the theme
- * (`.dark`), palette (`data-palette`) and sidebar state (`data-sidebar`) on <html> change, and as
- * the window crosses the desktop breakpoint (phones take the phone shell's backdrop). Watching
- * <html> instead of the stores catches every change after it's applied, whoever applies it.
+ * Overlay, the window controls' area beside the header), kept on `--surface-chrome` (the shells'
+ * backdrop) as the theme (`.dark`) and palette (`data-palette`) on <html> change. Watching <html>
+ * instead of the stores catches every change after it's applied, whoever applies it.
  * Before the app starts the meta keeps `index.html`'s static colour.
  */
 
@@ -21,14 +18,11 @@ export function syncThemeColor(): () => void {
   const observer = new MutationObserver(update);
   observer.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["class", "data-palette", "data-sidebar"],
+    attributeFilter: ["class", "data-palette"],
   });
-  const breakpoint = window.matchMedia?.(DESKTOP_QUERY);
-  breakpoint?.addEventListener?.("change", update);
   const stopResend = resendAfterFirstPaint(meta, update);
   return () => {
     observer.disconnect();
-    breakpoint?.removeEventListener?.("change", update);
     stopResend();
   };
 }

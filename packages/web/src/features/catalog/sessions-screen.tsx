@@ -2,13 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { LoaderIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { PhoneBackButton, PhoneHeader, PhoneTitle } from "@/features/phone/phone-header";
 import { errorMessage, listProjects, listSessions } from "@/lib/api";
 import { baseName } from "@/lib/content";
 import { queryKeys } from "@/lib/query-client";
-import { useIsDesktop } from "@/lib/use-media-query";
-import { cn } from "@/lib/utils";
-import { ScreenHeader } from "@/routes/placeholder";
+import { ScreenShell } from "@/routes/placeholder";
 import { GroupedSessionList } from "./session-list";
 
 /**
@@ -17,7 +14,6 @@ import { GroupedSessionList } from "./session-list";
  */
 export function SessionsScreen({ cwd }: { cwd?: string }) {
   const navigate = useNavigate();
-  const desktop = useIsDesktop();
   const projects = useQuery({ queryKey: queryKeys.projects, queryFn: listProjects });
   const sessions = useQuery({
     queryKey: queryKeys.sessions(cwd),
@@ -27,17 +23,7 @@ export function SessionsScreen({ cwd }: { cwd?: string }) {
   if (cwd && !projectOptions.includes(cwd)) projectOptions.unshift(cwd);
 
   return (
-    <div className={cn("flex min-h-dvh w-full flex-col", !desktop && "bg-canvas-page")}>
-      {desktop ? (
-        <ScreenHeader>
-          <h1 className="truncate text-sm font-medium">Sessions</h1>
-        </ScreenHeader>
-      ) : (
-        <PhoneHeader>
-          <PhoneBackButton fallback={{ to: "/" }} />
-          <PhoneTitle title="Sessions" />
-        </PhoneHeader>
-      )}
+    <ScreenShell title="Sessions">
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pt-4 pb-8">
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
           Project
@@ -82,6 +68,6 @@ export function SessionsScreen({ cwd }: { cwd?: string }) {
           <GroupedSessionList sessions={sessions.data} />
         )}
       </div>
-    </div>
+    </ScreenShell>
   );
 }

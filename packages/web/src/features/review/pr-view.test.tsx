@@ -43,7 +43,13 @@ const file = (path: string): GitFileDiff => ({
 
 /** The panel with the conversation's PRs as tabs, as the phone page hosts it. */
 function Panel() {
-  return <ReviewPanel agentId="a1" tabs={pageTabs(useConversationPrs(), useOpeningPrs("a1"))} />;
+  return (
+    <ReviewPanel
+      agentId="a1"
+      tabs={pageTabs(useConversationPrs(), useOpeningPrs("a1"))}
+      header={(controls) => <header>{controls}</header>}
+    />
+  );
 }
 
 const DIFF: [number, unknown] = [

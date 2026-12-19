@@ -1,46 +1,30 @@
-import { useNavigate } from "@tanstack/react-router";
-import {
-  ChevronRightIcon,
-  EllipsisVerticalIcon,
-  GaugeIcon,
-  GitBranchIcon,
-  GitCompareIcon,
-  GitForkIcon,
-  ListTreeIcon,
-  type LucideIcon,
-  PencilLineIcon,
-  ShrinkIcon,
-  SlidersHorizontalIcon,
-  SquarePenIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { ChevronRightIcon, EllipsisVerticalIcon, GaugeIcon, GitBranchIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { StatusDot } from "@/components/agent-status";
+import { DotSep as Sep } from "@/components/dot-sep";
+import { RoundButton } from "@/components/round-button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { WorkingDots } from "@/components/working-dots";
-import { useOpenAgent } from "@/features/catalog/use-open-agent";
-import { type ActionSheet, useConversationUi } from "@/features/conversation/conversation-ui";
+import { ContextMeter, UncommittedDot } from "@/features/conversation/context-meter";
+import { useConversationUi } from "@/features/conversation/conversation-ui";
 import { StatusChips } from "@/features/conversation/extension-ui";
-import { contextTone, UncommittedDot } from "@/features/conversation/status-bar";
+import {
+  type SessionMenuItem,
+  useSessionMenuItems,
+} from "@/features/conversation/session-menu-items";
 import {
   useConversationAgent,
   useConversationTitle,
 } from "@/features/conversation/use-conversation-agent";
-import { useStopRun } from "@/features/conversation/use-stop-run";
-import { useReviewStore } from "@/features/review/review-state";
-import { useDeleteConversation } from "@/features/sessions/delete-conversation";
+import { useConversationPlace } from "@/features/conversation/use-conversation-place";
 import { ConnectionIndicator } from "@/features/sidebar/connection-indicator";
-import { canStartIn } from "@/features/sidebar/sidebar-model";
-import { useFolder } from "@/features/sidebar/use-overview";
 import { agentStatus, STATUS_LABEL } from "@/lib/agent-status";
 import { formatCost, formatSeconds, formatTokens } from "@/lib/time";
 import { useElapsed } from "@/lib/use-elapsed";
 import { cn } from "@/lib/utils";
 import { useConversation } from "@/store/context";
-import { selectIsRunning, selectSubagentSpend, selectWorking } from "@/store/selectors";
+import { selectSubagentSpend, selectWorking } from "@/store/selectors";
 import { phoneScrimClass, phoneSheetClass, SheetGrabber } from "./bottom-sheet";
-import { RoundButton } from "./phone-header";
-import { useConversationPlace } from "./use-conversation-place";
 import { useSheetBack } from "./use-sheet-back";
 
 /** A read-only fact (mockup `.sheet-head p`): its glyph in the lead column, 13px muted text. */
@@ -53,65 +37,37 @@ function InfoLine({ lead, children }: { lead: ReactNode; children: ReactNode }) 
   );
 }
 
-const Sep = () => <span className="-mx-1 text-faint-foreground">·</span>;
-
-/** The context meter (mockup `.mini-bar`), in the status bar's tones (`contextTone`). */
-function ContextMeter({ percent }: { percent: number }) {
-  return (
-    <span
-      data-testid="context-bar"
-      className="h-1 w-10 shrink-0 overflow-hidden rounded-full bg-input"
-    >
-      <span
-        className={cn("block h-full rounded-full", contextTone(percent))}
-        style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
-      />
-    </span>
-  );
-}
-
 /**
  * An action row (mockup `.act`): 48px, its icon in the lead column, › when it goes to another
- * page; `danger` in the error text colour.
+ * page; `danger` in the error text colour. Rows that stay on the
+ * page close the sheet first; the others leave it to the navigation (`useSheetBack`).
  */
-function Action({
-  icon: Icon,
-  lead,
-  label,
-  navigates = false,
-  danger = false,
-  disabled = false,
-  onSelect,
-}: {
-  icon?: LucideIcon;
-  lead?: ReactNode;
-  label: string;
-  navigates?: boolean;
-  danger?: boolean;
-  disabled?: boolean;
-  onSelect(): void;
-}) {
+function Action({ item, close }: { item: SessionMenuItem; close(): void }) {
+  const Icon = item.icon;
   return (
     <li className="relative not-first:before:absolute not-first:before:top-0 not-first:before:right-4 not-first:before:left-11 not-first:before:h-px not-first:before:bg-border">
       <button
         type="button"
-        disabled={disabled}
-        onClick={onSelect}
+        disabled={item.disabled}
+        onClick={() => {
+          if (!item.navigates) close();
+          item.run();
+        }}
         className={cn(
           "flex h-12 w-full items-center gap-3 px-4 text-left text-[length:var(--fs-body)] leading-5 outline-none active:bg-chip focus-visible:bg-chip disabled:opacity-50",
-          danger && "text-status-error-text",
+          item.danger && "text-status-error-text",
         )}
       >
         <span
           className={cn(
             "flex w-4 shrink-0 justify-center",
-            danger ? "text-status-error-text" : "text-muted-foreground",
+            item.danger ? "text-status-error-text" : "text-muted-foreground",
           )}
         >
-          {Icon ? <Icon aria-hidden className="size-(--ic-row)" /> : lead}
+          <Icon aria-hidden className="size-(--ic-row)" />
         </span>
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        {navigates && (
+        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+        {item.navigates && (
           <ChevronRightIcon aria-hidden className="size-(--ic-row) text-faint-foreground" />
         )}
       </button>
@@ -157,34 +113,21 @@ export function SessionSheet({
 
 /** The sheet's content, mounted only while it shows, so a closed sheet follows no state. */
 function SessionSheetBody({ close }: { close(): void }) {
-  const navigate = useNavigate();
   const agentId = useConversation((s) => s.agentId);
   const conversation = useConversationAgent();
   const { agent } = conversation;
   const title = useConversationTitle(conversation.session);
   const place = useConversationPlace(conversation);
   const working = useConversation(selectWorking);
-  const running = useConversation(selectIsRunning);
   const elapsed = useElapsed(useConversation((s) => (working ? s.live.run.startedAt : undefined)));
   const dirty = useConversation((s) => s.gitStatus?.dirty === true);
   const usage = useConversation((s) => s.stats?.contextUsage);
   const cost = useConversation((s) => s.stats?.cost);
   const subagentSpend = useConversation(selectSubagentSpend);
   const ready = useConversation((s) => s.hydrated && s.agent.status === "ready");
-  const folder = useFolder(agent.cwd);
   const openSheet = useConversationUi((s) => s.openSheet);
-  const start = useOpenAgent();
-  const { confirm } = useDeleteConversation();
-  const { stop } = useStopRun();
-  const status = working ? "working" : agentStatus(agent);
-
-  const action = (kind: ActionSheet) => () => {
-    close();
-    openSheet(agentId, kind);
-  };
-  const go = (to: "/agents/$agentId/diff" | "/agents/$agentId/tree") => () => {
-    void navigate({ to, params: { agentId } });
-  };
+  const { items, stop } = useSessionMenuItems();
+  const status = agentStatus(agent, working);
 
   return (
     <>
@@ -192,7 +135,7 @@ function SessionSheetBody({ close }: { close(): void }) {
       <div className="px-4 pb-4">
         <SheetTitle className="text-xl leading-7 font-semibold break-words">{title}</SheetTitle>
         <SheetDescription className="sr-only">Session details and actions</SheetDescription>
-        <InfoLine lead={working ? <WorkingDots /> : <StatusDot status={status} />}>
+        <InfoLine lead={status === "working" ? <WorkingDots /> : <StatusDot status={status} />}>
           <span>{STATUS_LABEL[status]}</span>
           {elapsed !== undefined && (
             <>
@@ -217,7 +160,10 @@ function SessionSheetBody({ close }: { close(): void }) {
           type="button"
           aria-label="Session stats"
           disabled={!ready}
-          onClick={action("stats")}
+          onClick={() => {
+            close();
+            openSheet(agentId, "stats");
+          }}
           className="block w-full rounded-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:bg-chip"
         >
           <InfoLine lead={<GaugeIcon aria-hidden className="size-(--ic-meta)" />}>
@@ -248,66 +194,14 @@ function SessionSheetBody({ close }: { close(): void }) {
         </div>
       </div>
       <ActionCard>
-        <Action
-          icon={GitCompareIcon}
-          label="Review changes"
-          navigates
-          onSelect={() => {
-            useReviewStore.getState().setTab(agentId, "changes");
-            go("/agents/$agentId/diff")();
-          }}
-        />
-        <Action
-          icon={ListTreeIcon}
-          label="Session tree"
-          navigates
-          onSelect={go("/agents/$agentId/tree")}
-        />
-        <Action icon={GitForkIcon} label="Fork" disabled={!ready} onSelect={action("fork")} />
-        <Action
-          icon={PencilLineIcon}
-          label="Rename"
-          disabled={!ready}
-          onSelect={action("rename")}
-        />
-        <Action icon={ShrinkIcon} label="Compact" disabled={!ready} onSelect={action("compact")} />
-        <Action
-          icon={SquarePenIcon}
-          label="New conversation in this folder"
-          disabled={!canStartIn(folder) || start.isPending}
-          onSelect={() => {
-            close();
-            if (folder) start.mutate({ cwd: folder.cwd });
-          }}
-        />
-        <Action
-          icon={SlidersHorizontalIcon}
-          label="Settings"
-          navigates
-          onSelect={() => void navigate({ to: "/settings" })}
-        />
-        <Action
-          icon={Trash2Icon}
-          label="Delete conversation"
-          danger
-          onSelect={() => {
-            close();
-            confirm({ agent }, title);
-          }}
-        />
+        {items.map((item) => (
+          <Action key={item.id} item={item} close={close} />
+        ))}
       </ActionCard>
-      {running && (
+      {stop && (
         <div className="mt-3">
           <ActionCard>
-            <Action
-              lead={<span aria-hidden className="size-3 rounded-xs bg-current" />}
-              label="Stop run"
-              danger
-              onSelect={() => {
-                close();
-                void stop();
-              }}
-            />
+            <Action item={stop} close={close} />
           </ActionCard>
         </div>
       )}

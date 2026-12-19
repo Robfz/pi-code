@@ -3,11 +3,11 @@ import {
   useConversationAgent,
   useConversationTitle,
 } from "@/features/conversation/use-conversation-agent";
+import { useConversationPlace } from "@/features/conversation/use-conversation-place";
 import { useConversation } from "@/store/context";
 import { selectWorking } from "@/store/selectors";
 import { PhoneBackButton, PhoneHeader, PhoneTitle } from "./phone-header";
 import { useSessionMenu } from "./session-sheet";
-import { useConversationPlace } from "./use-conversation-place";
 
 /**
  * The phone conversation's header (mockup screens B and C): back, the title over `repo · branch`

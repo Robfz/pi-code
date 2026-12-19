@@ -67,6 +67,7 @@ async function renderApp({ desktop }: { desktop: boolean }) {
   stubFetch((call) => {
     if (call.url === "/api/agents/a1/snapshot")
       return [200, makeSnapshot({ agent: makeAgent({ id: "a1" }), transcript: TRANSCRIPT })];
+    if (call.url === "/api/agents/a1/git/diff") return [200, { oldRev: "abc", files: [] }];
     if (call.url === "/api/agents/a1/files/content") {
       const params = new URLSearchParams(call.search);
       const path = params.get("path") ?? "";

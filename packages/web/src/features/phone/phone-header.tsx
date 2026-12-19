@@ -1,35 +1,8 @@
-import { Link, type LinkProps, useCanGoBack, useRouter } from "@tanstack/react-router";
+import { Link, type LinkProps, useLocation, useRouter } from "@tanstack/react-router";
 import { ChevronLeftIcon } from "lucide-react";
-import { Slot } from "radix-ui";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
+import { RoundButton } from "@/components/round-button";
 import { cn } from "@/lib/utils";
-
-/**
- * The phone shell's round buttons (mockup `.icon-btn`): `--btn` across on a `--chip` tint with a
- * 20px icon; `quiet` drops the tint for a muted icon.
- */
-export function RoundButton({
-  className,
-  asChild = false,
-  quiet = false,
-  ...props
-}: ComponentProps<"button"> & { asChild?: boolean; quiet?: boolean }) {
-  const Comp = asChild ? Slot.Root : "button";
-  return (
-    <Comp
-      data-slot="round-button"
-      className={cn(
-        "inline-flex size-(--btn) shrink-0 items-center justify-center rounded-full outline-none transition-[background-color,transform] duration-(--t-fast) ease-standard focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-(--ic-btn) [&_svg]:shrink-0",
-        quiet
-          ? "text-muted-foreground hover:bg-chip hover:text-foreground"
-          : "bg-chip text-foreground hover:bg-[color-mix(in_oklab,var(--chip),var(--foreground)_6%)]",
-        className,
-      )}
-      {...(asChild ? {} : { type: "button" as const })}
-      {...props}
-    />
-  );
-}
 
 /**
  * The phone shell's header (mockup `.ph-header`): `--header-h` tall under the top safe area, its
@@ -88,35 +61,42 @@ export function PhoneTitle({
 type BackFallback = Pick<LinkProps, "to" | "params" | "search">;
 
 /**
- * Going back as the phone header's back button does: `goBack` returns to the previous in-app
- * entry (`history.back()`, so going back doesn't grow the history) while `canGoBack`, or, when the
- * app opened on this page, replaces this entry with `fallback`.
+ * Going back as the phone header's back button does: `goBack` returns `depth` in-app entries
+ * (`history.go(-depth)`, so going back doesn't grow the history) while that many lie below this
+ * one (`canGoBack`), or else replaces this entry with `fallback`.
  */
-export function useGoBack(fallback: BackFallback): { canGoBack: boolean; goBack(): void } {
+export function useGoBack(
+  fallback: BackFallback,
+  depth = 1,
+): { canGoBack: boolean; goBack(): void } {
   const router = useRouter();
-  const canGoBack = useCanGoBack();
+  const index = useLocation({ select: (location) => location.state.__TSR_index });
+  const canGoBack = index >= depth;
   return {
     canGoBack,
     goBack: () => {
-      if (canGoBack) router.history.back();
+      if (canGoBack) router.history.go(-depth);
       else void router.navigate({ ...(fallback as LinkProps), replace: true });
     },
   };
 }
 
 /**
- * The phone header's back button (`useGoBack`). Without a previous entry it's a link to
+ * The phone header's back button (`useGoBack`). Without the entries to go back to it's a link to
  * `fallback` that replaces this entry: pushing would leave this page under the fallback, where
  * the fallback's own back button would return to it.
  */
 export function PhoneBackButton({
   fallback,
   label = "Back",
+  depth,
 }: {
   fallback: BackFallback;
   label?: string;
+  /** The entries back goes, 1 by default. */
+  depth?: number;
 }) {
-  const { canGoBack, goBack } = useGoBack(fallback);
+  const { canGoBack, goBack } = useGoBack(fallback, depth);
   if (canGoBack) {
     return (
       <RoundButton aria-label={label} onClick={goBack}>

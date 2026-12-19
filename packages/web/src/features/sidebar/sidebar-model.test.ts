@@ -8,7 +8,6 @@ import {
   allRows,
   buildSidebarGroups,
   folderOf,
-  folderTabs,
   hiddenMarks,
   liveBranch,
   rowOpenable,
@@ -518,78 +517,6 @@ describe("activeRows", () => {
       const missing = sessions.map((s) => (s.file === "f-wt" ? { ...s, layout: wt(true) } : s));
       expect(keys([inWt, other], missing)).toEqual(["wt", "other"]);
     });
-  });
-});
-
-describe("folderTabs", () => {
-  const repo = "/home/me/pi-code";
-  const main = `${repo}/main`;
-  const layout = (role: "container" | "main" | "worktree", missing = false) => ({
-    repo,
-    role,
-    main,
-    worktrees: repo,
-    ...(missing ? { missing: true as const } : {}),
-  });
-  const tabs = (args: Parameters<typeof buildSidebarGroups>[0], cwd: string) =>
-    folderTabs(buildSidebarGroups(args), cwd).map((r) => r.key);
-
-  it("lists the rows of each folder kind: plain folder, main checkout, worktree, container", () => {
-    const args = {
-      agents: [
-        makeAgent({ id: "plain", cwd: "/home/me/notes" }),
-        makeAgent({ id: "main", cwd: main, layout: layout("main") }),
-        makeAgent({ id: "wt", cwd: `${repo}/spike`, layout: layout("worktree") }),
-        makeAgent({ id: "legacy", cwd: repo, layout: layout("container") }),
-      ],
-      sessions: [
-        session({ file: "s-main", cwd: main, layout: layout("main") }),
-        session({ file: "s-legacy", cwd: repo, layout: layout("container") }),
-      ],
-    };
-    expect(tabs(args, "/home/me/notes")).toEqual(["plain"]);
-    expect(tabs(args, main)).toEqual(["main", "s-main"]);
-    expect(tabs(args, `${repo}/spike`)).toEqual(["wt"]);
-    expect(tabs(args, repo)).toEqual(["legacy", "s-legacy"]);
-    expect(tabs(args, "/home/me/elsewhere")).toEqual([]);
-  });
-
-  it("orders by creation, an agent's from its session, else its start; ties by key", () => {
-    const agents = [
-      // Restarted on day 9 into a session created on day 1.
-      makeAgent({ id: "restarted", startedAt: at(9), sessionFile: "f-old" }),
-      // No session file listed yet: its start counts.
-      makeAgent({ id: "fresh", startedAt: at(5) }),
-      makeAgent({ id: "b-tie", startedAt: at(3) }),
-    ];
-    const sessions = [
-      session({ file: "f-old", createdAt: at(1), lastPromptAt: at(10) }),
-      session({ file: "a-tie", createdAt: at(3) }),
-      session({ file: "free", createdAt: at(4), lastPromptAt: at(11) }),
-    ];
-    const cwd = "/home/me/project";
-    expect(tabs({ agents, sessions }, cwd)).toEqual([
-      "restarted",
-      "a-tie",
-      "b-tie",
-      "free",
-      "fresh",
-    ]);
-    // Prompting and restarting again move nothing; a new conversation comes last.
-    const later = [
-      { ...agents[0], startedAt: at(12) } as AgentInfo,
-      ...agents.slice(1),
-      makeAgent({ id: "new", startedAt: at(13) }),
-    ];
-    const prompted = sessions.map((s) => ({ ...s, lastPromptAt: at(14) }));
-    expect(tabs({ agents: later, sessions: prompted }, cwd)).toEqual([
-      "restarted",
-      "a-tie",
-      "b-tie",
-      "free",
-      "fresh",
-      "new",
-    ]);
   });
 });
 
