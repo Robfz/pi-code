@@ -12,8 +12,10 @@ import { copyText } from "@/lib/clipboard";
 import { DESKTOP_QUERY } from "@/lib/use-media-query";
 import { type Density, useUiPrefs } from "@/store/ui-prefs";
 import { stubMatchMedia } from "@/test/dom-stubs";
+import { makeAgent } from "@/test/fixtures";
 import { hydratedStore, renderWithStore } from "@/test/render";
 import { Transcript as TranscriptView } from "./transcript";
+import { FILE_ROWS } from "./turn-footer";
 
 vi.mock("@/lib/clipboard", () => ({ copyText: vi.fn(async () => true) }));
 
@@ -103,19 +105,105 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const files = () => screen.getByTestId("turn-files");
+const fileRows = () =>
+  within(files())
+    .queryAllByTestId("turn-file")
+    .map((row) => row.textContent);
+
 describe("TurnFooter", () => {
-  it("shows duration, cost and files under a finished turn", async () => {
+  it("shows duration, cost and Copy under a finished turn", async () => {
     await renderTranscript(WORKED);
-    expect(footerText()).toBe("1m 4s · $0.123 · 2 files+4−1");
-    const chip = screen.getByTestId("turn-files");
-    expect(within(chip).getByText("+4")).toHaveClass("text-diff-add");
-    expect(within(chip).getByText("−1")).toHaveClass("text-diff-del");
-    expect(footer()).toHaveClass("text-xs", "text-faint-foreground");
+    expect(footerText()).toBe("1m 4s · $0.123 Copy");
+    expect(footer()).toHaveClass("text-meta", "text-faint-foreground");
   });
 
   it("leaves the duration out in Compact", async () => {
     await renderTranscript(WORKED, { density: "compact" });
-    expect(footerText()).toBe("$0.123 · 2 files+4−1");
+    expect(footerText()).toBe("$0.123 Copy");
+  });
+});
+
+describe("FilesCard", () => {
+  it("lists the changed files above the footer, their shared folder once", async () => {
+    await renderTranscript(WORKED);
+    expect(within(files()).getByText("Changed files")).toBeInTheDocument();
+    expect(within(files()).getByText("src")).toBeInTheDocument();
+    // Written first, then the edit; each with its counts, zero sides left out.
+    expect(fileRows()).toEqual(["Wnew.txt+3", "Ma.ts+1−1"]);
+    expect(within(files()).getByText("+4")).toHaveClass("text-diff-add-text");
+    expect(within(files()).getAllByText("−1")[0]).toHaveClass("text-diff-del-text");
+    expect(files().compareDocumentPosition(footer())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("shows each file's folder when they don't share one", async () => {
+    await renderTranscript([
+      user("go", 0),
+      assistant(
+        [
+          call("w1", "write", { path: "a/one.txt", content: "x" }),
+          call("w2", "write", { path: "b/two.txt", content: "y" }),
+        ],
+        { stopReason: "toolUse", timestamp: 1_000 },
+      ),
+      result("w1", "write"),
+      result("w2", "write"),
+      assistant([text("ok")], { timestamp: 2_000 }),
+    ]);
+    expect(fileRows()).toEqual(["Wone.txta+1", "Wtwo.txtb+1"]);
+  });
+
+  it(`lists ${FILE_ROWS} files, then counts the rest`, async () => {
+    const paths = Array.from({ length: FILE_ROWS + 2 }, (_, i) => `f${i}.txt`);
+    await renderTranscript([
+      user("go", 0),
+      assistant(
+        paths.map((path, i) => call(`w${i}`, "write", { path, content: "x" })),
+        { stopReason: "toolUse", timestamp: 1_000 },
+      ),
+      ...paths.map((_, i) => result(`w${i}`, "write")),
+      assistant([text("ok")], { timestamp: 2_000 }),
+    ]);
+    expect(fileRows()).toHaveLength(FILE_ROWS);
+    expect(within(files()).getByRole("button", { name: "2 more files" })).toBeInTheDocument();
+  });
+
+  it("the overflow row opens the review pane's Changes tab on desktop", async () => {
+    stubMatchMedia((query) => query === DESKTOP_QUERY);
+    const paths = Array.from({ length: FILE_ROWS + 1 }, (_, i) => `f${i}.txt`);
+    const { agentId } = await renderTranscript([
+      user("go", 0),
+      assistant(
+        paths.map((path, i) => call(`w${i}`, "write", { path, content: "x" })),
+        { stopReason: "toolUse", timestamp: 1_000 },
+      ),
+      ...paths.map((_, i) => result(`w${i}`, "write")),
+      assistant([text("ok")], { timestamp: 2_000 }),
+    ]);
+    await userEvent.setup().click(within(files()).getByRole("button", { name: "1 more file" }));
+    expect(useReviewStore.getState().reviews[agentId]).toMatchObject({
+      paneOpen: true,
+      tab: "changes",
+    });
+  });
+
+  it("lists a file once whether a tool gave its path absolute or relative to the cwd", async () => {
+    const cwd = makeAgent().cwd;
+    await renderTranscript([
+      user("go", 0),
+      assistant(
+        [
+          call("w1", "write", { path: `${cwd}/src/a.ts`, content: "x" }),
+          call("e1", "edit", { path: "src/a.ts", edits: [] }),
+        ],
+        { stopReason: "toolUse", timestamp: 1_000 },
+      ),
+      result("w1", "write"),
+      result("e1", "edit", { patch: "@@ -1,1 +1,1 @@\n-x\n+y\n" }),
+      assistant([text("ok")], { timestamp: 2_000 }),
+    ]);
+    expect(fileRows()).toHaveLength(1);
+    expect(fileRows()[0]).toContain("a.ts");
   });
 
   it("formats seconds, the cost above a dollar and a single file", async () => {
@@ -129,12 +217,13 @@ describe("TurnFooter", () => {
       result("w1", "write"),
       assistant([text("ok")], { timestamp: 11_000, durationMs: 1_400, ...cost(0.5) }),
     ]);
-    expect(footerText()).toBe("12s · $1.50 · 1 file+1−0");
+    expect(footerText()).toBe("12s · $1.50 Copy");
+    expect(fileRows()).toEqual(["Wa.txt+1"]);
   });
 
-  it("has no files chip without edits or writes, and no duration without a user message", async () => {
+  it("has no files card without edits or writes, and no duration without a user message", async () => {
     await renderTranscript([assistant([text("Hello")], { timestamp: 5_000, ...cost(0.01) })]);
-    expect(footerText()).toBe("$0.010");
+    expect(footerText()).toBe("$0.010 Copy");
     expect(screen.queryByTestId("turn-files")).toBeNull();
   });
 
@@ -177,11 +266,11 @@ describe("TurnFooter", () => {
     expect(within(pending).queryByTestId("turn-footer")).toBeNull();
   });
 
-  it("the chip opens the review pane's Changes tab on desktop", async () => {
+  it("Review changes opens the review pane's Changes tab on desktop", async () => {
     stubMatchMedia((query) => query === DESKTOP_QUERY);
     const { agentId, router } = await renderTranscript(WORKED);
     useReviewStore.getState().setTab(agentId, "files");
-    await userEvent.setup().click(screen.getByTestId("turn-files"));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Review changes" }));
     expect(useReviewStore.getState().reviews[agentId]).toMatchObject({
       paneOpen: true,
       tab: "changes",
@@ -189,10 +278,10 @@ describe("TurnFooter", () => {
     expect(router.state.location.pathname).toBe("/");
   });
 
-  it("the chip navigates to the diff page on phone", async () => {
+  it("a file row navigates to the diff page on phone", async () => {
     stubMatchMedia(() => false);
     const { agentId, router } = await renderTranscript(WORKED);
-    await userEvent.setup().click(screen.getByTestId("turn-files"));
+    await userEvent.setup().click(within(files()).getAllByTestId("turn-file")[0] as HTMLElement);
     await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/agents/${agentId}/diff`));
     expect(useReviewStore.getState().reviews[agentId]).toMatchObject({
       paneOpen: false,

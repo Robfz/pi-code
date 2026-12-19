@@ -1,5 +1,6 @@
-import { BrainIcon } from "lucide-react";
+import { LightbulbIcon } from "lucide-react";
 import { CollapsibleRow } from "@/components/collapsible-row";
+import { WorkingDots } from "@/components/working-dots";
 import { formatSeconds } from "@/lib/time";
 import { useConversation } from "@/store/context";
 import { useRowOpen } from "@/store/ui-prefs";
@@ -48,8 +49,8 @@ export function Thinking({
     return (
       <CollapsibleRow
         data-testid="thinking"
-        icon={<BrainIcon />}
-        label={<span className="font-medium text-foreground">Thought (redacted)</span>}
+        icon={<LightbulbIcon />}
+        label={<span className="font-medium text-subtle-foreground">Thought (redacted)</span>}
       />
     );
   }
@@ -61,17 +62,15 @@ export function Thinking({
       data-testid="thinking"
       open={open}
       onOpenChange={setOpen}
-      icon={<BrainIcon />}
+      icon={live ? <WorkingDots /> : <LightbulbIcon />}
       label={
         live ? (
           <span className="shimmer font-medium">Thinking</span>
         ) : (
           <>
-            <span className="font-medium text-foreground">Thought</span>
+            <span className="font-medium text-subtle-foreground">Thought</span>
             {durationMs !== undefined && (
-              <span className="text-muted-foreground tabular-nums">
-                for {formatSeconds(durationMs)}
-              </span>
+              <span className="tabular-nums">for {formatSeconds(durationMs)}</span>
             )}
           </>
         )
@@ -80,15 +79,14 @@ export function Thinking({
         preview ? (
           <div
             data-testid="thinking-preview"
-            className="-mt-0.5 mb-1 truncate pl-[22px] text-sm text-faint-foreground"
+            className="-mt-2 mb-1 truncate pr-(--inset) pl-(--label-col) text-sm text-faint-foreground"
           >
             {preview}
           </div>
         ) : undefined
       }
-      bodyClassName="lg:pl-0"
     >
-      <div className="mt-0.5 mb-2.5 ml-1.5 border-l border-input py-0.5 pl-[15px] text-sm leading-[1.6] whitespace-pre-wrap break-words text-muted-foreground">
+      <div className="pr-10 pb-2 pl-(--label-col) text-sm whitespace-pre-wrap break-words text-muted-foreground">
         {text.trim()}
       </div>
     </CollapsibleRow>

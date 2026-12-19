@@ -70,9 +70,9 @@ describe("SidebarStrip", () => {
     ];
     await renderStrip(agents(5, (index) => statuses[index] ?? {}));
     const tint = (index: number) => entries()[index]?.querySelector("span");
-    expect(tint(0)).toHaveClass("text-status-input");
-    expect(tint(1)).toHaveClass("text-status-error");
-    expect(tint(2)).toHaveClass("text-status-done");
+    expect(tint(0)).toHaveClass("text-status-input-text");
+    expect(tint(1)).toHaveClass("text-status-error-text");
+    expect(tint(2)).toHaveClass("text-status-done-text");
     expect(tint(3)).toHaveClass("text-status-idle");
     const working = entries()[4] as HTMLElement;
     expect(working).toHaveTextContent("5");

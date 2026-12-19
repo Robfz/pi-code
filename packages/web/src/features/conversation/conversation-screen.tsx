@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ReviewPane } from "@/features/review/review-pane";
 import { useReviewStore } from "@/features/review/review-state";
 import { useIsDesktop } from "@/lib/use-media-query";
+import { ScrollRootContext } from "@/lib/use-near-viewport";
 import { cn } from "@/lib/utils";
 import { useConversation } from "@/store/context";
 import { selectActiveBranch } from "@/store/selectors";
@@ -98,16 +99,18 @@ export function ConversationScreen() {
             desktop && "@container-size",
           )}
         >
-          <div
-            ref={contentRef}
-            data-testid="transcript-column"
-            className={cn(column, "relative gap-4 py-4 lg:py-8")}
-          >
-            {desktop && <ConversationOutline scrollRef={scrollRef} scrollTo={follow.scrollTo} />}
-            <Transcript />
-            <LiveSection />
-            <AgentStatePanel />
-          </div>
+          <ScrollRootContext.Provider value={scrollRef}>
+            <div
+              ref={contentRef}
+              data-testid="transcript-column"
+              className={cn(column, "relative gap-4 py-4 lg:py-8")}
+            >
+              {desktop && <ConversationOutline scrollRef={scrollRef} scrollTo={follow.scrollTo} />}
+              <Transcript />
+              <LiveSection />
+              <AgentStatePanel />
+            </div>
+          </ScrollRootContext.Provider>
         </div>
         <div
           data-testid="composer-column"

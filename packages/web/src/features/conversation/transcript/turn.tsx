@@ -5,6 +5,7 @@ import { CollapsibleRow } from "@/components/collapsible-row";
 import { Badge } from "@/components/ui/badge";
 import { formatSeconds } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { useConversationCwd } from "@/store/context";
 import { type Step, type Turn, turnStats } from "@/store/turns";
 import { useRowOpen, useUiPrefs } from "@/store/ui-prefs";
 import { AssistantText, StopReasonNotice } from "./assistant-message";
@@ -20,14 +21,18 @@ import {
 import { useLiveSteps } from "./live-steps";
 import { Thinking } from "./thinking";
 import { ToolCallSlot } from "./tool-call-slot";
-import { TurnFooter } from "./turn-footer";
+import { FilesCard, TurnFooter } from "./turn-footer";
 import { UserMessageView } from "./user-message";
 
 const StepView = memo(function StepView({ step }: { step: Step }) {
   switch (step.kind) {
     case "text":
       return (
-        <div className="my-3 first:mt-0 last:mb-0">
+        // Beside a step line text keeps close; after a diff card it takes the block gap.
+        <div
+          data-slot="text-step"
+          className="my-(--tx-step-gap) first:mt-0 last:mb-0 [[data-slot=tool-step]:has(>[data-slot=diff-card])+&]:mt-(--tx-gap)"
+        >
           <AssistantText text={step.text} streaming={step.streaming} />
         </div>
       );
@@ -44,23 +49,31 @@ const StepView = memo(function StepView({ step }: { step: Step }) {
       );
     case "tool":
       return (
-        <ToolCallSlot
-          toolCallId={step.toolCallId}
-          toolName={step.toolName}
-          args={step.args}
-          argsText={step.argsText}
-          streaming={step.streaming}
-        />
+        // Rows sit flush; a finished edit's diff card is a block, spaced as text is.
+        <div
+          data-slot="tool-step"
+          className="min-w-0 [&:has(>[data-slot=diff-card])]:my-(--tx-step-gap) [[data-slot=text-step]+&:has(>[data-slot=diff-card])]:mt-(--tx-gap)"
+        >
+          <ToolCallSlot
+            toolCallId={step.toolCallId}
+            toolName={step.toolName}
+            args={step.args}
+            argsText={step.argsText}
+            streaming={step.streaming}
+          />
+        </div>
       );
     case "stop":
       return (
-        <div className="my-2">
+        <div className="my-(--tx-step-gap)">
           <StopReasonNotice message={step.message} />
         </div>
       );
     case "entry": {
       const content = renderEntry(step.entry);
-      return content && <div className="my-3 min-w-0 first:mt-0 last:mb-0">{content}</div>;
+      return (
+        content && <div className="my-(--tx-step-gap) min-w-0 first:mt-0 last:mb-0">{content}</div>
+      );
     }
   }
 });
@@ -132,12 +145,12 @@ function WorkedRow({ durationMs, children }: { durationMs?: number; children: Re
       onOpenChange={setOpen}
       icon={<ListChecksIcon />}
       label={
-        <span data-slot="row-verb" className="font-[450] text-muted-foreground">
+        <span data-slot="row-verb" className="font-medium text-muted-foreground">
           {durationMs === undefined ? "Worked" : `Worked for ${formatSeconds(durationMs)}`}
         </span>
       }
     >
-      <div className="pb-1">{children}</div>
+      {children}
     </CollapsibleRow>
   );
 }
@@ -207,7 +220,8 @@ export const TurnView = memo(function TurnView({
     const committed = new Set(turn.steps.map((step) => step.key));
     return [...turn.steps, ...live.steps.filter((step) => !committed.has(step.key))];
   }, [turn.steps, live.steps]);
-  const stats = useMemo(() => turnStats(turn), [turn]);
+  const cwd = useConversationCwd();
+  const stats = useMemo(() => turnStats(turn, cwd), [turn, cwd]);
   const committedFailures = useMemo(() => failedToolCalls(turn.entries), [turn.entries]);
   const failed = useMemo(
     () =>
@@ -237,14 +251,18 @@ export const TurnView = memo(function TurnView({
       data-testid={live.active ? "live-turn" : "turn"}
       data-turn-id={turn.id}
       className={cn(
-        // `content-visibility` clips painting to this box; the margin it bleeds into keeps rows'
-        // hover backgrounds and focus rings, which reach past the column, whole.
+        // `content-visibility` clips painting to this box; the margin it bleeds into keeps focus
+        // rings whole.
         "group/turn -mx-3 min-w-0 px-3",
         !live.active && "[contain-intrinsic-size:auto_400px] [content-visibility:auto]",
+        // What the live turn adds fades in and rises; what it showed before it went live stays
+        // put. Not its user message: the pending one animates instead, and its committed copy
+        // replaces it without a second fade.
+        live.active && "motion-safe:[&>:not([data-prompt-id])]:enter-on-mount",
       )}
     >
       {turn.user && (
-        <div data-prompt-id={turn.id} className="mb-[18px]">
+        <div data-prompt-id={turn.id} className="mb-(--tx-turn-gap)">
           {userLabel !== undefined && <EntryLabel entryId={turn.id} label={userLabel} />}
           <UserMessageView message={turn.user} pending={pending} />
         </div>
@@ -252,7 +270,16 @@ export const TurnView = memo(function TurnView({
       <StepLabels.Provider value={stepLabels}>
         <TurnBody durationMs={stats.durationMs} steps={steps} live={live.active} failed={failed} />
       </StepLabels.Provider>
-      {finished && <TurnFooter stats={stats} />}
+      {finished && stats.files && (
+        <div className="mt-(--tx-gap)">
+          <FilesCard files={stats.files} />
+        </div>
+      )}
+      {finished && (
+        <div className="mt-(--tx-step-gap)">
+          <TurnFooter stats={stats} />
+        </div>
+      )}
     </section>
   );
 });

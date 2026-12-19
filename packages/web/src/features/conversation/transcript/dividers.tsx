@@ -27,7 +27,7 @@ export function SummaryDivider({
         </>
       }
     >
-      <div className="mt-1 mb-2 rounded-lg bg-muted/40 px-3 py-2">
+      <div className="mb-2 rounded-16 bg-fill px-(--inset) py-3">
         <Markdown text={summary} />
       </div>
     </CollapsibleRow>

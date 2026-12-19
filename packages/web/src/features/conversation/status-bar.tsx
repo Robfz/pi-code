@@ -18,12 +18,8 @@ export function contextCells(percent: number | null | undefined): number {
 function ContextBar({ percent }: { percent: number | null | undefined }) {
   const filled = contextCells(percent);
   const known = percent !== null && percent !== undefined;
-  const tone =
-    known && percent >= 80
-      ? "bg-status-error"
-      : known && percent >= 60
-        ? "bg-status-input"
-        : "bg-muted-foreground";
+  // Amber is kept for "needs input": the bar is neutral until it turns red.
+  const tone = known && percent >= 80 ? "bg-status-error" : "bg-muted-foreground";
   return (
     <span
       data-testid="context-bar"
@@ -31,13 +27,13 @@ function ContextBar({ percent }: { percent: number | null | undefined }) {
       className="flex items-center gap-1.5"
       title={known ? `Context ${Math.round(percent)}%` : "Context usage unknown"}
     >
-      <span className="flex gap-0.5">
+      <span className="flex gap-1">
         {Array.from({ length: CONTEXT_CELLS }, (_, i) => (
           <span
             // biome-ignore lint/suspicious/noArrayIndexKey: fixed cells
             key={i}
             data-cell={i < filled ? "filled" : "empty"}
-            className={cn("h-2 w-[7px] rounded-[2px]", i < filled ? tone : "bg-input")}
+            className={cn("size-2 rounded-full", i < filled ? tone : "bg-input")}
           />
         ))}
       </span>
@@ -58,8 +54,7 @@ export function RunIndicator() {
       data-testid="run-indicator"
       className="flex shrink-0 items-center gap-1.5 text-foreground sm:hidden"
     >
-      <LoaderCircleIcon aria-hidden className="size-[11px] animate-spin text-muted-foreground" />{" "}
-      Working
+      <LoaderCircleIcon aria-hidden className="size-3 animate-spin text-muted-foreground" /> Working
     </span>
   );
 }
@@ -87,7 +82,7 @@ export function StatusBar() {
     <div className="flex flex-col gap-1">
       <div
         data-testid="status-bar"
-        className="flex h-[30px] min-w-0 items-center gap-[9px] px-0.5 text-xs whitespace-nowrap text-faint-foreground tabular-nums lg:gap-2.5 lg:px-1.5"
+        className="flex h-8 min-w-0 items-center gap-2 px-0.5 text-xs whitespace-nowrap text-faint-foreground tabular-nums lg:gap-3 lg:px-1.5"
       >
         {cwd !== "" && (
           <span
@@ -102,7 +97,7 @@ export function StatusBar() {
         {git?.branch && (
           <span data-testid="status-branch" className="flex min-w-0 items-center gap-1.5">
             <GitBranchIcon className="size-3 shrink-0" />
-            <span className="truncate font-mono text-[11.5px] text-muted-foreground">
+            <span className="truncate font-mono text-micro text-muted-foreground">
               {git.branch}
             </span>
             {git.dirty && (
@@ -111,7 +106,7 @@ export function StatusBar() {
                 role="img"
                 aria-label="uncommitted changes"
                 title="Uncommitted changes"
-                className="size-1.5 shrink-0 rounded-full bg-status-input"
+                className="size-1.5 shrink-0 rounded-full bg-muted-foreground"
               />
             )}
           </span>

@@ -92,7 +92,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               }}
             />
           )}
-          <div className="flex min-h-dvh overflow-x-clip bg-background text-foreground">
+          <div className="flex min-h-dvh overflow-x-clip bg-page text-foreground">
             {desktop && (
               <aside
                 id={SIDEBAR_ID}

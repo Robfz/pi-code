@@ -37,7 +37,7 @@ export function PrHeader({ agentId, pr }: { agentId: string; pr: PrAttachment })
         {state.label}
       </span>
       {isOutdated(pr) && (
-        <span className="flex shrink-0 items-center gap-1 text-status-input">
+        <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
           Outdated ·
           <Button
             size="xs"

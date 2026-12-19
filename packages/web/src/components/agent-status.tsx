@@ -19,13 +19,13 @@ const DOT: Record<Exclude<AgentStatusKind, "working" | "closed">, string> = {
 };
 
 const BADGE: Record<AgentStatusKind, { icon: LucideIcon; className: string }> = {
-  input: { icon: MessageCircleQuestionIcon, className: "text-status-input" },
+  input: { icon: MessageCircleQuestionIcon, className: "text-status-input-text" },
   working: {
     icon: LoaderCircleIcon,
     className: "text-status-working [&>svg]:text-muted-foreground",
   },
-  failed: { icon: CircleXIcon, className: "text-status-error" },
-  finished: { icon: CircleCheckIcon, className: "text-status-done" },
+  failed: { icon: CircleXIcon, className: "text-status-error-text" },
+  finished: { icon: CircleCheckIcon, className: "text-status-done-text" },
   closed: { icon: CircleDashedIcon, className: "text-muted-foreground" },
   idle: { icon: CircleIcon, className: "text-muted-foreground" },
 };

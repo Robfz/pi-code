@@ -200,7 +200,7 @@ function ThemeSection() {
 }
 
 /** Colour roles a palette's swatch shows, read from its own `data-palette` scope. */
-const SWATCH = ["bg-primary", "bg-link", "bg-status-done", "bg-ultraspawn"];
+const SWATCH = ["bg-brand", "bg-link", "bg-status-done", "bg-ultraspawn"];
 
 function PaletteSection() {
   const palette = useUiPrefs((s) => s.palette);

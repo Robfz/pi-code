@@ -157,6 +157,38 @@ describe("StatusBar", () => {
     expect(screen.getByTestId("context-bar")).toHaveAttribute("data-filled", "0");
   });
 
+  it("keeps amber for needs-input: the dirty dot is muted", async () => {
+    stubFetch();
+    await renderWithStore(
+      <StatusBar />,
+      hydratedStore({ gitStatus: { branch: "main", dirty: true } }),
+    );
+    const dirty = screen.getByTestId("status-dirty");
+    expect(dirty).toHaveClass("bg-muted-foreground");
+    expect(dirty).not.toHaveClass("bg-status-input");
+  });
+
+  it.each([
+    [45, "bg-muted-foreground"],
+    [70, "bg-muted-foreground"],
+    [85, "bg-status-error"],
+  ])("the context bar at %i%% fills with %s, never amber", async (percent, tone) => {
+    stubFetch();
+    await renderWithStore(
+      <StatusBar />,
+      hydratedStore({
+        state: state(),
+        stats: stats({ contextUsage: { tokens: 0, contextWindow: 200_000, percent } }),
+      }),
+    );
+    const filled = screen.getByTestId("context-bar").querySelectorAll('[data-cell="filled"]');
+    expect(filled.length).toBeGreaterThan(0);
+    for (const cell of filled) {
+      expect(cell).toHaveClass(tone);
+      expect(cell).not.toHaveClass("bg-status-input");
+    }
+  });
+
   it("clean repo: no dirty dot", async () => {
     stubFetch();
     await renderWithStore(

@@ -89,13 +89,19 @@ export function fixtureEditPatch(): string {
   return patch;
 }
 
-/** What a tool row shows (`ToolRow`): its icon's lucide name, verb, target, meta and tail. */
+/**
+ * What a tool row shows (`ToolRow`): its icon's lucide name (`"working-dots"` while it runs), verb,
+ * target, meta and tail.
+ */
 export function rowParts(row: HTMLElement) {
   const head = row.firstElementChild as HTMLElement;
   const slot = (name: string) => head.querySelector<HTMLElement>(`[data-slot="${name}"]`);
   const svg = slot("row-icon")?.querySelector("svg");
+  const dots = slot("row-icon")?.querySelector('[data-slot="working-dots"]');
   return {
-    icon: [...(svg?.classList ?? [])].find((c) => c.startsWith("lucide-"))?.slice("lucide-".length),
+    icon: dots
+      ? "working-dots"
+      : [...(svg?.classList ?? [])].find((c) => c.startsWith("lucide-"))?.slice("lucide-".length),
     verb: slot("row-verb")?.textContent ?? undefined,
     shimmer: slot("row-verb")?.classList.contains("shimmer") ?? false,
     target: slot("row-target")?.textContent ?? undefined,

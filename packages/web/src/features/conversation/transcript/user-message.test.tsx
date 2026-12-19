@@ -10,21 +10,30 @@ const skillBlock = (name: string) =>
   `<skill name="${name}" location="/skills/${name}/SKILL.md">\nReferences are relative to /skills/${name}.\n\n# Steps\nRead the diff.\n</skill>`;
 
 describe("UserMessageView", () => {
-  it("is a full-width box, not a right-aligned bubble", async () => {
+  it("is a bubble on the right edge, as wide as its text up to --bubble-max", async () => {
     await renderWithStore(<UserMessageView message={{ content: "hello" }} />, hydratedStore());
     const box = screen.getByTestId("user-message");
-    expect(box).toHaveClass("w-full", "bg-user-message", "rounded-[10px]", "text-prose");
-    expect(box).not.toHaveClass("ml-auto");
-    expect(box.className).not.toMatch(/max-w-/);
+    expect(box).toHaveClass(
+      "ml-auto",
+      "w-fit",
+      "max-w-(--bubble-max)",
+      "bg-user-message",
+      "rounded-24",
+      "text-prose",
+    );
     expect(box).not.toHaveClass("opacity-70");
+    expect(box.className).not.toMatch(/animate-enter/);
   });
 
-  it("shows a pending message at 70% opacity", async () => {
+  it("shows a pending message at 70% opacity, fading in", async () => {
     await renderWithStore(
       <UserMessageView message={{ content: "on its way" }} pending />,
       hydratedStore(),
     );
-    expect(screen.getByTestId("user-message")).toHaveClass("opacity-70");
+    expect(screen.getByTestId("user-message")).toHaveClass(
+      "opacity-70",
+      "motion-safe:animate-enter",
+    );
   });
 
   it("renders leading file blocks as collapsed rows above the typed text", async () => {

@@ -65,6 +65,17 @@ export interface ToolRenderer {
   Body: ComponentType<ToolRendererProps>;
   /** Expanded while running (Balanced): `bash` and the fallback renderer only. */
   expandWhileRunning?: boolean;
+  /**
+   * A finished call's change to a file (`edit`, `write`): the call then shows as a diff card
+   * instead of a row. `undefined` keeps the row.
+   */
+  diff?(props: ToolRendererProps): ToolDiff | undefined;
+}
+
+/** A unified patch of one file and the file's path as the tool was given it. */
+export interface ToolDiff {
+  patch: string;
+  path: string;
 }
 
 type Matcher = (toolName: string) => boolean;

@@ -23,10 +23,7 @@ export function CustomMessageView({
     );
   }
   return (
-    <div
-      data-testid="custom-message"
-      className="rounded-lg border border-dashed bg-card/30 px-3 py-2"
-    >
+    <div data-testid="custom-message" className="rounded-12 bg-fill px-(--inset) py-3">
       <div className="mb-1 flex items-center gap-1.5 text-xs text-muted-foreground">
         <PuzzleIcon className="size-3.5" />
         <span className="font-mono">{customType}</span>

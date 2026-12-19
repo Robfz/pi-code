@@ -25,12 +25,12 @@ function Status({ bash, running }: { bash: BashView; running: boolean }) {
   if (running) return <span className="shimmer shrink-0">running…</span>;
   if (bash.cancelled) return <span className="shrink-0 text-muted-foreground">cancelled</span>;
   if (bash.exitCode === undefined || bash.exitCode === 0) return null;
-  return <span className="shrink-0 text-status-error tabular-nums">exit {bash.exitCode}</span>;
+  return <span className="shrink-0 text-status-error-text tabular-nums">exit {bash.exitCode}</span>;
 }
 
 /**
- * `!` / `!!` command: command and a non-zero exit code over its output (open unless long); muted
- * when `!!`.
+ * `!` / `!!` command: command and a non-zero exit code over its output, which is open while the
+ * command runs and after a failure unless long; muted when `!!`.
  */
 export function BashExecutionView({
   bash,
@@ -42,16 +42,17 @@ export function BashExecutionView({
   const output = bash.output.replace(/\n$/, "");
   const lines = output === "" ? 0 : output.split("\n").length;
   const hasBody = lines > 0 || bash.truncated;
+  const failed = bash.cancelled || (bash.exitCode !== undefined && bash.exitCode !== 0);
   return (
     <CollapsibleRow
       data-testid="bash-execution"
       data-excluded={bash.excludeFromContext ? "true" : undefined}
       className={cn(bash.excludeFromContext && "opacity-60")}
       icon={<SquareTerminalIcon />}
-      defaultOpen={running || lines <= COLLAPSE_LINES}
+      defaultOpen={running || (failed && lines <= COLLAPSE_LINES)}
       label={
         <>
-          <code className="min-w-0 truncate font-mono text-[12.5px] text-subtle-foreground">
+          <code className="min-w-0 truncate font-mono text-mono text-subtle-foreground">
             {bash.excludeFromContext ? "!! " : "$ "}
             {bash.command}
           </code>
@@ -60,9 +61,9 @@ export function BashExecutionView({
       }
     >
       {hasBody && (
-        <div className="mt-0.5 mb-2 flex flex-col gap-2 rounded-lg border bg-card px-3 py-2.5">
+        <div className="mb-2 flex flex-col gap-2 rounded-16 bg-fill px-(--inset) py-3">
           {lines > 0 && (
-            <pre className="max-h-96 overflow-auto font-mono text-[12.5px] leading-[1.6] whitespace-pre-wrap break-words text-subtle-foreground">
+            <pre className="max-h-96 overflow-auto font-mono text-mono whitespace-pre-wrap break-words text-subtle-foreground">
               {output}
             </pre>
           )}

@@ -307,7 +307,11 @@ describe("ChangesView", () => {
       const app = await fileRow("src/lib/app.ts");
       expect(toggles()).toEqual(["true", "true"]);
       await waitFor(() => expect(screen.getAllByTestId("diff-viewer")).toHaveLength(2));
-      expect(within(app).getByTitle("Modified")).toHaveTextContent("M");
+      const modified = within(app).getByTitle("Modified");
+      expect(modified).toHaveTextContent("M");
+      // Amber is kept for "needs input".
+      expect(modified).toHaveClass("text-muted-foreground");
+      expect(modified).not.toHaveClass("text-status-input");
       expect(within(app).getByTitle("src/lib/app.ts")).toHaveTextContent("src/lib/app.ts");
       expect(within(await fileRow("notes.txt")).getByTitle("old.txt → notes.txt")).toBeVisible();
       expect(screen.getByText("2 files")).toBeInTheDocument();

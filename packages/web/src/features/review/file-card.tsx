@@ -42,11 +42,7 @@ type FileStatus = GitFileDiff["status"];
 const STATUS: Record<FileStatus, { letter: string; label: string; className: string }> = {
   added: { letter: "A", label: "Added", className: "bg-diff-add/12 text-diff-add" },
   untracked: { letter: "U", label: "Untracked", className: "bg-diff-add/12 text-diff-add" },
-  modified: {
-    letter: "M",
-    label: "Modified",
-    className: "bg-status-input/12 text-status-input",
-  },
+  modified: { letter: "M", label: "Modified", className: "bg-muted text-muted-foreground" },
   deleted: { letter: "D", label: "Deleted", className: "bg-diff-del/12 text-diff-del" },
   renamed: { letter: "R", label: "Renamed", className: "bg-muted text-muted-foreground" },
 };
@@ -57,7 +53,7 @@ export function StatusBadge({ status }: { status: FileStatus }) {
     <span
       title={label}
       className={cn(
-        "inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] font-mono text-[10px] leading-none font-semibold",
+        "inline-flex size-4 shrink-0 items-center justify-center rounded-full font-mono text-micro leading-none font-semibold",
         className,
       )}
     >

@@ -21,7 +21,7 @@ export function Transcript() {
   );
   const shown = pendingTurn ? [...turns, pendingTurn] : turns.length > 0 ? turns : [EMPTY_TURN];
   return (
-    <div data-testid="transcript" className="flex min-w-0 flex-col gap-10">
+    <div data-testid="transcript" className="flex min-w-0 flex-col gap-(--tx-turn-gap)">
       {shown.map((turn, index) => (
         <TurnView
           key={turn.id}

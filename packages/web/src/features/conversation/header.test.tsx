@@ -362,7 +362,10 @@ describe("ConversationHeader side-pane toggle", () => {
     const toggle = await screen.findByRole("button", {
       name: "Toggle side pane, uncommitted changes",
     });
-    expect(within(toggle).getByTestId("pane-dirty")).toBeInTheDocument();
+    const dot = within(toggle).getByTestId("pane-dirty");
+    // Amber is kept for "needs input".
+    expect(dot).toHaveClass("bg-muted-foreground");
+    expect(dot).not.toHaveClass("bg-status-input");
   });
 });
 

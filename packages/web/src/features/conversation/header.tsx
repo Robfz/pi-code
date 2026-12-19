@@ -13,13 +13,13 @@ import { useConversation, useLive } from "@/store/context";
 import { selectSessionName } from "@/store/selectors";
 import { ConversationTabs } from "./conversation-tabs";
 
-/** The status-input dot on the side-pane toggle while the working tree has uncommitted changes. */
+/** The muted dot on the side-pane toggle while the working tree has uncommitted changes. */
 function DirtyDot() {
   return (
     <span
       aria-hidden
       data-testid="pane-dirty"
-      className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-status-input"
+      className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-muted-foreground"
     />
   );
 }

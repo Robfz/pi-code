@@ -1,6 +1,7 @@
-import { TelescopeIcon } from "lucide-react";
+import { CompassIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { CollapsibleRow } from "@/components/collapsible-row";
+import { WorkingDots } from "@/components/working-dots";
 import { useConversation } from "@/store/context";
 import { isActive, toolStatus } from "@/store/tool-status";
 import { useRowOpen } from "@/store/ui-prefs";
@@ -13,7 +14,7 @@ type ToolStep = Extract<ExplorationGroup["steps"][number], { kind: "tool" }>;
 function ChildCurator({ toolCallId }: { toolCallId: string }) {
   const url = useConversation((s) => s.live.curator[toolCallId]);
   return url ? (
-    <div className="flex py-1 lg:pl-[22px]">
+    <div className="flex py-1 pl-(--label-col)">
       <CuratorButton url={url} />
     </div>
   ) : null;
@@ -21,7 +22,8 @@ function ChildCurator({ toolCallId }: { toolCallId: string }) {
 
 /**
  * Consecutive exploration calls as one row: "Exploring · Reading foo.ts" while a call runs,
- * then "Explored 3 files, 2 searches"; `children` (the calls' rows) in its body.
+ * then "Explored 3 files, 2 searches"; `children` (the calls' rows) in its body, indented so
+ * their icons sit on the group's label column.
  */
 export function ExplorationGroupRow({
   group,
@@ -45,7 +47,7 @@ export function ExplorationGroupRow({
       data-status={running ? "running" : "done"}
       open={open}
       onOpenChange={setOpen}
-      icon={<TelescopeIcon />}
+      icon={running ? <WorkingDots /> : <CompassIcon />}
       label={
         running ? (
           <span data-slot="row-verb" className="shimmer min-w-0 truncate font-medium">
@@ -53,10 +55,10 @@ export function ExplorationGroupRow({
           </span>
         ) : (
           <>
-            <span data-slot="row-verb" className="shrink-0 font-medium text-foreground">
+            <span data-slot="row-verb" className="shrink-0 font-medium text-subtle-foreground">
               Explored
             </span>
-            <span data-slot="row-meta" className="min-w-0 truncate text-muted-foreground">
+            <span data-slot="row-meta" className="min-w-0 truncate">
               {groupCountLabel(tools)}
             </span>
           </>
@@ -64,7 +66,7 @@ export function ExplorationGroupRow({
       }
       collapsed={tools.map((step) => <ChildCurator key={step.key} toolCallId={step.toolCallId} />)}
     >
-      <div className="pb-1">{children}</div>
+      <div className="pl-(--lead-span)">{children}</div>
     </CollapsibleRow>
   );
 }

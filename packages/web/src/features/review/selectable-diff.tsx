@@ -27,6 +27,12 @@ export interface SelectableDiffProps
   onAdded?(): void;
   /** New-side lines to mark and scroll to; a new `nonce` scrolls again. */
   highlight?: FileTarget;
+  /**
+   * What a pending selection belongs to, `patch` by default: a new key clears it. A preview
+   * passes the whole patch it starts, whose lines are the same, so a selection survives switching
+   * between the two.
+   */
+  selectionKey?: string;
 }
 
 function pendingRange({ side, anchor, end = anchor }: PendingSelection): LineSelection {
@@ -44,6 +50,7 @@ export function SelectableDiff({
   toReference,
   onAdded,
   highlight,
+  selectionKey,
   ...viewer
 }: SelectableDiffProps) {
   const owner = useId();
@@ -52,8 +59,9 @@ export function SelectableDiff({
   const pending = useLineSelection((s) => (s.pending?.owner === owner ? s.pending : null));
 
   // A new patch can shift its lines.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: cleared when the patch changes
-  useEffect(() => () => useLineSelection.getState().clear(owner), [owner, viewer.patch]);
+  const key = selectionKey ?? viewer.patch;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cleared when the key changes
+  useEffect(() => () => useLineSelection.getState().clear(owner), [owner, key]);
 
   const add = (selection: LineSelection) => {
     const text = referenceText(toReference(selection));

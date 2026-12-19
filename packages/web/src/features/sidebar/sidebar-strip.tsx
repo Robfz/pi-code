@@ -13,9 +13,9 @@ import { useOverviewGroups } from "./use-overview";
 
 /** The colour of an Active entry's number, by status. */
 const TINT: Partial<Record<AgentStatusKind, string>> = {
-  input: "text-status-input",
-  failed: "text-status-error",
-  finished: "text-status-done",
+  input: "text-status-input-text",
+  failed: "text-status-error-text",
+  finished: "text-status-done-text",
   idle: "text-status-idle",
 };
 

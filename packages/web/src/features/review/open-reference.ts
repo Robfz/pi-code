@@ -28,6 +28,21 @@ export function useOpenReference(): (ref: CodeRef) => void {
   );
 }
 
+/** Opens the Changes tab: in the review pane on desktop, on the review page on phones. */
+export function useOpenChanges(): () => void {
+  const agentId = useConversation((s) => s.agentId);
+  const desktop = useIsDesktop();
+  const navigate = useNavigate();
+  return useCallback(() => {
+    const review = useReviewStore.getState();
+    if (desktop) review.openPane(agentId, "changes");
+    else {
+      review.setTab(agentId, "changes");
+      void navigate({ to: "/agents/$agentId/diff", params: { agentId } });
+    }
+  }, [agentId, desktop, navigate]);
+}
+
 /**
  * Opens PR `number`'s tab (`docs/design/10-pr-review.md`, "Opening a PR"), sending the agent
  * nothing, in the review pane on desktop, on the review page on phones. A PR not open in the

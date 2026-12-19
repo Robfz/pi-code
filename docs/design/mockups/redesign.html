@@ -1,0 +1,1748 @@
+<!doctype html>
+<html lang="en" data-palette="neutral" data-theme="dark" data-tabbar="off" data-screen="inbox">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#141312">
+<title>pi-code — redesign (mockup v2)</title>
+<style>
+/*
+  pi-code redesign mockup · v2
+  ─────────────────────────────
+  1. Tokens          primitives (space, type, radius, icon, motion) + palettes
+  2. Base            reset, icon sizes, motion primitives
+  3. Components      layout-agnostic, shared by both shells:
+                     .icon-btn .chip .li(.lead/.label/.end) .st .session-row .tile
+                     transcript: .tx .bubble .prose .step .out .diff-card .files-card .live .foot
+                     .composer[data-variant=pill|card] .queued .sheet .tabbar
+  4. Shells          .phone-shell (inbox → conversation → review, + sheet) · .desktop-shell (sidebar + main + review)
+                     Shells own layout and set the density tokens components read.
+  5. Stage           mockup chrome: controls, phone/desktop frames, <600px full-viewport mode
+
+  Alignment lines (phone, 412 wide)          Alignment lines (desktop)
+    A  = 16  --gutter: page edge, prose,       sidebar: 16 lead column (rows, search icon, presence
+             bubble/card/composer edges                 dot), 44 text column (titles, section labels,
+    B  = 32  A + --inset: every icon inside             search text, footer name), 264 right edge
+             a card or line item (steps,       transcript: col, col+16 (B), col+44 (C), col−16 (B')
+             status dots, section-label icons, header title sits on col (max(16, centred column))
+             tile icon discs, sheet meta,      composer status starts at col+52 (after the + button)
+             inbox subtitle dots, bullets)     review open: the sidebar folds away, main and review
+    C  = 60  B + --lead-span: every label next share the width
+             to a B icon; section labels; inbox subtitle; list text; longest bubble edge
+    T  = 72  chrome only: header title, compact inbox title, composer text
+    right: 396 (A, outer edges), 380 (B', every trailing meta / chevron inside a card or line),
+           356 (step meta and everything inside an expanded step body)
+    Exception — inbox tiles: the tile label sits on B (32 / 228), stacked under the icon disc whose
+    left edge it shares, not on C: a tile has no lead column beside its label. Tile counts end on
+    B' (380) and on 184 (the left tile's B').
+    Selected state, one convention (inbox tiles, sidebar filters, Review toggle): accent-soft fill +
+    accent-text; a tile's icon disc goes solid accent.
+    Floating composer card (desktop) sits 16 from the panel corner: a floating, shadowed surface,
+    not a nested one, so the inner = outer − padding rule does not apply.
+*/
+
+/* ═════════════════════════ 1. Tokens ═════════════════════════ */
+:root {
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, monospace;
+
+  /* space — 4px grid. Every margin / padding / gap uses one of these. */
+  --s-1: 4px;  --s-2: 8px;  --s-3: 12px; --s-4: 16px;
+  --s-5: 20px; --s-6: 24px; --s-7: 28px; --s-8: 32px;
+
+  /* type — size / line box. Line boxes are multiples of 4 so blocks stay on grid. */
+  --fs-micro: 12px;  --lh-micro: 16px;
+  --fs-meta: 13px;   --lh-meta: 16px;
+  --fs-ui: 14px;     --lh-ui: 20px;
+  --fs-step: 15px;   --lh-step: 20px;
+  --fs-body: 16px;   --lh-body: 24px;   /* prose, bubble, composer */
+  --fs-row: 16px;    --lh-row: 20px;    /* list titles */
+  --fs-title: 17px;  --lh-title: 20px;  /* header titles */
+  --fs-sheet: 20px;  --lh-sheet: 28px;
+  --fs-count: 24px;  --lh-count: 24px;
+  --fs-large: 30px;  --lh-large: 36px;
+  --fs-mono: 12.5px; --lh-mono: 20px;   /* every mono block, file name and step command; inline code is .875em */
+
+  /* status colours: --amber/--green/--red fill dots, bars and tints; --*-text are the ≥4.5:1 text
+     versions. Amber means "needs you" only. --*-soft are the tinted backgrounds (halo, icon discs),
+     derived here from each palette's status colour. */
+  --amber-soft: color-mix(in oklab, var(--amber) 20%, transparent);
+  --green-soft: color-mix(in oklab, var(--green) 20%, transparent);
+
+  /* radius scale — only these. Nested: inner = outer − padding. */
+  --r-8: 8px; --r-12: 12px; --r-16: 16px; --r-24: 24px; --r-full: 999px;
+
+  /* icon sizes by context */
+  --ic-btn: 20px;   /* round buttons, tab bar */
+  --ic-row: 16px;   /* list rows, steps, cards */
+  --ic-meta: 14px;  /* chips, section labels, meta text */
+
+  /* line-item anatomy: lead column + gap → text column */
+  --lead: 16px;
+  --lead-gap: var(--s-3);
+  --lead-span: calc(var(--lead) + var(--lead-gap));   /* 28 */
+
+  --ease: cubic-bezier(.2, .7, .2, 1);
+  --ease-sheet: cubic-bezier(.2, .85, .25, 1);
+  --t-enter: 220ms;
+
+  /* device chrome (overridden in full-viewport phone mode) */
+  --sat: 36px;          /* status bar */
+  --sab: 16px;          /* gesture nav */
+  --tab-h: 0px;         /* floating tab bar when toggled on */
+}
+
+/* ── Neutral · dark (default) — warm grays, subtle blue accent ── */
+[data-palette="neutral"][data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: oklch(0.12 0.003 70);
+  --bg: oklch(0.145 0.004 70);
+  --glow: none;
+  --panel: oklch(0.207 0.005 70);
+  --fill: oklch(0.25 0.006 70);
+  --card: oklch(0.245 0.006 70);
+  --raised: oklch(0.272 0.006 70);
+  --sheet: oklch(0.228 0.006 70);
+  --tint: oklch(0.98 0.01 80 / 0.065);
+  --tint-2: oklch(0.98 0.01 80 / 0.11);
+  --hairline: oklch(0.98 0.01 80 / 0.075);
+  --fg: oklch(0.95 0.004 80);
+  --fg-2: oklch(0.87 0.006 80);
+  --muted: oklch(0.71 0.009 75);
+  --faint: oklch(0.60 0.009 75);
+  --accent: oklch(0.62 0.085 255);
+  --accent-fg: oklch(0.99 0.005 250);
+  --accent-text: oklch(0.80 0.065 255);
+  --accent-soft: oklch(0.62 0.085 255 / 0.2);
+  --bubble: oklch(0.29 0.022 255);
+  --amber: oklch(0.81 0.14 75);
+  --green: oklch(0.76 0.14 155);
+  --red: oklch(0.69 0.18 25);
+  --amber-text: var(--amber);
+  --green-text: var(--green);
+  --red-text: oklch(0.72 0.17 25);
+  --add-bg: oklch(0.76 0.14 155 / 0.12);
+  --del-bg: oklch(0.69 0.18 25 / 0.12);
+  --scrim: oklch(0.05 0 0 / 0.6);
+  --shadow-float: 0 14px 34px -10px oklch(0 0 0 / 0.65), 0 2px 6px oklch(0 0 0 / 0.3);
+  --c-str: oklch(0.82 0.09 70);
+  --c-tag: oklch(0.78 0.09 235);
+  --c-attr: oklch(0.80 0.08 310);
+  --c-fn: oklch(0.83 0.09 190);
+}
+/* ── Neutral · light ── */
+[data-palette="neutral"][data-theme="light"] {
+  color-scheme: light;
+  --canvas: oklch(0.90 0.004 80);
+  --bg: oklch(0.958 0.004 80);
+  --glow: none;
+  --panel: oklch(0.995 0.002 80);
+  --fill: oklch(0.918 0.005 80);
+  --card: oklch(0.965 0.004 80);
+  --raised: oklch(1 0 0);
+  --sheet: oklch(0.995 0.002 80);
+  --tint: oklch(0.25 0.01 70 / 0.055);
+  --tint-2: oklch(0.25 0.01 70 / 0.09);
+  --hairline: oklch(0.25 0.01 70 / 0.09);
+  --fg: oklch(0.22 0.008 70);
+  --fg-2: oklch(0.33 0.008 70);
+  --muted: oklch(0.50 0.01 70);
+  --faint: oklch(0.535 0.01 70);   /* ≥ 4.5:1 on --panel at 13px */
+  --accent: oklch(0.52 0.085 255);
+  --accent-fg: oklch(0.99 0.005 250);
+  --accent-text: oklch(0.47 0.09 255);
+  --accent-soft: oklch(0.52 0.085 255 / 0.11);
+  --bubble: oklch(0.93 0.018 255);
+  --amber: oklch(0.70 0.15 65);
+  --green: oklch(0.60 0.13 155);
+  --red: oklch(0.57 0.20 25);
+  --amber-text: oklch(0.52 0.13 60);
+  --green-text: oklch(0.50 0.12 155);
+  --red-text: oklch(0.52 0.19 25);
+  --add-bg: oklch(0.60 0.13 155 / 0.11);
+  --del-bg: oklch(0.57 0.20 25 / 0.09);
+  --scrim: oklch(0.2 0.01 70 / 0.32);
+  --shadow-float: 0 12px 30px -12px oklch(0.3 0.02 70 / 0.28), 0 1px 4px oklch(0.3 0.02 70 / 0.10), 0 0 0 1px var(--hairline);
+  --c-str: oklch(0.52 0.12 55);
+  --c-tag: oklch(0.48 0.13 252);
+  --c-attr: oklch(0.50 0.13 315);
+  --c-fn: oklch(0.47 0.09 200);
+}
+/* ── Galaxy · dark — One UI colours: navy-black, wallpaper glow, One UI blue ── */
+[data-palette="galaxy"][data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #06070b;
+  --bg: #0b0c12;
+  --glow: radial-gradient(ellipse 130% 55% at 72% 0%, #2a2350 0%, rgb(42 35 80 / 0.35) 35%, transparent 62%),
+          radial-gradient(ellipse 90% 40% at 0% 100%, rgb(26 33 72 / 0.55) 0%, transparent 70%);
+  --panel: #14151d;
+  --fill: #1b1c24;
+  --card: #1d1e28;
+  --raised: #23242e;
+  --sheet: #1b1c24;
+  --tint: rgb(255 255 255 / 0.06);
+  --tint-2: rgb(255 255 255 / 0.1);
+  --hairline: rgb(255 255 255 / 0.07);
+  --fg: #f2f2f6;
+  --fg-2: #d5d6df;
+  --muted: #a6a7b4;
+  --faint: #7a7c8c;
+  --accent: #3e91ff;
+  --accent-fg: #ffffff;
+  --accent-text: #6eabff;
+  --accent-soft: rgb(62 145 255 / 0.17);
+  --bubble: #1c2a3f;
+  --amber: #ffb547;
+  --green: #3fd08f;
+  --red: #ff5f5f;
+  --amber-text: var(--amber);
+  --green-text: var(--green);
+  --red-text: #ff7070;
+  --add-bg: rgb(63 208 143 / 0.11);
+  --del-bg: rgb(255 95 95 / 0.11);
+  --scrim: rgb(3 4 10 / 0.6);
+  --shadow-float: 0 14px 36px -10px rgb(0 0 0 / 0.75), 0 2px 6px rgb(0 0 0 / 0.35);
+  --c-str: #f5c07a;
+  --c-tag: #7fb4ff;
+  --c-attr: #c6a4ff;
+  --c-fn: #6fd6e0;
+}
+/* ── Galaxy · light ── */
+[data-palette="galaxy"][data-theme="light"] {
+  color-scheme: light;
+  --canvas: #e4e4ec;
+  --bg: #f6f6fa;
+  --glow: radial-gradient(ellipse 130% 55% at 72% 0%, #e6e0ff 0%, rgb(230 224 255 / 0.4) 35%, transparent 62%);
+  --panel: #ffffff;
+  --fill: #ffffff;
+  --card: #f3f3f8;
+  --raised: #ffffff;
+  --sheet: #ffffff;
+  --tint: rgb(24 24 60 / 0.05);
+  --tint-2: rgb(24 24 60 / 0.085);
+  --hairline: rgb(24 24 60 / 0.08);
+  --fg: #17171d;
+  --fg-2: #34353e;
+  --muted: #6b6c79;
+  --faint: #717282;   /* ≥ 4.5:1 on --panel at 13px */
+  --accent: #3e91ff;
+  --accent-fg: #ffffff;
+  --accent-text: #1f6fe0;
+  --accent-soft: rgb(62 145 255 / 0.12);
+  --bubble: #e2edff;
+  --amber: #f09a00;
+  --green: #16a86a;
+  --red: #e5484d;
+  --amber-text: #a35f00;
+  --green-text: #0b7a4b;
+  --red-text: #c8323a;
+  --add-bg: rgb(22 168 106 / 0.1);
+  --del-bg: rgb(229 72 77 / 0.08);
+  --scrim: rgb(20 20 40 / 0.3);
+  --shadow-float: 0 12px 30px -12px rgb(40 40 90 / 0.28), 0 1px 4px rgb(40 40 90 / 0.08), 0 0 0 1px var(--hairline);
+  --c-str: #b4561c;
+  --c-tag: #1f6fe0;
+  --c-attr: #8a3fd1;
+  --c-fn: #0f7c86;
+}
+
+/* ═════════════════════════ 2. Base ═════════════════════════ */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; }
+body {
+  background: var(--canvas);
+  color: var(--fg);
+  font-family: var(--font-ui); font-size: var(--fs-ui); line-height: var(--lh-ui);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; }
+textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+code, .mono { font-family: var(--font-mono); }
+
+.ic { width: var(--ic-btn); height: var(--ic-btn); flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.ic.row  { width: var(--ic-row);  height: var(--ic-row); }
+.ic.meta { width: var(--ic-meta); height: var(--ic-meta); stroke-width: 2; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.add { color: var(--green-text); font-weight: 500; }
+.del { color: var(--red-text); font-weight: 500; }
+b.add, b.del { font-variant-numeric: tabular-nums; }
+.sep { color: var(--faint); }
+
+/* pressed feedback */
+.press { transition: transform 120ms var(--ease), background-color 160ms var(--ease), opacity 160ms; }
+.press:active { transform: scale(.97); }
+
+/* motion primitives */
+@keyframes enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.anim > * { animation: enter var(--t-enter) var(--ease) both; animation-delay: calc(min(var(--i, 0), 10) * 45ms); }
+
+/* working dots: 3 × 4px + 2 × 2px = 16px, exactly one lead column */
+.dots { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.dots i { width: 4px; height: 4px; border-radius: var(--r-full); background: var(--accent); animation: dot 1.1s ease-in-out infinite; }
+.dots i:nth-child(2) { animation-delay: .15s; }
+.dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes dot { 0%, 80%, 100% { opacity: .5; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+
+.shimmer {
+  background: linear-gradient(90deg, var(--muted) 0%, var(--fg) 45%, var(--muted) 70%) 0 0 / 220% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: shimmer 2.2s linear infinite;
+}
+@keyframes shimmer { from { background-position: 120% 0; } to { background-position: -100% 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+  .dots i { opacity: 1 !important; transform: none !important; }
+  .st[data-s="working"]::before { box-shadow: 0 0 0 var(--s-1) color-mix(in oklab, var(--accent) 25%, transparent) !important; }
+  .shimmer { animation: none; background: none; color: var(--fg-2); }
+}
+
+/* ═════════════════════════ 3. Components (shell-agnostic) ═════════════════════════
+   Components read density tokens set by the shell:
+     --btn        round button diameter          phone 44 · desktop 36
+     --row-1      one-line row height            phone 44 · desktop 36
+     --row-sub    nested (sub) row height        phone 32 · desktop 28
+     --row-pad-x / --row-pad-y  session-row padding
+     --inset      content inset inside cards     16 both
+     --chip-h / --chip-px  chip height / side padding   phone 36/12 · desktop 32/8
+     --fs-row-t / --fs-row-m / --fs-step         row title / row meta / step label size
+*/
+
+/* ── 3.1 Round icon button ── */
+.icon-btn {
+  width: var(--btn); height: var(--btn); flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--r-full); color: var(--fg);
+  background: var(--fill);
+}
+.icon-btn:active { background: var(--tint-2); }
+.icon-btn[data-tone="ghost"] { background: transparent; color: var(--muted); }
+.icon-btn[data-tone="ghost"]:hover { background: var(--tint); color: var(--fg); }
+.icon-btn[data-tone="tint"] { background: var(--tint); }
+.icon-btn[data-tone="accent"] { background: var(--accent); color: var(--accent-fg); }
+.icon-btn[data-tone="accent"] .ic { stroke-width: 2.3; }
+.icon-btn[data-tone="inverse"] { background: var(--fg); color: var(--bg); }
+.stop-glyph { width: var(--s-3); height: var(--s-3); border-radius: 3px; background: currentColor; }
+.icon-btn .avatar { width: 100%; height: 100%; border-radius: var(--r-full); display: grid; place-items: center; background: linear-gradient(135deg, var(--accent-soft), var(--tint-2)); font-weight: 600; font-size: var(--fs-ui); }
+
+/* ── 3.2 Chip — filter (with count), picker (with chevron), toggle. data-size="btn" = round-button height ── */
+.chip {
+  height: var(--chip-h); min-width: 0; flex: none;
+  display: inline-flex; align-items: center; gap: var(--s-2);
+  padding-inline: var(--chip-px);
+  border-radius: var(--r-full); background: var(--tint);
+  font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--fg-2); white-space: nowrap;
+}
+.chip[data-size="btn"] { height: var(--btn); padding-inline: var(--s-4); font-size: var(--fs-ui); }
+.chip:hover { background: var(--tint-2); }
+.chip > span { overflow: hidden; text-overflow: ellipsis; }
+.chip .ic { color: var(--muted); }
+.chip b { font-weight: 600; color: var(--fg); font-variant-numeric: tabular-nums; }
+/* status-toned chip icons (desktop filters) — same tones as the inbox tiles */
+.chip[data-tone="working"] .ic { color: var(--accent-text); }
+.chip[data-tone="input"] .ic { color: var(--amber-text); }
+.chip[data-tone="done"] .ic { color: var(--green-text); }
+/* selected = accent-soft fill + accent-text (one convention: inbox tiles, sidebar filters, Review toggle) */
+.chip[aria-pressed="true"], .chip[aria-pressed="true"] :is(.ic, b) { color: var(--accent-text); }
+.chip[aria-pressed="true"] { background: var(--accent-soft); }
+
+/* ── 3.3 Line item: the one-line anatomy shared by step lines, live line, file rows,
+         sheet info/action rows, sub rows and section labels.
+         [lead 16][gap 12][label ……][end: meta · trailing]                        ── */
+.li {
+  width: 100%; min-width: 0; min-height: var(--row-1);
+  display: flex; align-items: center; gap: var(--lead-gap);
+}
+.li > .lead { width: var(--lead); height: var(--lead); flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--faint); }
+.li > .label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.li > .end { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: var(--s-2); color: var(--faint); font-size: var(--fs-meta); line-height: var(--lh-meta); font-variant-numeric: tabular-nums; }
+.li > .end .ic { color: var(--faint); }
+
+/* status glyph (sits in a lead column) */
+.st::before { content: ""; width: var(--s-2); height: var(--s-2); border-radius: var(--r-full); }
+.st[data-s="input"]::before { background: var(--amber); box-shadow: 0 0 0 var(--s-1) var(--amber-soft); }
+.st[data-s="working"]::before { background: var(--accent); animation: halo 1.6s var(--ease) infinite; }
+.st[data-s="error"]::before { background: var(--red); }
+/* done is a check, not a dot: green and amber must not be the only difference */
+.st[data-s="done"]::before {
+  width: var(--s-3); height: var(--s-3); border-radius: 0; background: var(--green);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.st[data-s="idle"]::before { box-shadow: inset 0 0 0 1.5px var(--faint); }
+@keyframes halo {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 40%, transparent); }
+  60% { box-shadow: 0 0 0 var(--s-1) color-mix(in oklab, var(--accent) 12%, transparent); }
+}
+
+/* section label — text on the row title column; an optional icon (.lead) sits in the rows' status column */
+.sec { min-height: var(--lh-ui); padding-inline: calc(var(--row-pad-x) + var(--lead-span)) var(--row-pad-x); font-size: var(--fs-meta); line-height: var(--lh-ui); font-weight: 600; color: var(--muted); }
+.sec:has(> .lead) { padding-left: var(--row-pad-x); }
+.sec > .end { font-weight: 400; font-size: var(--fs-micro); }
+
+/* ── 3.4 Session row — two lines, status column aligned to the title line.
+         Title gets the full width; the meta line holds  text … · diffstat ……… time  (text truncates first). ── */
+.session-row {
+  position: relative; width: 100%;
+  display: flex; align-items: flex-start; gap: var(--lead-gap);
+  min-height: calc(var(--row-pad-y) * 2 + var(--lh-row) + var(--s-1) + var(--lh-meta));
+  padding: var(--row-pad-y) var(--row-pad-x);
+  transition: background-color 160ms;
+}
+.session-row:active, .session-row[aria-current="true"] { background: var(--tint); }
+.session-row > .lead { width: var(--lead); height: var(--lh-row); flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.session-row .sr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s-1); }
+.session-row .sr-title { font-size: var(--fs-row-t); line-height: var(--lh-row); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-row .sr-meta { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-row-m); line-height: var(--lh-meta); color: var(--muted); white-space: nowrap; }
+.session-row .sr-meta > .m { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.session-row .sr-meta > .ds { flex: none; font-family: inherit; font-size: inherit; }
+.session-row .sr-meta > .sep { margin-inline: calc(-1 * var(--s-1)); }
+.session-row .add, .session-row .del { color: var(--muted); font-weight: 400; }   /* colour lives in the status column, not in every row */
+.session-row .warn { color: var(--amber-text); font-weight: 500; }
+.session-row .err { color: var(--red-text); font-weight: 500; }
+.session-row .sr-time { flex: none; margin-left: auto; padding-left: var(--s-2); color: var(--faint); font-variant-numeric: tabular-nums; }
+/* inset hairline between rows, starting on the title column */
+.session-row[data-sep] + .session-row[data-sep]::before {
+  content: ""; position: absolute; top: 0; height: 1px; background: var(--hairline);
+  left: calc(var(--row-pad-x) + var(--lead-span)); right: var(--row-pad-x);
+}
+
+/* ── 3.5 Filter tile (inbox) — 96 tall (inset 16 · disc 32 · 1fr · label line · inset 16).
+         Padding = --inset, so the icon disc's left edge sits on B (32) with the status dots and
+         section icons below; the label sits under the disc on the same edge (see the alignment
+         exception at the top); label and count share a baseline, count ends on B'. ── */
+.tile {
+  height: calc(var(--inset) * 2 + var(--s-8) * 2);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--s-8) 1fr auto;
+  column-gap: var(--s-2); align-items: baseline;
+  padding: var(--inset); border-radius: var(--r-24);
+  background: var(--panel); text-align: left;
+  transition: background-color 160ms var(--ease), color 160ms;
+}
+.tile-ic {
+  grid-area: 1 / 1; align-self: start; width: var(--s-8); height: var(--s-8);
+  display: grid; place-items: center; border-radius: var(--r-full);
+  background: var(--tint); color: var(--fg-2);
+  transition: background-color 160ms var(--ease), color 160ms;
+}
+.tile-l { grid-area: 3 / 1; min-width: 0; font-size: var(--fs-step); line-height: var(--lh-step); font-weight: 500; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tile-n { grid-area: 3 / 2; font-size: var(--fs-count); line-height: var(--lh-count); font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.tile[data-tone="working"] .tile-ic { background: var(--accent-soft); color: var(--accent-text); }
+.tile[data-tone="input"] .tile-ic { background: var(--amber-soft); color: var(--amber-text); }
+.tile[data-tone="input"] .tile-n { color: var(--amber-text); }
+.tile[data-tone="done"] .tile-ic { background: var(--green-soft); color: var(--green-text); }
+/* selected: accent-soft over the panel, solid accent disc */
+.tile[aria-pressed="true"] { background-image: linear-gradient(var(--accent-soft), var(--accent-soft)); }
+.tile[aria-pressed="true"] .tile-ic { background: var(--accent); color: var(--accent-fg); }
+.tile[aria-pressed="true"] .tile-l { color: var(--fg); }
+
+/* ── 3.6 Transcript ─────────────────────────────────────────────
+   All blocks share one left edge (the column edge). Rhythm comes from shell tokens, so that
+   within a turn every block→block distance reads about the same and a new turn reads larger:
+                                          token          phone   desktop   (visible text→text, phone)
+     around a user bubble (new turn)      --tx-turn-gap   32      24        ≈ 44
+     block → block (prose, cards, foot)   --tx-gap        20      12        ≈ 22–26
+     step line ↔ step line                0                                 ≈ 24 (lines are --row-1 tall)
+     step line ↔ other block              --tx-step-gap   12      4         ≈ 26
+*/
+.tx { display: flex; flex-direction: column; }
+/* all rules share specificity (0,1,0) via :where(), so source order decides */
+.tx > :where(*) + :where(*) { margin-top: var(--tx-gap); }
+.tx > :where(.li, .step) + :where(.li, .step) { margin-top: 0; }
+.tx > :where(.li, .step) + :where(:not(.li, .step)),
+.tx > :where(:not(.li, .step)) + :where(.li, .step) { margin-top: var(--tx-step-gap); }
+.tx > :where(.u) + :where(*), .tx > :where(*) + :where(.u) { margin-top: var(--tx-turn-gap); }
+
+/* user bubble — right edge on the column edge */
+.u { display: flex; justify-content: flex-end; }
+.bubble {
+  max-width: calc(100% - var(--inset) - var(--lead-span));   /* longest bubble starts on col + 44 */
+  padding: var(--s-3) var(--s-4);
+  border-radius: var(--r-24) var(--r-8) var(--r-24) var(--r-24);
+  background: var(--bubble); color: var(--fg);
+  font-size: var(--fs-body); line-height: var(--lh-body);
+}
+
+/* assistant prose — plain sans, no serif */
+.prose { font-size: var(--fs-body); line-height: var(--lh-body); color: var(--fg); }
+.prose :where(p, ul) { margin: 0; }
+.prose > :where(*) + :where(*) { margin-top: var(--s-3); }
+/* list text on C (col+44), bullet centred on B's icon centre (col+24), like the step icons */
+.prose ul { padding-left: calc(var(--inset) + var(--lead-span)); list-style: none; }
+.prose li { position: relative; }
+.prose li + li { margin-top: var(--s-1); }
+.prose li::before {
+  content: ""; position: absolute; top: calc(var(--lh-body) / 2 - 2px); left: calc(var(--lead) / 2 - var(--lead-span) - 2px);
+  width: var(--s-1); height: var(--s-1); border-radius: var(--r-full); background: var(--faint);
+}
+/* inline code: contrast from the mono face, not a bright box */
+.prose code, .bubble code, .think code {
+  font-size: .82em; line-height: 1; padding: 0 var(--s-1);
+  border-radius: var(--r-8); background: var(--tint); color: var(--fg);
+}
+.prose strong { font-weight: 600; }
+
+/* quiet tool step: [icon] label … meta › — padded by --inset so icon / label / trailing sit on the
+   same col+16 / col+44 / col−16 lines as the card headers, and the pressed tint has air */
+.step-h, .live { padding-inline: var(--inset); }
+.step-h { color: var(--muted); font-size: var(--fs-step); line-height: var(--lh-step); border-radius: var(--r-12); }
+.step-h:active { background: var(--tint); }
+.step-h .label b { font-weight: 500; color: var(--fg-2); }
+.step-h .label code { font-size: var(--fs-mono); line-height: 1; color: var(--muted); }  /* line-height 1: mixed-font inline must not shift the baseline */
+.step-h .ok { color: var(--green-text); }
+.step-h .chev { transition: transform 220ms var(--ease); }
+.step[data-open="true"] > .step-h .chev { transform: rotate(90deg); }
+.step-b { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 260ms var(--ease); }
+.step-b > div { overflow: hidden; min-height: 0; }
+.step[data-open="true"] > .step-b { grid-template-rows: 1fr; }
+/* body text and sub rows start on the label column and end where the header's meta ends (col − 40);
+   cards (.out) span the full column */
+.step-in { padding: 0 calc(var(--inset) + var(--ic-row) + var(--s-2)) var(--s-2) calc(var(--inset) + var(--lead-span)); }
+.step-b .out { margin-bottom: var(--s-2); }
+.sub { min-height: var(--row-sub); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--muted); }
+.sub .mono { color: var(--fg-2); font-size: var(--fs-mono); line-height: 1; }
+.think { font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--muted); }
+
+/* command output card */
+.out {
+  padding: var(--s-3) var(--inset); border-radius: var(--r-16);
+  background: var(--card); color: var(--muted);
+  font-family: var(--font-mono); font-size: var(--fs-mono); line-height: var(--lh-mono);
+  white-space: pre; overflow-x: auto; scrollbar-width: none;   /* terminal output keeps its columns; scrolls sideways */
+}
+.out .cmd { color: var(--fg); }
+.out .ok { color: var(--green-text); }
+.out .hl { color: var(--fg-2); }
+
+/* diff card — header icon on col+16, file name and code on col+44. The header sticks while its
+   code scrolls (clip, not hidden, so sticky still works) */
+.diff-card { --diff-bg: var(--card); border-radius: var(--r-16); background: var(--diff-bg); overflow: clip; }
+.diff-card[data-variant="flush"] { --diff-bg: var(--panel); border-radius: 0; box-shadow: inset 0 1px 0 var(--hairline); }
+.diff-h { position: sticky; top: 0; z-index: 2; padding-inline: var(--inset); font-size: var(--fs-ui); background: var(--diff-bg); }
+.diff-h .lead { color: var(--muted); }
+.diff-h .label { display: flex; align-items: baseline; gap: var(--s-2); }
+.fname { font-family: var(--font-mono); font-size: var(--fs-mono); color: var(--fg); font-weight: 500; white-space: nowrap; }
+.fpath { color: var(--faint); font-size: var(--fs-micro); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ds { display: inline-flex; gap: var(--s-1); font-size: var(--fs-micro); font-family: var(--font-mono); flex: none; }
+.diff-b { padding-bottom: var(--s-2); }
+/* long lines wrap with a hanging indent: continuation rows start 2ch past the line's own indent
+   (--ind = its leading whitespace, set by the renderer), so a wrap never reads as a dedent */
+.dl { display: flex; font-family: var(--font-mono); font-size: var(--fs-mono); line-height: var(--lh-mono); color: var(--fg-2); }
+.dl .ln { width: calc(var(--inset) + var(--lead-span)); flex: none; text-align: right; padding-right: var(--lead-gap); color: var(--faint); user-select: none; white-space: pre; }
+.dl code {
+  flex: 1; min-width: 0; padding-right: var(--inset);
+  padding-left: calc(var(--ind, 0ch) + 2ch); text-indent: calc(-1 * (var(--ind, 0ch) + 2ch));
+  white-space: pre-wrap; overflow-wrap: break-word;
+}
+.dl.a { background: var(--add-bg); box-shadow: inset 3px 0 0 var(--green); }
+.dl.d { background: var(--del-bg); box-shadow: inset 3px 0 0 var(--red); }
+.dl.a .ln { color: var(--green-text); }
+.dl.d .ln { color: var(--red-text); }
+.dl.hunk, .dl.hunk code { color: var(--faint); font-family: var(--font-ui); font-size: var(--fs-micro); }
+/* "show the whole file" row at the end of a preview card: label on the code column, › on B' */
+.diff-more { padding-inline: calc(var(--inset) + var(--lead-span)) var(--inset); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.diff-more:active { background: var(--tint); }
+.t-str { color: var(--c-str); } .t-tag { color: var(--c-tag); } .t-attr { color: var(--c-attr); } .t-fn { color: var(--c-fn); }
+
+/* changed-files card — padding 8 + row padding 8 = the same col+16 / col+44 lines as the diff card */
+.files-card { display: flex; flex-direction: column; padding: var(--s-2); border-radius: var(--r-16); background: var(--card); }
+.files-card > .li, .file-row { padding-inline: var(--s-2); border-radius: var(--r-8); }
+.files-card > .fc-head { font-weight: 600; font-size: var(--fs-ui); }
+.fc-head .label { display: flex; align-items: baseline; gap: var(--s-2); }
+.fc-head .fpath { font-weight: 400; line-height: var(--lh-micro); }   /* shorter line box: baseline-aligning 12/20 next to 14/20 would grow the row by 1px */
+.files-card > .fc-head .lead { color: var(--muted); }
+.file-row:active, .file-row[aria-current="true"] { background: var(--tint); }
+/* file status letter in the lead column: M modified, A added, D deleted */
+.fst { font-family: var(--font-mono); font-size: var(--fs-micro); line-height: 1; font-weight: 600; color: var(--muted); }
+.fst[data-k="A"] { color: var(--green-text); }
+.fst[data-k="D"] { color: var(--red-text); }
+.file-row .label { display: flex; align-items: baseline; gap: var(--s-2); }
+.btn-block {
+  height: var(--row-1); margin-top: var(--s-2);
+  display: flex; align-items: center; justify-content: center; gap: var(--s-2);
+  border-radius: var(--r-8); background: var(--tint); color: var(--accent-text); font-weight: 500; font-size: var(--fs-ui);
+}
+
+/* live line — a step in progress; its time reserves the chevron slot so all step meta ends on one line */
+.live { color: var(--fg-2); font-size: var(--fs-step); line-height: var(--lh-step); }
+.live > .end { padding-right: calc(var(--ic-row) + var(--s-2)); }
+
+/* '·' separators inside flex rows: pull in to the 4px a text separator gets */
+.ph-title .s > .sep, .ds-head .s > .sep, .foot > .sep, .status > .sep, .sheet-head p > .sep, .ph-hero p > .sep { margin-inline: calc(-1 * var(--s-1)); }
+
+/* turn footer */
+.foot { display: flex; align-items: center; gap: var(--s-2); min-height: var(--s-8); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--faint); font-variant-numeric: tabular-nums; }
+.foot button { height: var(--s-8); padding-inline: var(--s-2); border-radius: var(--r-full); display: inline-flex; align-items: center; gap: var(--s-1); color: var(--muted); }
+.foot button:active, .foot button:hover { background: var(--tint); }
+
+/* touch targets ≥ 44 without changing the visual size */
+.foot button, .queued button, .composer .chip { position: relative; }
+.foot button::after, .queued button::after, .composer .chip::after { content: ""; position: absolute; inset: calc((var(--s-8) - 44px) / 2) 0; }
+.queued button::after { inset: calc((var(--s-7) - 44px) / 2); }
+.composer .chip::after { inset: calc((var(--chip-h) - 44px) / 2) 0; }
+
+/* ── 3.7 Composer — data-variant="pill" (resting, phone) | "card" (expanded / desktop) ──
+   Buttons stay on the same corners in both variants; only the text area moves. */
+.composer {
+  --cp: var(--composer-pad);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2);
+  padding: var(--cp);
+  border-radius: var(--r-full);
+  background: var(--raised);
+  box-shadow: var(--shadow-float);
+  transition: border-radius 240ms var(--ease), box-shadow 200ms;
+}
+.composer textarea {
+  flex: 1; min-width: 0; order: 0;
+  height: var(--lh-body); padding: 0; margin: 0;
+  border: 0; outline: 0; resize: none; background: transparent;
+  font-size: var(--fs-body); line-height: var(--lh-body); color: var(--fg);
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.composer textarea::placeholder { color: var(--muted); opacity: 1; }
+.composer .tools { display: none; min-width: 0; gap: var(--s-2); }
+.composer .queue { display: none; }
+.composer[data-run="running"] .send { display: none; }
+.composer[data-run="idle"] .stop { display: none; }
+/* accent = "you can act now": send is quiet until there is text */
+.composer:not([data-has-text]) .send { background: var(--tint); color: var(--muted); }
+/* never put Stop next to Send: with text, Stop leaves (it stays in the ⋮ sheet) */
+.composer[data-has-text] .stop { display: none; }
+
+.composer[data-variant="card"] { border-radius: var(--r-24); }
+.composer[data-variant="card"]:focus-within { box-shadow: var(--shadow-float), 0 0 0 1.5px var(--accent-soft); }
+.composer[data-variant="card"] textarea {
+  order: -1; flex-basis: 100%;
+  height: auto; min-height: calc(var(--lh-body) + var(--inset) - var(--cp) + var(--s-1));
+  max-height: 168px;
+  padding: calc(var(--inset) - var(--cp)) calc(var(--inset) - var(--cp)) var(--s-1);
+  field-sizing: content; overflow-y: auto; white-space: normal;
+}
+.composer[data-variant="card"] .tools { display: flex; flex: 1; animation: enter 200ms var(--ease) both; }
+.composer[data-variant="card"][data-run="running"][data-has-text] .send,
+.composer[data-variant="card"][data-run="running"][data-has-text] .queue { display: inline-flex; }
+.composer[data-variant="card"][data-run="running"] .tools { visibility: hidden; }
+.ds-dock .composer[data-run="running"] .tools { visibility: visible; }   /* desktop: context and cost stay visible while it runs */
+.composer .tools .chip { flex: 0 1 auto; min-width: 0; }
+
+/* status line inside the desktop composer card: never shrinks; the model chip truncates first */
+.status { flex: 1 0 auto; display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--muted); white-space: nowrap; overflow: hidden; }
+.status > span { flex: none; display: inline-flex; align-items: center; gap: var(--s-2); }
+/* context meter — one rule in both shells: neutral fill, amber ≥ 80%, red ≥ 95% */
+.mini-bar { width: 40px; height: var(--s-1); flex: none; border-radius: var(--r-full); background: var(--tint-2); overflow: hidden; }
+.mini-bar i { display: block; width: var(--p, 0%); height: 100%; border-radius: var(--r-full); background: var(--muted); }
+.mini-bar[data-level="warn"] i { background: var(--amber); }
+.mini-bar[data-level="full"] i { background: var(--red); }
+
+/* queued message chip above the composer */
+.queued {
+  align-self: flex-start; max-width: 100%; height: var(--chip-h);
+  display: inline-flex; align-items: center; gap: var(--s-2);
+  padding-inline: var(--s-4) var(--s-1); gap: var(--s-3); border-radius: var(--r-full);   /* icon on B, text on C, like the live line */
+  background: var(--raised); box-shadow: var(--shadow-float);
+  font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--muted);
+}
+.queued b { color: var(--fg-2); font-weight: 500; }
+.queued > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.queued button { width: var(--s-7); height: var(--s-7); flex: none; border-radius: var(--r-full); display: grid; place-items: center; color: var(--faint); }
+
+/* ── 3.8 Bottom sheet ── */
+/* closed: hidden (and inert, set by the renderer) once the slide-out has played, so focus and screen
+   readers cannot reach it. Build note: sheet open and page pushes add a history entry; system back
+   closes the topmost layer (sheet → expanded composer → page); the top 56px drag to dismiss. */
+.sheet-layer { position: absolute; inset: 0; z-index: 50; pointer-events: none; visibility: hidden; transition: visibility 0s linear 340ms; }
+[data-sheet="open"] .sheet-layer { visibility: visible; transition-delay: 0s; }
+.scrim { position: absolute; inset: 0; background: var(--scrim); opacity: 0; transition: opacity 260ms var(--ease); }
+.sheet {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  padding: 0 var(--gutter) calc(var(--sab) + var(--s-4));
+  border-radius: var(--r-24) var(--r-24) 0 0;
+  background: var(--sheet);
+  box-shadow: inset 0 1px 0 var(--tint-2), 0 -10px 40px -12px oklch(0 0 0 / .4);
+  transform: translateY(104%);
+  transition: transform 340ms var(--ease-sheet);
+  max-height: 88%; overflow-y: auto; scrollbar-width: none;
+}
+[data-sheet="open"] .sheet-layer { pointer-events: auto; }
+[data-sheet="open"] .scrim { opacity: 1; }
+[data-sheet="open"] .sheet { transform: none; }
+.grab { display: block; width: 100%; height: var(--s-6); position: relative; }
+.grab::before { content: ""; position: absolute; left: 50%; top: var(--s-2); width: 36px; height: var(--s-1); translate: -50% 0; border-radius: var(--r-full); background: var(--faint); opacity: .55; }
+.sheet-head { padding-bottom: var(--s-4); }
+.sheet-head h2 { margin: 0; font-size: var(--fs-sheet); line-height: var(--lh-sheet); font-weight: 600; }
+/* read-only session facts: plain meta lines, not rows (rows are actions). Inset like the card below:
+   glyph on B (32), text on C (60), as the inbox puts its title on A and section labels on C */
+.sheet-head p, .ph-hero p { margin: var(--s-1) 0 0; padding-inline: var(--inset); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-meta); display: flex; align-items: center; gap: var(--s-2); white-space: nowrap; }
+.sheet-head p > .lead, .ph-hero p > .lead { width: var(--lead); flex: none; display: inline-flex; justify-content: center; margin-right: calc(var(--lead-gap) - var(--s-2)); color: var(--faint); }
+/* grouped action list (One UI): inset hairlines on the label column, › only on rows that navigate */
+.sheet-card { display: flex; flex-direction: column; border-radius: var(--r-16); background: var(--tint); overflow: hidden; }
+.sheet-card + .sheet-card { margin-top: var(--s-3); }
+.sheet-card > .li { position: relative; }
+.sheet-card > .li + .li::before { content: ""; position: absolute; top: 0; left: calc(var(--inset) + var(--lead-span)); right: var(--inset); height: 1px; background: var(--hairline); }
+.act { padding-inline: var(--inset); font-size: var(--fs-body); line-height: var(--lh-row); }
+.act:active { background: var(--tint); }
+.act .lead { color: var(--muted); }
+.act[data-tone="danger"], .act[data-tone="danger"] .lead { color: var(--red-text); }
+
+/* ── 3.9 Floating tab bar (comparison toggle, off by default) ── */
+.tabbar {
+  position: absolute; z-index: 25; left: 0; right: 0; bottom: var(--dock-b);
+  width: max-content; margin: 0 auto;
+  display: none; gap: var(--s-1); padding: var(--s-1);
+  border-radius: var(--r-full); background: var(--raised); box-shadow: var(--shadow-float);
+}
+.tabbar button { width: 64px; height: var(--btn); border-radius: var(--r-full); display: grid; place-items: center; color: var(--muted); }
+.tabbar button[aria-current="page"] { background: var(--tint-2); color: var(--fg); }
+html[data-tabbar="on"] .phone-shell { --tab-h: calc(var(--btn) + var(--s-2) + var(--s-3)); }
+html[data-tabbar="on"] .tabbar { display: flex; animation: enter 220ms var(--ease) both; }
+
+/* ═════════════════════════ 4. Shells ═════════════════════════ */
+
+/* ── 4.1 Phone shell: header · body · floating dock · sheet ── */
+.phone-shell {
+  --gutter: max(var(--s-4), env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));   /* landscape cutouts */
+  --inset: var(--s-4);
+  --btn: 44px;
+  --row-1: 44px;
+  --row-sub: 32px;
+  --row-pad-x: var(--inset);
+  --row-pad-y: var(--s-3);
+  --chip-h: 36px;
+  --chip-px: var(--s-3);
+  --composer-pad: var(--s-1);
+  --header-h: calc(var(--btn) + var(--s-6));        /* 68: 12 above and below the buttons */
+  --fs-body: 17px;                                  /* phone: body = row = title size; weight sets the level */
+  --fs-row: 17px;
+  --fs-row-t: var(--fs-row);
+  --fs-row-m: var(--fs-meta);
+  --tx-gap: var(--s-5);
+  --tx-step-gap: var(--s-3);
+  --tx-turn-gap: var(--s-8);
+  --dock-b: calc(var(--sab) + var(--s-3));
+  /* --dock-h is measured (ResizeObserver on the dock: pill, queued chip, expanded card, …);
+     the fallback is the resting pill. Content padding and the fade both derive from it. */
+  --dock-h: calc(var(--btn) + var(--composer-pad) * 2);
+  --dock-space: calc(var(--dock-b) + var(--tab-h) + var(--dock-h) + var(--s-8));
+
+  position: absolute; inset: var(--sat) 0 0 0;
+  display: flex; flex-direction: column;
+  overflow: clip;   /* clip, not hidden: focus / scrollIntoView cannot scroll the shell itself */
+}
+.scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; }
+
+.ph-header {
+  position: relative; z-index: 5; flex: none;
+  height: var(--header-h); padding-inline: var(--gutter);
+  display: flex; align-items: center; gap: var(--s-2);
+  transition: background-color 200ms;
+}
+.ph-header .grow { flex: 1; }
+.ph-title { flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; padding-left: var(--s-1); }  /* back(44) + gap 8 + 4 → title on T = 72; tapping it opens the sheet */
+.ph-title .t { display: block; font-size: var(--fs-title); line-height: var(--lh-title); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ph-title .s { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-meta); line-height: var(--lh-meta); color: var(--muted); white-space: nowrap; overflow: hidden; }
+.ph-header .mini { position: absolute; left: calc(var(--gutter) + var(--btn) + var(--s-3)); right: auto; font-weight: 600; font-size: var(--fs-title); line-height: var(--lh-title); opacity: 0; transform: translateY(var(--s-1)); transition: opacity 180ms, transform 180ms var(--ease); pointer-events: none; }
+.phone-shell.scrolled .ph-header .mini { opacity: 1; transform: none; }
+.phone-shell.scrolled .ph-header { background: color-mix(in oklab, var(--bg) 88%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.phone-shell.scrolled [data-inbox-scroll] { -webkit-mask-image: linear-gradient(transparent, #000 var(--s-4)); mask-image: linear-gradient(transparent, #000 var(--s-4)); }
+
+/* inbox page */
+.ph-inbox { padding: var(--s-2) 0 var(--dock-space); }
+.ph-hero { padding-inline: var(--gutter); }
+.ph-hero h1 { margin: 0; font-size: var(--fs-large); line-height: var(--lh-large); font-weight: 600; letter-spacing: -0.015em; }
+/* subtitle: the sheet-head meta line, but it belongs to the title, so it starts on the title's line (A) instead of the row lines; counts match the rows */
+.ph-hero p { padding-inline: 0; }
+.ph-hero p > .lead { width: auto; margin-right: 0; }
+.ph-hero .need { color: var(--amber-text); }
+.ph-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); margin: var(--s-6) var(--gutter) 0; }
+.ph-inbox .sec { margin: var(--s-6) var(--gutter) var(--s-2); width: auto; }
+.ph-group { margin-inline: var(--gutter); border-radius: var(--r-24); background: var(--panel); overflow: hidden; }
+
+/* conversation / review page: transcript on a full-width panel set below the header, top corners
+   rounded like a sheet. Content scrolling under the header fades out (a sticky pseudo-element,
+   not a mask, so the rounded corners stay intact). */
+.ph-panel { background: var(--panel); border-radius: var(--r-24) var(--r-24) 0 0; }
+.ph-panel::before {
+  content: ""; position: sticky; top: 0; z-index: 1; display: block;
+  height: var(--s-4); margin-bottom: calc(-1 * var(--s-4));
+  background: linear-gradient(var(--panel), transparent);
+}
+.ph-panel > .tx { padding: var(--s-6) var(--gutter) var(--dock-space); }
+
+/* floating dock + fade (composer pill sits on gutter A, both sides).
+   The fade starts 32 above the dock's top and is opaque from 8 above it. */
+.ph-fade, .ds-fade {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 15; pointer-events: none;
+  height: var(--dock-space);
+  background: linear-gradient(to bottom, transparent, var(--under) var(--s-6));
+}
+.phone-shell[data-page="inbox"] { --under: var(--bg); }
+.phone-shell:is([data-page="conversation"], [data-page="review"]) { --under: var(--panel); }
+.ph-dock {
+  position: absolute; z-index: 20; left: var(--gutter); right: var(--gutter);
+  bottom: calc(var(--dock-b) + var(--tab-h));
+  display: flex; flex-direction: column; align-items: stretch; gap: var(--s-2);
+  transition: bottom 260ms var(--ease);
+}
+
+/* ── 4.2 Desktop shell: sidebar 280 · main panel · review panel ── */
+.desktop-shell {
+  --gutter: var(--s-4);
+  --inset: var(--s-4);
+  --btn: 36px;
+  --row-1: 36px;
+  --row-sub: 28px;
+  --list-gutter: var(--s-2);
+  --row-pad-x: var(--s-2);           /* list-gutter + row-pad-x = 16 = sidebar gutter */
+  --row-pad-y: var(--s-2);
+  --chip-h: 32px;
+  --chip-px: var(--s-2);
+  --composer-pad: var(--s-2);
+  --header-h: 60px;
+  --fs-row-t: var(--fs-ui);
+  --fs-row-m: var(--fs-micro);
+  --fs-step: var(--fs-ui);
+  --tx-gap: var(--s-3);
+  --tx-step-gap: var(--s-1);
+  --tx-turn-gap: var(--s-6);
+  --col: 720px;
+  --col-w: min(var(--col), 100% - var(--gutter) * 2);   /* narrow panel: column = header title line */
+  --dock-b: var(--s-4);
+  --dock-h: calc(var(--btn) + var(--composer-pad) * 2 + var(--s-2) + var(--lh-body) + var(--inset));
+  --dock-space: calc(var(--dock-b) + var(--dock-h) + var(--s-8));
+  --sab: 0px; --tab-h: 0px;
+  /* review open: the sidebar folds to the 8px gutter and main + review split the width (review ≤ 640) */
+  --rv-w: min(640px, 50cqw - var(--s-3));
+
+  position: absolute; inset: 0; display: flex;
+  container-type: inline-size;
+}
+.ds-side { width: 280px; flex: none; display: flex; flex-direction: column; padding-block: var(--s-2); overflow: hidden; transition: width 300ms var(--ease); }
+.ds-side > * { width: 280px; }
+.desktop-shell[data-review="open"] .ds-side { width: var(--s-2); }
+.desktop-shell[data-review="open"] .ds-side > * { visibility: hidden; transition: visibility 0s 300ms; }
+.ds-side-head, .ds-side-foot { height: var(--header-h); flex: none; display: flex; align-items: center; gap: var(--lead-gap); padding-inline: var(--gutter); }
+/* search / jump field: a row-shaped button (x = 8, padding 8) so its icon and text sit on 16 / 44 like the rows */
+.ds-side-head { padding-left: var(--list-gutter); }
+.jump {
+  flex: 1; min-width: 0; height: var(--btn);
+  display: flex; align-items: center; gap: var(--lead-gap); padding-inline: var(--row-pad-x) var(--s-3);
+  border-radius: var(--r-full); background: var(--tint); color: var(--muted); font-size: var(--fs-ui);
+}
+.jump:hover { background: var(--tint-2); }
+.jump .label { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+kbd { font-family: var(--font-ui); font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--faint); }
+.ds-filters { display: flex; gap: var(--s-1); padding: 0 var(--gutter) var(--s-2); }
+.ds-filters .chip { flex: 1 1 0; justify-content: center; }
+.ds-list { padding: 0 var(--list-gutter) var(--s-2); mask-image: linear-gradient(to bottom, #000 calc(100% - var(--s-6)), transparent); }
+.ds-list .sec { margin-top: var(--s-3); margin-bottom: var(--s-1); }
+.ds-list .session-row { border-radius: var(--r-12); }
+.ds-list .session-row:hover { background: var(--tint); }
+.ds-list .session-row[aria-current="true"] { background: color-mix(in oklab, var(--accent) 14%, var(--fill)); }   /* without tabs this is the only "you are here" */
+.ds-side-foot > .lead { width: var(--lead); flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.ds-side-foot > .lead::before { content: ""; width: var(--s-2); height: var(--s-2); border-radius: var(--r-full); background: var(--muted); }   /* connection: neutral, green means "done" */
+.ds-side-foot .who { flex: 1; min-width: 0; }
+.ds-side-foot .who b { display: block; font-weight: 500; font-size: var(--fs-ui); line-height: var(--lh-ui); }
+.ds-side-foot .who span { display: block; font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--muted); }
+
+.ds-panel { position: relative; margin: var(--s-2) var(--s-2) var(--s-2) 0; border-radius: var(--r-16); background: var(--panel); display: flex; flex-direction: column; overflow: hidden; }
+.ds-main { --under: var(--panel); flex: 1; min-width: 0; }
+/* title on the transcript column edge (panel + 16 when the panel is narrow); last button 12 from the
+   panel edge, centred like the 12px above and below it */
+.ds-head { height: var(--header-h); flex: none; display: flex; align-items: center; gap: var(--s-3); padding-inline: max(var(--gutter), (100% - var(--col)) / 2) var(--s-3); }
+.ds-head .t { flex: 0 1 auto; min-width: 0; font-size: var(--fs-row); line-height: var(--lh-row); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ds-head .s { flex: 0 10 auto; min-width: 0; overflow: hidden; display: flex; align-items: center; gap: var(--s-2); color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-meta); white-space: nowrap; }
+.ds-head .s .ic { color: var(--faint); }
+.ds-head .folder { display: inline-flex; align-items: center; gap: var(--s-2); }
+/* the header always keeps the branch; a narrow panel drops the folder first */
+.desktop-shell[data-review="open"] .ds-head .s > :is(.folder, .folder + .sep) { display: none; }
+.ds-head .grow { flex: 1; }
+.ds-head .icon-btn { margin-left: calc(var(--s-1) - var(--s-3)); }
+.ds-main > .scroll > .tx { width: var(--col-w); margin-inline: auto; padding: var(--s-6) 0 var(--dock-space); }
+.ds-main .bubble { max-width: min(100% - var(--inset) - var(--lead-span), 560px); }   /* the other speaker visibly steps in */
+.ds-dock { position: absolute; z-index: 20; left: 0; right: 0; bottom: var(--dock-b); }
+.ds-dock .composer { width: var(--col-w); margin-inline: auto; }
+.ds-dock .composer[data-variant="card"] { border-radius: var(--r-16); }
+
+.ds-review-wrap { width: 0; flex: none; overflow: hidden; display: flex; transition: width 300ms var(--ease); }
+.desktop-shell[data-review="open"] .ds-review-wrap { width: calc(var(--rv-w) + var(--s-2)); }
+.ds-review { width: var(--rv-w); flex: none; }
+.ds-review .rv-head { height: var(--header-h); flex: none; display: flex; align-items: center; gap: var(--s-2); padding-inline: var(--gutter) var(--s-3); }
+.ds-review .rv-head .t { flex: 1; display: flex; align-items: baseline; gap: var(--s-2); font-weight: 600; font-size: var(--fs-row); line-height: var(--lh-row); }
+.ds-review .rv-head .t > .ds { line-height: var(--lh-micro); }   /* shorter line box: sharing the baseline must not grow the row */
+.ds-review .rv-list { padding: 0 var(--s-2) var(--s-2); flex: none; max-height: 40%; overflow-y: auto; scrollbar-width: thin; }
+.ds-review .rv-list .sec { margin-bottom: var(--s-1); }
+.ds-review .rv-list .file-row { border-radius: var(--r-12); }   /* free-standing rows use 12 (as sidebar rows); rows inside a padded card use card − padding */
+
+/* ═════════════════════════ 5. Stage (mockup chrome only) ═════════════════════════ */
+.ctl {
+  position: sticky; top: 0; z-index: 100;
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-5);
+  padding: var(--s-3) var(--s-6);
+  background: color-mix(in oklab, var(--canvas) 82%, transparent);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+}
+.ctl-brand { font-weight: 600; font-size: var(--fs-step); margin-right: auto; display: flex; align-items: center; gap: var(--s-3); }
+.ctl-brand small { font-weight: 400; color: var(--muted); font-size: var(--fs-meta); }
+.ctl-group { display: flex; align-items: center; gap: var(--s-2); }
+.ctl-label { font-size: var(--fs-micro); color: var(--faint); }
+.seg { display: inline-flex; padding: var(--s-1); gap: 2px; background: var(--tint); border-radius: var(--r-full); }
+.seg button { text-align: center; height: var(--s-7); padding: 0 var(--s-3); border-radius: var(--r-full); font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; transition: background-color 160ms, color 160ms; }
+.seg button[aria-pressed="true"] { background: var(--raised); color: var(--fg); box-shadow: 0 1px 3px oklch(0 0 0 / .18); }
+.ctl-close, .ctl-fab, .ctl-hint { display: none; }
+
+.stage { display: flex; flex-wrap: wrap; justify-content: center; gap: 56px 44px; padding: var(--s-8) var(--s-6) 64px; }
+.screen { display: flex; flex-direction: column; align-items: center; gap: var(--s-4); }
+.cap { font-size: var(--fs-meta); color: var(--muted); }
+.cap b { color: var(--fg); font-weight: 600; margin-right: 6px; }
+
+/* phone frame */
+.device {
+  position: relative; overflow: hidden;
+  width: 412px; height: 900px;
+  border-radius: 44px;
+  background: var(--glow), var(--bg);
+  box-shadow: 0 0 0 9px oklch(0.09 0 0), 0 0 0 10px oklch(0.3 0 0 / .5), 0 40px 90px -30px oklch(0 0 0 / .55);
+  isolation: isolate;
+  transition: background-color 200ms;
+}
+.screen.flash .device, .screen.flash .dframe { animation: flash 900ms var(--ease); }
+@keyframes flash { 0% { box-shadow: 0 0 0 9px oklch(0.09 0 0), 0 0 0 14px var(--accent), 0 40px 90px -30px oklch(0 0 0 / .55); } 100% {} }
+.sbar {
+  position: absolute; inset: 0 0 auto 0; height: var(--sat); z-index: 40;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: var(--s-1) 26px 0; font-size: var(--fs-meta); font-weight: 600; color: var(--fg);
+  pointer-events: none;
+}
+.sbar .cam { position: absolute; left: 50%; top: 12px; width: 11px; height: 11px; margin-left: -5.5px; border-radius: var(--r-full); background: #000; box-shadow: 0 0 0 1.5px oklch(0.3 0 0 / .4); }
+.sbar .sys { display: flex; align-items: center; gap: 6px; }
+.sbar .bat { width: 22px; height: 11px; border-radius: 3px; border: 1.5px solid currentColor; padding: 1px; opacity: .9; }
+.sbar .bat::before { content: ""; display: block; width: 70%; height: 100%; border-radius: 1px; background: currentColor; }
+.gbar { position: absolute; left: 50%; bottom: 7px; width: 108px; height: 4px; margin-left: -54px; border-radius: var(--r-full); background: var(--fg); opacity: .35; z-index: 60; pointer-events: none; }
+
+/* desktop frame (a browser viewport; its corner radius is chrome, not part of the radius scale) */
+.screen.desk { flex-basis: 100%; }
+.dframe {
+  position: relative; overflow: hidden;
+  width: 1280px; max-width: 100%; height: 800px; border-radius: 12px;
+  background: var(--glow), var(--bg);
+  box-shadow: 0 0 0 1px var(--hairline), 0 40px 90px -30px oklch(0 0 0 / .5);
+}
+
+/* ── Phone mode: < 600px, the selected phone screen fills the viewport ── */
+@media (max-width: 599px) {
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  body { background: var(--bg); }
+  .stage { display: block; padding: 0; }
+  .screen { display: none; }
+  html[data-screen="inbox"] .screen[data-screen="inbox"],
+  html[data-screen="running"] .screen[data-screen="running"],
+  html[data-screen="idle"] .screen[data-screen="idle"],
+  html[data-screen="menu"] .screen[data-screen="menu"],
+  html[data-screen="review"] .screen[data-screen="review"] { display: block; }
+  .cap, .sbar, .gbar, .screen.desk { display: none !important; }
+  .device {
+    position: fixed; inset: 0; width: 100%; height: 100%; height: 100dvh;
+    border-radius: 0; box-shadow: none;
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+  }
+  .seg button[data-v="desktop"] { display: none; }
+
+  /* mockup controls: a small tab on the right edge opens a panel */
+  .ctl-fab {
+    display: grid; place-items: center;
+    position: fixed; z-index: 200; right: 0; top: 44%;
+    width: 16px; height: 52px; border-radius: var(--r-12) 0 0 var(--r-12);
+    background: color-mix(in oklab, var(--fg) 16%, transparent);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    color: var(--fg); opacity: .6;
+  }
+  .ctl-fab .ic { width: 12px; height: 12px; stroke-width: 2.4; }
+  .ctl {
+    position: fixed; z-index: 210; top: auto; left: var(--s-3); right: var(--s-3);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + var(--s-3));
+    display: grid; grid-template-columns: 1fr; gap: var(--s-3);
+    padding: var(--s-4); border-radius: var(--r-24);
+    background: var(--raised); box-shadow: var(--shadow-float), 0 0 0 1px var(--hairline);
+    backdrop-filter: none; -webkit-backdrop-filter: none;
+    transform: translateY(calc(100% + 40px)); transition: transform 320ms var(--ease-sheet);
+  }
+  html.ctl-open .ctl { transform: none; }
+  .ctl-brand { margin: 0; }
+  .ctl-brand small { display: none; }
+  .ctl-close { display: grid; place-items: center; width: 36px; height: 36px; margin-left: auto; border-radius: var(--r-full); background: var(--tint); }
+  .ctl-group { display: grid; gap: var(--s-2); }
+  .seg { display: flex; }
+  .seg button { flex: 1; height: 36px; padding: 0 var(--s-2); }
+  .seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); box-shadow: none; }
+  .ctl-hint { display: block; font-size: var(--fs-micro); color: var(--faint); }
+}
+</style>
+</head>
+<body>
+
+<!-- ═════════════════════════ Icon sprite (Lucide-style paths) ═════════════════════════ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7.5"/><path d="m20.5 20.5-4.3-4.3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m5.5 11.5 6.5-6.5 6.5 6.5M12 19.5V5"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-new" viewBox="0 0 24 24"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2.1 2.1 0 1 1 3 3L12 15l-4 1 1-4Z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.2 6.8a1 1 0 0 0-4-4L3.8 16.2a2 2 0 0 0-.5.8l-1.3 4.4a.5.5 0 0 0 .6.6l4.4-1.3a2 2 0 0 0 .8-.5z"/><path d="m15 5 4 4"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><path d="m4 17 6-6-6-6M12 19h8"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3z"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5M9 18h6M10 22h4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-checkc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-ask" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01" stroke-width="2.6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.8 2.2a2 2 0 0 0-1.7 0L2.6 6.1a1 1 0 0 0 0 1.8l8.6 3.9a2 2 0 0 0 1.7 0l8.6-3.9a1 1 0 0 0 0-1.8Z"/><path d="m22 17.6-9.2 4.2a2 2 0 0 1-1.7 0L2 17.6M22 12.6l-9.2 4.2a2 2 0 0 1-1.7 0L2 12.6"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M22 12h-2.5a2 2 0 0 0-1.9 1.5l-2.4 8.3a.3.3 0 0 1-.5 0L9.2 2.2a.3.3 0 0 0-.5 0l-2.3 8.3A2 2 0 0 1 4.5 12H2"/></symbol>
+  <symbol id="i-review" viewBox="0 0 24 24"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7M11 18H8a2 2 0 0 1-2-2V9"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="13" height="13" x="8.5" y="8.5" rx="2.5"/><path d="M4.5 15.5c-1.1 0-2-.9-2-2v-9c0-1.1.9-2 2-2h9c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-fork" viewBox="0 0 24 24"><circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9M12 12v3"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 24 24"><path d="M21 12h-8M21 6H8M21 18h-8M3 6v4c0 1.1.9 2 2 2h3M3 10v6c0 1.1.9 2 2 2h3"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></symbol>
+  <symbol id="i-rename" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.4 3.6a1 1 0 0 1 3 3L7.4 18.6a2 2 0 0 1-.9.5l-2.9.8a.5.5 0 0 1-.6-.6l.8-2.9a2 2 0 0 1 .5-.9z"/></symbol>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="3"/><path d="M15 3v18"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2v.8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.9 15.5a2 2 0 0 0-1.4-1.4l-6.1-1.6a.5.5 0 0 1 0-1l6.1-1.6a2 2 0 0 0 1.4-1.4l1.6-6.1a.5.5 0 0 1 1 0l1.6 6.1a2 2 0 0 0 1.4 1.4l6.1 1.6a.5.5 0 0 1 0 1l-6.1 1.6a2 2 0 0 0-1.4 1.4l-1.6 6.1a.5.5 0 0 1-1 0z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="m12 14 4-4M3.3 19a10 10 0 1 1 17.4 0"/></symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M15 9.2c-.6-.8-1.6-1.2-3-1.2-1.8 0-3 .9-3 2.1 0 2.9 6 1.4 6 4 0 1.2-1.3 2.1-3 2.1-1.5 0-2.6-.5-3.2-1.4M12 6v2M12 16.2V18"/></symbol>
+  <symbol id="i-grip" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+</svg>
+
+<!-- ═════════════════════════ Mockup controls ═════════════════════════ -->
+<button class="ctl-fab" id="ctl-fab" aria-label="Mockup controls"><svg class="ic"><use href="#i-grip"/></svg></button>
+<div class="ctl" id="ctl" role="toolbar" aria-label="Mockup controls">
+  <div class="ctl-brand">pi-code · redesign v2 <small>mockup — keys 1–6, P palette, T theme, B tab bar</small>
+    <button class="ctl-close press" id="ctl-close" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="ctl-group"><span class="ctl-label">Screen</span>
+    <div class="seg" data-key="screen">
+      <button data-v="inbox">Inbox</button><button data-v="running">Running</button><button data-v="idle">Idle</button><button data-v="menu">Menu</button><button data-v="review">Review</button><button data-v="desktop">Desktop</button>
+    </div>
+  </div>
+  <div class="ctl-group"><span class="ctl-label">Palette</span>
+    <div class="seg" data-key="palette"><button data-v="neutral">Neutral</button><button data-v="galaxy">Galaxy</button></div>
+  </div>
+  <div class="ctl-group"><span class="ctl-label">Mode</span>
+    <div class="seg" data-key="theme"><button data-v="dark">Dark</button><button data-v="light">Light</button></div>
+  </div>
+  <div class="ctl-group"><span class="ctl-label">Tab bar</span>
+    <div class="seg" data-key="tabbar"><button data-v="off">Off</button><button data-v="on">On</button></div>
+  </div>
+  <span class="ctl-hint">Mockup is live: tap a session to open it, ← to go back, ⋮ for the sheet, tool rows to expand, the composer to expand it.</span>
+</div>
+
+<main class="stage">
+
+<!-- ═════════════════════════ A · Inbox (PhoneShell, page=inbox) ═════════════════════════ -->
+<section class="screen" data-screen="inbox">
+  <div class="cap"><b>A</b>Inbox</div>
+  <div class="device">
+    <div class="sbar"><span>9:41</span><i class="cam"></i><span class="sys">5G <i class="bat"></i></span></div>
+    <div class="phone-shell" data-page="inbox">
+      <header class="ph-header">
+        <button class="icon-btn press" aria-label="Settings"><span class="avatar">R</span></button>
+        <div class="mini">Inbox</div>
+        <span class="grow"></span>
+        <button class="icon-btn press" aria-label="Search"><svg class="ic"><use href="#i-search"/></svg></button>
+        <button class="icon-btn press" aria-label="New session" data-focus-composer><svg class="ic"><use href="#i-new"/></svg></button>
+      </header>
+      <div class="scroll" data-inbox-scroll>
+        <div class="ph-inbox anim">
+          <div class="ph-hero">
+            <h1>Inbox</h1>
+            <p><span class="lead"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></span>2 working<span class="sep">·</span><span class="need">2 need you</span></p>
+          </div>
+          <div class="ph-tiles">
+            <button class="tile press" data-tone="all" aria-pressed="true">
+              <span class="tile-ic"><svg class="ic row"><use href="#i-layers"/></svg></span><span class="tile-l">All</span><span class="tile-n">11</span>
+            </button>
+            <button class="tile press" data-tone="working" aria-pressed="false">
+              <span class="tile-ic"><svg class="ic row"><use href="#i-pulse"/></svg></span><span class="tile-l">Working</span><span class="tile-n">2</span>
+            </button>
+            <button class="tile press" data-tone="input" aria-pressed="false">
+              <span class="tile-ic"><svg class="ic row"><use href="#i-ask"/></svg></span><span class="tile-l">Needs you</span><span class="tile-n">2</span>
+            </button>
+            <button class="tile press" data-tone="done" aria-pressed="false">
+              <span class="tile-ic"><svg class="ic row"><use href="#i-checkc"/></svg></span><span class="tile-l">Done</span><span class="tile-n">3</span>
+            </button>
+          </div>
+
+          <!-- "Needs you" is automatic: input + error sessions sit here (only here) until handled; hidden when empty -->
+          <div class="li sec"><span class="lead"><svg class="ic meta"><use href="#i-ask"/></svg></span><span class="label">Needs you</span></div>
+          <div class="ph-group" data-list="needs"></div>
+
+          <div class="li sec"><span class="lead"><svg class="ic meta"><use href="#i-pin"/></svg></span><span class="label">Pinned</span></div>
+          <div class="ph-group" data-list="pinned"></div>
+
+          <div class="li sec"><span class="lead"><svg class="ic meta"><use href="#i-clock"/></svg></span><span class="label">Today</span></div>
+          <div class="ph-group" data-list="today"></div>
+
+          <div class="li sec"><span class="lead"><svg class="ic meta"><use href="#i-folder"/></svg></span><span class="label">pi-code</span><span class="end">~/Dev/pi-code</span></div>
+          <div class="ph-group" data-list="pi-code"></div>
+
+          <div class="li sec"><span class="lead"><svg class="ic meta"><use href="#i-folder"/></svg></span><span class="label">dotfiles</span><span class="end">~/dotfiles</span></div>
+          <div class="ph-group" data-list="dotfiles"></div>
+
+          <div class="li sec"><span class="lead"><svg class="ic meta"><use href="#i-folder"/></svg></span><span class="label">relay</span><span class="end">~/Dev/relay</span></div>
+          <div class="ph-group" data-list="relay"></div>
+        </div>
+      </div>
+      <div class="ph-fade"></div>
+      <div class="ph-dock">
+        <div class="composer" data-variant="pill" data-run="idle">
+          <button class="icon-btn press" data-tone="tint" aria-label="Attach"><svg class="ic"><use href="#i-plus"/></svg></button>
+          <textarea rows="1" placeholder="Ask pi to build…" aria-label="New session prompt"></textarea>
+          <div class="tools">
+            <button class="chip press"><svg class="ic meta"><use href="#i-folder"/></svg><span>pi-code</span><svg class="ic meta"><use href="#i-down"/></svg></button>
+            <button class="chip press"><span>Opus 4.5 · High</span><svg class="ic meta"><use href="#i-down"/></svg></button>
+          </div>
+          <button class="icon-btn press send" data-tone="accent" aria-label="Send"><svg class="ic"><use href="#i-up"/></svg></button>
+        </div>
+      </div>
+      <nav class="tabbar" aria-label="Sections" data-tpl="tabbar" data-current="inbox"></nav>
+    </div>
+    <i class="gbar"></i>
+  </div>
+</section>
+
+<!-- ═════════════════════════ B · Conversation, running (PhoneShell, page=conversation) ═════════════════════════ -->
+<section class="screen" data-screen="running">
+  <div class="cap"><b>B</b>Conversation · running</div>
+  <div class="device">
+    <div class="sbar"><span>9:41</span><i class="cam"></i><span class="sys">5G <i class="bat"></i></span></div>
+    <div class="phone-shell" data-page="conversation">
+      <header class="ph-header" data-tpl="convo-header" data-run="running"></header>
+      <div class="scroll ph-panel" data-stick><div class="tx" data-tpl="running"></div></div>
+      <div class="ph-fade"></div>
+      <div class="ph-dock">
+        <div class="queued"><svg class="ic row"><use href="#i-clock"/></svg><span><b>Queued</b> · Also update the snapshot tests</span><button aria-label="Remove queued message"><svg class="ic row"><use href="#i-x"/></svg></button></div>
+        <div class="composer" data-tpl="composer-running"></div>
+      </div>
+      <nav class="tabbar" aria-label="Sections" data-tpl="tabbar" data-current="running"></nav>
+      <div class="sheet-layer" data-tpl="sheet"></div>
+    </div>
+    <i class="gbar"></i>
+  </div>
+</section>
+
+<!-- ═════════════════════════ C · Conversation, idle + composer expanded ═════════════════════════ -->
+<section class="screen" data-screen="idle">
+  <div class="cap"><b>C</b>Conversation · finished, composer focused</div>
+  <div class="device">
+    <div class="sbar"><span>9:41</span><i class="cam"></i><span class="sys">5G <i class="bat"></i></span></div>
+    <div class="phone-shell" data-page="conversation">
+      <header class="ph-header" data-tpl="convo-header" data-run="idle"></header>
+      <div class="scroll ph-panel" data-stick><div class="tx" data-tpl="finished"></div></div>
+      <div class="ph-fade"></div>
+      <div class="ph-dock">
+        <div class="composer" data-variant="card" data-run="idle" data-keep>
+          <button class="icon-btn press" data-tone="tint" aria-label="Attach"><svg class="ic"><use href="#i-plus"/></svg></button>
+          <textarea rows="1" placeholder="Reply to pi…" aria-label="Message">Nice. Can you also add a soft fade above the pill so the last line never collides with it?</textarea>
+          <div class="tools">
+            <button class="chip press"><svg class="ic meta"><use href="#i-spark"/></svg><span>Opus 4.5 · High</span><svg class="ic meta"><use href="#i-down"/></svg></button>
+          </div>
+          <button class="icon-btn press send" data-tone="accent" aria-label="Send"><svg class="ic"><use href="#i-up"/></svg></button>
+        </div>
+      </div>
+      <nav class="tabbar" aria-label="Sections" data-tpl="tabbar" data-current="running"></nav>
+      <div class="sheet-layer" data-tpl="sheet"></div>
+    </div>
+    <i class="gbar"></i>
+  </div>
+</section>
+
+<!-- ═════════════════════════ D · ⋮ bottom sheet (over B) ═════════════════════════ -->
+<section class="screen" data-screen="menu">
+  <div class="cap"><b>D</b>Session menu · bottom sheet</div>
+  <div class="device">
+    <div class="sbar"><span>9:41</span><i class="cam"></i><span class="sys">5G <i class="bat"></i></span></div>
+    <div class="phone-shell" data-page="conversation" data-sheet="open" data-sheet-default="open">
+      <header class="ph-header" data-tpl="convo-header" data-run="running"></header>
+      <div class="scroll ph-panel" data-stick><div class="tx" data-tpl="running"></div></div>
+      <div class="ph-fade"></div>
+      <div class="ph-dock"><div class="composer" data-tpl="composer-running"></div></div>
+      <nav class="tabbar" aria-label="Sections" data-tpl="tabbar" data-current="running"></nav>
+      <div class="sheet-layer" data-tpl="sheet"></div>
+    </div>
+    <i class="gbar"></i>
+  </div>
+</section>
+
+<!-- ═════════════════════════ F · Review (PhoneShell, page=review) ═════════════════════════ -->
+<section class="screen" data-screen="review">
+  <div class="cap"><b>F</b>Review · pushed from the conversation</div>
+  <div class="device">
+    <div class="sbar"><span>9:41</span><i class="cam"></i><span class="sys">5G <i class="bat"></i></span></div>
+    <div class="phone-shell" data-page="review">
+      <header class="ph-header" data-tpl="review-header"></header>
+      <div class="scroll ph-panel"><div class="tx" data-tpl="review"></div></div>
+      <div class="ph-fade"></div>
+      <div class="ph-dock">
+        <div class="composer" data-variant="pill" data-run="idle">
+          <button class="icon-btn press" data-tone="tint" aria-label="Attach"><svg class="ic"><use href="#i-plus"/></svg></button>
+          <textarea rows="1" placeholder="Ask for changes…" aria-label="Message"></textarea>
+          <div class="tools"><button class="chip press"><svg class="ic meta"><use href="#i-spark"/></svg><span>Opus 4.5 · High</span><svg class="ic meta"><use href="#i-down"/></svg></button></div>
+          <button class="icon-btn press send" data-tone="accent" aria-label="Send"><svg class="ic"><use href="#i-up"/></svg></button>
+        </div>
+      </div>
+      <nav class="tabbar" aria-label="Sections" data-tpl="tabbar" data-current="review"></nav>
+    </div>
+    <i class="gbar"></i>
+  </div>
+</section>
+
+<!-- ═════════════════════════ E · Desktop (DesktopShell) ═════════════════════════ -->
+<section class="screen desk" data-screen="desktop">
+  <div class="cap"><b>E</b>Desktop · 1280 × 800</div>
+  <div class="dframe">
+    <div class="desktop-shell" data-review="closed">
+      <aside class="ds-side">
+        <div class="ds-side-head">
+          <button class="jump press" title="Search or jump to a session (⌘K)"><svg class="ic row"><use href="#i-search"/></svg><span class="label">Search or jump…</span><kbd>⌘K</kbd></button>
+          <button class="icon-btn press" data-tone="ghost" aria-label="New session" title="New session (⌘N)"><svg class="ic"><use href="#i-new"/></svg></button>
+        </div>
+        <!-- same four filters as the inbox tiles; icon + count to fit 248 -->
+        <div class="ds-filters">
+          <button class="chip press" aria-pressed="true" title="All"><svg class="ic meta"><use href="#i-layers"/></svg><b>11</b></button>
+          <button class="chip press" data-tone="working" aria-pressed="false" title="Working"><svg class="ic meta"><use href="#i-pulse"/></svg><b>2</b></button>
+          <button class="chip press" data-tone="input" aria-pressed="false" title="Needs you"><svg class="ic meta"><use href="#i-ask"/></svg><b>2</b></button>
+          <button class="chip press" data-tone="done" aria-pressed="false" title="Done"><svg class="ic meta"><use href="#i-checkc"/></svg><b>3</b></button>
+        </div>
+        <div class="scroll ds-list">
+          <div class="li sec"><span class="label">Needs you</span></div>
+          <div data-list="needs"></div>
+          <div class="li sec"><span class="label">Pinned</span></div>
+          <div data-list="pinned" data-current="0"></div>
+          <div class="li sec"><span class="label">Today</span></div>
+          <div data-list="today"></div>
+          <div class="li sec"><span class="label">pi-code</span></div>
+          <div data-list="pi-code"></div>
+          <div class="li sec"><span class="label">dotfiles</span></div>
+          <div data-list="dotfiles"></div>
+          <div class="li sec"><span class="label">relay</span></div>
+          <div data-list="relay"></div>
+        </div>
+        <div class="ds-side-foot">
+          <span class="lead" title="Connected"></span>
+          <div class="who"><b>Roberto</b><span>Connected · 3 agents</span></div>
+          <button class="icon-btn press" data-tone="ghost" aria-label="Settings"><svg class="ic"><use href="#i-sliders"/></svg></button>
+        </div>
+      </aside>
+
+      <section class="ds-panel ds-main">
+        <header class="ds-head">
+          <span class="t">Refresh mobile composer</span>
+          <!-- same subtitle as the phone: repo · branch, with the working dots in front while it runs -->
+          <span class="s"><span class="dots" aria-label="Working"><i></i><i></i><i></i></span><span class="folder"><svg class="ic meta"><use href="#i-folder"/></svg>pi-code</span><span class="sep">·</span><svg class="ic meta"><use href="#i-branch"/></svg>mobile-ui-changes</span>
+          <span class="grow"></span>
+          <button class="chip press" data-size="btn" data-review-toggle aria-pressed="false" title="Review changes (⌘⇧R)"><svg class="ic meta"><use href="#i-review"/></svg>Review<b>3</b></button>
+          <button class="icon-btn press" aria-label="Session menu"><svg class="ic"><use href="#i-more"/></svg></button>
+        </header>
+        <!-- the selected session is running (matches its sidebar row); the finished turn is shown on phone C -->
+        <div class="scroll" data-stick><div class="tx" data-tpl="running"></div></div>
+        <div class="ds-fade"></div>
+        <div class="ds-dock">
+          <div class="composer" data-variant="card" data-run="running" data-keep>
+            <button class="icon-btn press" data-tone="tint" aria-label="Attach"><svg class="ic"><use href="#i-plus"/></svg></button>
+            <textarea rows="1" placeholder="Steer or queue a message…" aria-label="Message"></textarea>
+            <div class="tools">
+              <!-- folder · branch live in the header; the composer line holds only context and cost -->
+              <div class="status">
+                <span title="Context 42% of 200k">42% context<span class="mini-bar"><i style="--p:42%"></i></span></span><span class="sep">·</span><span>$0.42</span>
+              </div>
+              <button class="chip press"><svg class="ic meta"><use href="#i-spark"/></svg><span>Opus 4.5 · High</span><svg class="ic meta"><use href="#i-down"/></svg></button>
+            </div>
+            <button class="chip press queue" data-size="btn">Queue</button>
+            <button class="icon-btn press stop" data-tone="tint" aria-label="Stop" title="Stop (Esc)"><i class="stop-glyph"></i></button>
+            <button class="icon-btn press send" data-tone="accent" aria-label="Steer"><svg class="ic"><use href="#i-up"/></svg></button>
+          </div>
+        </div>
+      </section>
+
+      <div class="ds-review-wrap">
+        <aside class="ds-panel ds-review" aria-label="Review changes">
+          <div class="rv-head"><span class="t">Changes <span class="ds"><b class="add">+42</b><b class="del">−5</b></span></span>
+            <button class="icon-btn press" data-tone="ghost" aria-label="Close review" data-review-toggle><svg class="ic"><use href="#i-x"/></svg></button></div>
+          <div class="rv-list" data-tpl="file-rows"><div class="li sec"><span class="label">features/conversation</span></div></div>
+          <div class="scroll" data-tpl="diff-flush"></div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- ═════════════════════════ Templates ═════════════════════════ -->
+
+<!-- session lists: one source, rendered into the phone inbox groups and the desktop sidebar.
+     Meta, one format everywhere:  <state, activity or branch> · <repo> · +N −N ……… time
+     (text truncates first; the repo is omitted inside its own group; zero diffstats are omitted). -->
+<template id="tpl-sessions">
+  <div data-group="needs">
+    <button class="session-row" data-sep data-nav="idle"><span class="lead st" data-s="input"></span><span class="sr-main"><span class="sr-title">Migrate auth to OAuth device flow</span><span class="sr-meta"><span class="m"><span class="warn">Waiting for you</span> · relay</span><span class="sr-time">4m</span></span></span></button>
+    <button class="session-row" data-sep data-nav="idle"><span class="lead st" data-s="error"></span><span class="sr-main"><span class="sr-title">Fix flaky worktree spawn test</span><span class="sr-meta"><span class="m"><span class="err">Bash exited 1</span> · pi-code</span><span class="sr-time">18m</span></span></span></button>
+  </div>
+  <div data-group="pinned">
+    <button class="session-row" data-sep data-nav="running"><span class="lead st" data-s="working"></span><span class="sr-main"><span class="sr-title">Refresh mobile composer</span><span class="sr-meta"><span class="m">Editing composer.tsx · pi-code</span><span class="sr-time">now</span></span></span></button>
+    <button class="session-row" data-sep data-nav="idle"><span class="lead st" data-s="idle"></span><span class="sr-main"><span class="sr-title">Release checklist for v0.9</span><span class="sr-meta"><span class="m">main · pi-code</span><span class="sr-time">2d</span></span></span></button>
+  </div>
+  <div data-group="today">
+    <button class="session-row" data-sep data-nav="running"><span class="lead st" data-s="working"></span><span class="sr-main"><span class="sr-title">Group Grep results by file</span><span class="sr-meta"><span class="m">Running tests · pi-code</span><span class="sr-time">1m</span></span></span></button>
+    <button class="session-row" data-sep data-nav="idle"><span class="lead st" data-s="done"></span><span class="sr-main"><span class="sr-title">Speed up zsh prompt startup</span><span class="sr-meta"><span class="m">main · dotfiles</span><span class="sep">·</span><span class="ds"><b class="add">+9</b> <b class="del">−31</b></span><span class="sr-time">1h</span></span></span></button>
+  </div>
+  <div data-group="pi-code">
+    <button class="session-row" data-sep data-nav="idle"><span class="lead st" data-s="done"></span><span class="sr-main"><span class="sr-title">Session tree keyboard navigation</span><span class="sr-meta"><span class="m">session-tree</span><span class="sep">·</span><span class="ds"><b class="add">+212</b> <b class="del">−18</b></span><span class="sr-time">Yest.</span></span></span></button>
+    <button class="session-row" data-sep data-nav="idle"><span class="lead st" data-s="idle"></span><span class="sr-main"><span class="sr-title">Investigate SSE reconnect drops</span><span class="sr-meta"><span class="m">main</span><span class="sr-time">Mon</span></span></span></button>
+  </div>
+  <div data-group="dotfiles">
+    <button class="session-row" data-sep data-nav="idle"><span class="lead st" data-s="done"></span><span class="sr-main"><span class="sr-title">Ghostty config for split panes</span><span class="sr-meta"><span class="m">main</span><span class="sep">·</span><span class="ds"><b class="add">+44</b></span><span class="sr-time">Mon</span></span></span></button>
+    <button class="session-row" data-sep data-nav="idle"><span class="lead st" data-s="idle"></span><span class="sr-main"><span class="sr-title">Brewfile cleanup</span><span class="sr-meta"><span class="m">main</span><span class="sr-time">Sep 28</span></span></span></button>
+  </div>
+  <div data-group="relay">
+    <button class="session-row" data-sep data-nav="idle"><span class="lead st" data-s="idle"></span><span class="sr-main"><span class="sr-title">Rate limiter for webhook ingress</span><span class="sr-meta"><span class="m">rate-limit</span><span class="sep">·</span><span class="ds"><b class="add">+88</b> <b class="del">−6</b></span><span class="sr-time">Sep 30</span></span></span></button>
+  </div>
+</template>
+
+<template id="tpl-convo-header">
+  <button class="icon-btn press" aria-label="Back" data-nav="inbox"><svg class="ic"><use href="#i-left"/></svg></button>
+  <!-- subtitle is always repo · branch; a run only adds the working dots in front -->
+  <button class="ph-title" data-sheet-open aria-label="Session details"><span class="t">Refresh mobile composer</span><span class="s"><span class="dots" data-when="running" aria-label="Working"><i></i><i></i><i></i></span>pi-code<span class="sep">·</span>mobile-ui-changes</span></button>
+  <button class="icon-btn press" aria-label="Session menu" data-sheet-open><svg class="ic"><use href="#i-more"/></svg></button>
+</template>
+
+<template id="tpl-composer-running">
+  <button class="icon-btn press" data-tone="tint" aria-label="Attach"><svg class="ic"><use href="#i-plus"/></svg></button>
+  <textarea rows="1" placeholder="Steer or queue a message…" aria-label="Message"></textarea>
+  <div class="tools"></div>
+  <button class="chip press queue" data-size="btn">Queue</button>
+  <!-- Stop is quiet: one tap must not be the loudest thing in the pill -->
+  <button class="icon-btn press stop" data-tone="tint" aria-label="Stop"><i class="stop-glyph"></i></button>
+  <button class="icon-btn press send" data-tone="accent" aria-label="Steer"><svg class="ic"><use href="#i-up"/></svg></button>
+</template>
+
+<template id="tpl-tabbar">
+  <button class="press" aria-label="Inbox" data-nav="inbox"><svg class="ic"><use href="#i-inbox"/></svg></button>
+  <button class="press" aria-label="Conversation" data-nav="running"><svg class="ic"><use href="#i-chat"/></svg></button>
+  <button class="press" aria-label="Review" data-nav="review"><svg class="ic"><use href="#i-review"/></svg></button>
+</template>
+
+<!-- file rows: when every file shares a directory, the container shows it once and rows show names only.
+     Zero sides of a diffstat are omitted. The lead column holds the change kind (M / A / D). -->
+<template id="tpl-file-rows">
+  <button class="li file-row" data-file="0" data-nav="review"><span class="lead fst" data-k="M" title="Modified">M</span><span class="label"><span class="fname">composer.tsx</span></span><span class="end ds"><b class="add">+6</b><b class="del">−2</b></span></button>
+  <button class="li file-row" data-file="1" data-nav="review"><span class="lead fst" data-k="M" title="Modified">M</span><span class="label"><span class="fname">conversation-screen.tsx</span></span><span class="end ds"><b class="add">+14</b><b class="del">−3</b></span></button>
+  <button class="li file-row" data-file="2" data-nav="review"><span class="lead fst" data-k="A" title="Added">A</span><span class="label"><span class="fname">composer.test.tsx</span></span><span class="end ds"><b class="add">+22</b></span></button>
+</template>
+
+<template id="tpl-diff-lines">
+  <div class="diff-b">
+    <div class="dl"><span class="ln">451</span><code><span class="t-fn">return</span> (</code></div>
+    <div class="dl"><span class="ln">452</span><code>  <span class="t-tag">&lt;div</span> <span class="t-attr">className</span>=<span class="t-str">"relative"</span>&gt;</code></div>
+    <div class="dl d"><span class="ln">453</span><code>    <span class="t-tag">&lt;div</span> <span class="t-attr">className</span>=<span class="t-str">"rounded-2xl border bg-card"</span>&gt;</code></div>
+    <div class="dl a"><span class="ln">453</span><code>    <span class="t-tag">&lt;div</span> <span class="t-attr">className</span>={<span class="t-fn">cn</span>(</code></div>
+    <div class="dl a"><span class="ln">454</span><code>      <span class="t-str">"rounded-2xl border bg-card"</span>,</code></div>
+    <div class="dl a"><span class="ln">455</span><code>      <span class="t-str">"max-sm:rounded-full max-sm:border-0"</span>,</code></div>
+    <div class="dl a"><span class="ln">456</span><code>      <span class="t-str">"max-sm:bg-popover max-sm:shadow-lg"</span>,</code></div>
+    <div class="dl a"><span class="ln">457</span><code>    )}&gt;</code></div>
+    <div class="dl hunk"><span class="ln"></span><code>⋯ 55 unchanged lines</code></div>
+    <div class="dl d"><span class="ln">513</span><code>      <span class="t-tag">&lt;div</span> <span class="t-attr">className</span>=<span class="t-str">"flex gap-1.5 px-2 pb-2"</span>&gt;</code></div>
+    <div class="dl a"><span class="ln">517</span><code>      <span class="t-tag">&lt;div</span> <span class="t-attr">className</span>=<span class="t-str">"flex gap-2 p-2 max-sm:p-1.5"</span>&gt;</code></div>
+  </div>
+</template>
+
+<!-- inline diff card: a preview (first 6 lines); the full diff lives in Review -->
+<template id="tpl-diff">
+  <div class="diff-card">
+    <div class="li diff-h"><svg class="ic row lead"><use href="#i-pencil"/></svg><span class="label"><span class="fname">composer.tsx</span><span class="fpath">features/conversation</span></span><span class="end ds"><b class="add">+6</b><b class="del">−2</b></span></div>
+    <div class="diff-b">
+      <div class="dl"><span class="ln">451</span><code><span class="t-fn">return</span> (</code></div>
+      <div class="dl"><span class="ln">452</span><code>  <span class="t-tag">&lt;div</span> <span class="t-attr">className</span>=<span class="t-str">"relative"</span>&gt;</code></div>
+      <div class="dl d"><span class="ln">453</span><code>    <span class="t-tag">&lt;div</span> <span class="t-attr">className</span>=<span class="t-str">"rounded-2xl border bg-card"</span>&gt;</code></div>
+      <div class="dl a"><span class="ln">453</span><code>    <span class="t-tag">&lt;div</span> <span class="t-attr">className</span>={<span class="t-fn">cn</span>(</code></div>
+      <div class="dl a"><span class="ln">454</span><code>      <span class="t-str">"rounded-2xl border bg-card"</span>,</code></div>
+      <div class="dl a"><span class="ln">455</span><code>      <span class="t-str">"max-sm:rounded-full max-sm:border-0"</span>,</code></div>
+    </div>
+    <button class="li diff-more" data-nav="review" data-review-open><span class="label">Show full diff</span><span class="end">11 lines<svg class="ic row"><use href="#i-right"/></svg></span></button>
+  </div>
+</template>
+
+<!-- review pane diff: a sticky file header, so the file stays named while its code scrolls -->
+<template id="tpl-diff-flush">
+  <div class="diff-card" data-variant="flush">
+    <div class="li diff-h"><span class="lead fst" data-k="M">M</span><span class="label"><span class="fname">composer.tsx</span><span class="fpath">features/conversation</span></span><span class="end ds"><b class="add">+6</b><b class="del">−2</b></span></div>
+    <!--diff-lines-->
+  </div>
+</template>
+
+<!-- F · phone review page: every changed file as a diff card, each with a sticky header -->
+<template id="tpl-review-header">
+  <button class="icon-btn press" aria-label="Back" data-nav="idle"><svg class="ic"><use href="#i-left"/></svg></button>
+  <div class="ph-title"><span class="t">Changes</span><span class="s">3 files<span class="sep">·</span><span class="ds"><b class="add">+42</b><b class="del">−5</b></span></span></div>
+</template>
+<template id="tpl-review">
+  <div class="diff-card">
+    <div class="li diff-h"><span class="lead fst" data-k="M">M</span><span class="label"><span class="fname">composer.tsx</span></span><span class="end ds"><b class="add">+6</b><b class="del">−2</b></span></div>
+    <!--diff-lines-->
+  </div>
+  <div class="diff-card">
+    <div class="li diff-h"><span class="lead fst" data-k="M">M</span><span class="label"><span class="fname">conversation-screen.tsx</span></span><span class="end ds"><b class="add">+14</b><b class="del">−3</b></span></div>
+    <div class="diff-b">
+      <div class="dl"><span class="ln">88</span><code>  <span class="t-fn">return</span> (</code></div>
+      <div class="dl d"><span class="ln">89</span><code>    <span class="t-tag">&lt;div</span> <span class="t-attr">className</span>=<span class="t-str">"flex h-full flex-col"</span>&gt;</code></div>
+      <div class="dl a"><span class="ln">89</span><code>    <span class="t-tag">&lt;div</span> <span class="t-attr">className</span>=<span class="t-str">"relative flex h-full flex-col"</span>&gt;</code></div>
+      <div class="dl a"><span class="ln">90</span><code>      <span class="t-tag">&lt;Transcript</span> <span class="t-attr">style</span>={{ <span class="t-attr">paddingBottom</span>: <span class="t-fn">dockSpace</span>(pill) }} /&gt;</code></div>
+      <div class="dl hunk"><span class="ln"></span><code>⋯ 31 unchanged lines</code></div>
+      <div class="dl a"><span class="ln">122</span><code>  <span class="t-fn">const</span> pill = <span class="t-fn">useElementHeight</span>(dockRef);</code></div>
+    </div>
+  </div>
+  <div class="diff-card">
+    <div class="li diff-h"><span class="lead fst" data-k="A">A</span><span class="label"><span class="fname">composer.test.tsx</span></span><span class="end ds"><b class="add">+22</b></span></div>
+    <div class="diff-b">
+      <div class="dl a"><span class="ln">1</span><code><span class="t-fn">import</span> { render } <span class="t-fn">from</span> <span class="t-str">"@testing-library/react"</span>;</code></div>
+      <div class="dl a"><span class="ln">2</span><code><span class="t-fn">import</span> { Composer } <span class="t-fn">from</span> <span class="t-str">"./composer"</span>;</code></div>
+      <div class="dl a"><span class="ln">3</span><code></code></div>
+      <div class="dl a"><span class="ln">4</span><code><span class="t-fn">it</span>(<span class="t-str">"floats as a pill below sm"</span>, () =&gt; {</code></div>
+      <div class="dl a"><span class="ln">5</span><code>  <span class="t-fn">const</span> { container } = <span class="t-fn">render</span>(&lt;<span class="t-tag">Composer</span> /&gt;);</code></div>
+      <div class="dl a"><span class="ln">6</span><code>  <span class="t-fn">expect</span>(container.firstChild).<span class="t-fn">toHaveClass</span>(<span class="t-str">"max-sm:rounded-full"</span>);</code></div>
+      <div class="dl a"><span class="ln">7</span><code>});</code></div>
+    </div>
+  </div>
+</template>
+
+<template id="tpl-user">
+  <div class="u"><div class="bubble">On phones the composer feels cramped and covers the last message. Can you make it float over the transcript as a rounded pill, like the Claude app? Keep the desktop card as it is.</div></div>
+</template>
+
+<template id="tpl-thought">
+  <div class="step" data-open="false">
+    <button class="li step-h"><svg class="ic row lead"><use href="#i-bulb"/></svg><span class="label"><b>Thought</b> for 12s</span><span class="end"><svg class="ic row chev"><use href="#i-right"/></svg></span></button>
+    <div class="step-b"><div><div class="step-in think">The composer is mounted after the transcript in ConversationScreen, so it takes layout space. Floating it means absolute positioning below <code>sm</code> and padding the scroller by the pill height plus the safe-area inset, or the last message hides behind it.</div></div></div>
+  </div>
+</template>
+
+<template id="tpl-explored">
+  <div class="step" data-open="false">
+    <button class="li step-h"><svg class="ic row lead"><use href="#i-compass"/></svg><span class="label"><b>Explored</b> 2 files, 1 search</span><span class="end">1.2s<svg class="ic row chev"><use href="#i-right"/></svg></span></button>
+    <div class="step-b"><div><div class="step-in">
+      <div class="li sub"><span class="lead"><svg class="ic meta"><use href="#i-file"/></svg></span><span class="label">Read <span class="mono">composer.tsx</span></span><span class="end">612 lines</span></div>
+      <div class="li sub"><span class="lead"><svg class="ic meta"><use href="#i-file"/></svg></span><span class="label">Read <span class="mono">conversation-screen.tsx</span></span><span class="end">204 lines</span></div>
+      <div class="li sub"><span class="lead"><svg class="ic meta"><use href="#i-search"/></svg></span><span class="label">Grep <span class="mono">safe-area</span> in src/</span><span class="end">4 results</span></div>
+    </div></div></div>
+  </div>
+</template>
+
+<template id="tpl-running">
+  <!--user--><!--thought-->
+  <div class="prose"><p>I'll check how the composer is mounted first, then switch the phone layout to a floating pill and leave the desktop card alone.</p></div>
+  <!--explored-->
+  <div class="prose"><p>The composer sits in normal flow under the transcript. On phones I'll give it a pill shape with a popover fill and shadow, and make it <code>absolute</code> so the list scrolls underneath.</p></div>
+  <!--diff-->
+  <!-- passing commands start collapsed; a non-zero exit opens with the tail of the output -->
+  <div class="step" data-open="false">
+    <button class="li step-h"><svg class="ic row lead"><use href="#i-term"/></svg><span class="label"><b>Ran tests</b> <code>@pi-code/web</code></span><span class="end"><svg class="ic meta ok"><use href="#i-check"/></svg>4.1s<svg class="ic row chev"><use href="#i-right"/></svg></span></button>
+    <div class="step-b"><div><div class="out"><span class="cmd">$ pnpm --filter @pi-code/web test</span>
+
+ <span class="ok">✓</span> composer.test.tsx <span class="hl">(38 tests)</span> 412ms
+ <span class="ok">✓</span> conversation-screen.test.tsx <span class="hl">(21 tests)</span> 297ms
+ <span class="ok">✓</span> status-bar.test.tsx <span class="hl">(9 tests)</span> 64ms
+   ⋯ 39 more files
+
+ Test Files  <span class="ok">42 passed</span> (42)
+      Tests  <span class="ok">618 passed</span> (618)
+   Duration  3.87s</div></div></div>
+  </div>
+  <div class="prose"><p>All green. One more pass on <code>composer.tsx</code>: on phones the status line moves out from under the pill and into the ⋮ sheet.</p></div>
+  <div class="li live"><span class="lead"><span class="dots"><i></i><i></i><i></i></span></span><span class="label shimmer">Editing composer.tsx…</span><span class="end">1m 48s</span></div>
+</template>
+
+<template id="tpl-finished">
+  <!--user--><!--thought-->
+  <div class="prose"><p>I'll check how the composer is mounted first, then switch the phone layout to a floating pill and leave the desktop card alone.</p></div>
+  <!--explored-->
+  <div class="step" data-open="false">
+    <button class="li step-h"><svg class="ic row lead"><use href="#i-term"/></svg><span class="label"><b>Ran tests</b> <code>@pi-code/web</code></span><span class="end"><svg class="ic meta ok"><use href="#i-check"/></svg>3.9s<svg class="ic row chev"><use href="#i-right"/></svg></span></button>
+    <div class="step-b"><div><div class="out"><span class="cmd">$ pnpm --filter @pi-code/web test</span>
+
+ Test Files  <span class="ok">42 passed</span> (42)
+      Tests  <span class="ok">621 passed</span> (621)
+   Duration  3.92s</div></div></div>
+  </div>
+  <div class="prose">
+    <p>Done. On phones the composer now floats as a pill over the transcript:</p>
+    <ul>
+      <li><code>composer.tsx</code>: pill shape, popover fill and shadow below <code>sm</code>; the desktop card is unchanged.</li>
+      <li><code>conversation-screen.tsx</code>: the transcript pads its bottom by the pill height plus the safe-area inset, so the last message scrolls clear.</li>
+      <li><code>composer.test.tsx</code>: covers the floating classes and the safe-area padding.</li>
+    </ul>
+    <p>All 621 web tests pass.</p>
+  </div>
+  <div class="files-card">
+    <div class="li fc-head"><svg class="ic row lead"><use href="#i-review"/></svg><span class="label">Changed files<span class="fpath">features/conversation</span></span><span class="end ds"><b class="add">+42</b><b class="del">−5</b></span></div>
+    <!--file-rows-->
+    <button class="btn-block press" data-review-open data-nav="review">Review changes <svg class="ic row"><use href="#i-right"/></svg></button>
+  </div>
+  <div class="foot"><span>2m 14s</span><span class="sep">·</span><span>$0.42</span><button class="press"><svg class="ic meta"><use href="#i-copy"/></svg>Copy</button></div>
+</template>
+
+<template id="tpl-sheet">
+  <div class="scrim" data-sheet-close></div>
+  <div class="sheet" role="dialog" aria-label="Session">
+    <button class="grab" data-sheet-close aria-label="Close"></button>
+    <div class="sheet-head">
+      <h2>Refresh mobile composer</h2>
+      <p data-when="running"><span class="lead"><span class="dots"><i></i><i></i><i></i></span></span>Working<span class="sep">·</span>started 14m ago</p>
+      <p data-when="idle"><span class="lead"><svg class="ic meta"><use href="#i-check"/></svg></span>Finished<span class="sep">·</span>2m 14s</p>
+      <p><span class="lead"><svg class="ic meta"><use href="#i-branch"/></svg></span>pi-code<span class="sep">·</span>mobile-ui-changes<span class="sep">·</span>3 changed</p>
+      <p title="84k in · 6.1k out"><span class="lead"><svg class="ic meta"><use href="#i-gauge"/></svg></span>42% of 200k<span class="mini-bar"><i style="--p:42%"></i></span><span class="sep">·</span>$0.42</p>
+    </div>
+    <div class="sheet-card">
+      <button class="li act" data-sheet-close data-nav="review"><svg class="ic row lead"><use href="#i-review"/></svg><span class="label">Review changes</span><span class="end">3 files<svg class="ic row"><use href="#i-right"/></svg></span></button>
+      <button class="li act" data-sheet-close><svg class="ic row lead"><use href="#i-tree"/></svg><span class="label">Session tree</span><span class="end"><svg class="ic row"><use href="#i-right"/></svg></span></button>
+      <button class="li act" data-sheet-close><svg class="ic row lead"><use href="#i-fork"/></svg><span class="label">Fork</span></button>
+      <button class="li act" data-sheet-close><svg class="ic row lead"><use href="#i-rename"/></svg><span class="label">Rename</span></button>
+      <button class="li act" data-sheet-close><svg class="ic row lead"><use href="#i-sliders"/></svg><span class="label">Settings</span><span class="end"><svg class="ic row"><use href="#i-right"/></svg></span></button>
+    </div>
+    <!-- the deliberate home for Stop while running (the composer hides Stop once you type) -->
+    <div class="sheet-card" data-when="running">
+      <button class="li act" data-tone="danger" data-sheet-close><span class="lead"><i class="stop-glyph"></i></span><span class="label">Stop run</span></button>
+    </div>
+  </div>
+</template>
+
+<script>
+(() => {
+  const root = document.documentElement;
+  const KEYS = ["screen", "palette", "theme", "tabbar"];
+  const phoneMQ = matchMedia("(max-width: 599px)");
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+  /* ── templates: shared components are defined once and stamped into both shells ── */
+  const part = (id) => $("#tpl-" + id).content.cloneNode(true);
+  function build(name) {
+    const frag = part(name);
+    // expand <!--name--> placeholders into their templates (recursively)
+    for (let pass = 0; pass < 3; pass++) {
+      const walker = document.createTreeWalker(frag, NodeFilter.SHOW_COMMENT);
+      const comments = [];
+      while (walker.nextNode()) comments.push(walker.currentNode);
+      if (!comments.length) break;
+      // <!--name--> is a placeholder; any other comment is a note and is dropped
+      for (const c of comments) /^[\w-]+$/.test(c.data.trim()) ? c.replaceWith(part(c.data.trim())) : c.remove();
+    }
+    return frag;
+  }
+  for (const slot of $$("[data-tpl]")) {
+    const name = slot.dataset.tpl;
+    slot.append(build(name));
+    if (slot.classList.contains("tx")) [...slot.children].forEach((el, i) => el.style.setProperty("--i", i));
+  }
+  // conversation header + sheet: one template each, content by run state
+  for (const h of $$('.ph-header[data-run]')) for (const s of $$("[data-when]", h.closest(".phone-shell"))) if (s.dataset.when !== h.dataset.run) s.remove();
+  // running composer: one template
+  for (const c of $$('.composer[data-tpl="composer-running"]')) { c.dataset.variant = "pill"; c.dataset.run = "running"; }
+  // tab bar current page
+  for (const t of $$(".tabbar[data-current]")) for (const b of $$("button", t)) if (b.dataset.nav === t.dataset.current) b.setAttribute("aria-current", "page");
+  // session lists
+  const sessions = part("sessions");
+  for (const slot of $$("[data-list]")) {
+    const src = $(`[data-group="${slot.dataset.list}"]`, sessions);
+    for (const row of $$(".session-row", src)) {
+      const r = row.cloneNode(true);
+      if (slot.closest(".desktop-shell")) { r.removeAttribute("data-sep"); r.removeAttribute("data-nav"); }
+      slot.append(r);
+    }
+    if (slot.dataset.current) slot.children[+slot.dataset.current].setAttribute("aria-current", "true");
+    if (slot.closest(".desktop-shell")) slot.replaceWith(...slot.children);
+  }
+  for (const l of $$(".rv-list")) $(".file-row", l).setAttribute("aria-current", "true");
+  // diff hanging indent: each line's continuation rows hang 2ch past its own leading whitespace
+  // (the indent becomes no-break spaces, so a long first token never wraps away from it and leaves an empty row)
+  for (const c of $$(".dl:not(.hunk) code")) {
+    c.style.setProperty("--ind", c.textContent.match(/^ */)[0].length + "ch");
+    const t = c.firstChild;
+    if (t && t.nodeType === 3) t.data = t.data.replace(/^ +/, (m) => "\u00a0".repeat(m.length));
+  }
+  // a closed sheet is inert, so focus and screen readers skip it
+  for (const sh of $$(".phone-shell")) {
+    const layer = $(".sheet-layer", sh); if (!layer) continue;
+    const sync = () => { layer.inert = sh.dataset.sheet !== "open"; };
+    sync(); new MutationObserver(sync).observe(sh, { attributes: true, attributeFilter: ["data-sheet"] });
+  }
+
+  function replay(scope) {
+    for (const el of $$(".tx, .anim", scope)) {
+      el.classList.remove("anim");
+      void el.offsetWidth;
+      el.classList.add("anim");
+    }
+  }
+  function stickBottom(scope = document) {
+    for (const s of $$("[data-stick]", scope)) s.scrollTop = s.scrollHeight;
+  }
+
+  /* ── state ── */
+  const saved = (() => { try { return JSON.parse(localStorage.getItem("pi-redesign") || "{}"); } catch { return {}; } })();
+  const state = {
+    screen: saved.screen || "inbox",
+    palette: saved.palette || "neutral",
+    theme: saved.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"),
+    tabbar: saved.tabbar || "off",
+  };
+  if (phoneMQ.matches && state.screen === "desktop") state.screen = "inbox";
+
+  function themeColor() {
+    // Resolve --bg (may be oklch) to sRGB for the Android toolbar colour.
+    const probe = document.createElement("i");
+    probe.style.cssText = "position:absolute;width:0;height:0;background:var(--bg)";
+    document.body.append(probe);
+    const c = document.createElement("canvas").getContext("2d");
+    c.fillStyle = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    c.fillRect(0, 0, 1, 1);
+    const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
+    $('meta[name="theme-color"]').content = "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+  }
+
+  function apply(changed) {
+    for (const k of KEYS) root.dataset[k] = state[k];
+    for (const seg of $$(".seg")) for (const b of $$("button", seg)) b.setAttribute("aria-pressed", String(b.dataset.v === state[seg.dataset.key]));
+    try { localStorage.setItem("pi-redesign", JSON.stringify(state)); } catch {}
+    themeColor();
+    if (changed === "screen") {
+      const sec = $(`.screen[data-screen="${state.screen}"]`);
+      if (phoneMQ.matches) {
+        const shell = $(".phone-shell", sec);
+        if (shell && shell.dataset.sheetDefault === "open") { shell.dataset.sheet = ""; requestAnimationFrame(() => requestAnimationFrame(() => (shell.dataset.sheet = "open"))); }
+        replay(sec); stickBottom(sec);
+      } else if (sec) {
+        sec.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
+        sec.classList.remove("flash"); void sec.offsetWidth; sec.classList.add("flash");
+      }
+    }
+  }
+  const set = (k, v) => { state[k] = v; apply(k); };
+
+  /* ── controls ── */
+  for (const seg of $$(".seg")) seg.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (b) set(seg.dataset.key, b.dataset.v);
+  });
+  $("#ctl-fab").addEventListener("click", (e) => { e.stopPropagation(); root.classList.toggle("ctl-open"); });
+  $("#ctl-close").addEventListener("click", () => root.classList.remove("ctl-open"));
+  document.addEventListener("click", (e) => { if (!e.target.closest("#ctl, #ctl-fab")) root.classList.remove("ctl-open"); });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest("textarea, input") || e.metaKey || e.ctrlKey || e.altKey) return;
+    const screens = ["inbox", "running", "idle", "menu", "review", "desktop"];
+    if (/^[1-6]$/.test(e.key)) set("screen", screens[+e.key - 1]);
+    else if (e.key === "p") set("palette", state.palette === "neutral" ? "galaxy" : "neutral");
+    else if (e.key === "t") set("theme", state.theme === "dark" ? "light" : "dark");
+    else if (e.key === "b") set("tabbar", state.tabbar === "on" ? "off" : "on");
+  });
+
+  /* ── in-mockup interactions (event delegation) ── */
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    const step = t.closest(".step-h");
+    if (step) { const s = step.parentElement; s.dataset.open = String(s.dataset.open !== "true"); return; }
+
+    const open = t.closest("[data-sheet-open]");
+    if (open) { open.closest(".phone-shell").dataset.sheet = "open"; return; }
+
+    const close = t.closest("[data-sheet-close]");
+    if (close) close.closest(".phone-shell").dataset.sheet = "";
+
+    // desktop review pane: the header chip and ✕ toggle it; transcript entry points (Review changes,
+    // a changed-file row) only open it, and a file row also selects that file
+    const rv = t.closest("[data-review-toggle], [data-review-open], .files-card .file-row");
+    const desk = rv && rv.closest(".desktop-shell");
+    if (desk) {
+      const on = rv.matches("[data-review-toggle]") ? desk.dataset.review !== "open" : true;
+      desk.dataset.review = on ? "open" : "closed";
+      $$(".chip[data-review-toggle]", desk).forEach((b) => b.setAttribute("aria-pressed", String(on)));
+      if (rv.dataset.file) $$(".rv-list .file-row", desk).forEach((r) => r.setAttribute("aria-current", String(r.dataset.file === rv.dataset.file)));
+      return;
+    }
+    // desktop sidebar: selecting a row moves "you are here" and retitles the main panel
+    const dRow = t.closest(".desktop-shell .session-row");
+    if (dRow) {
+      const desk = dRow.closest(".desktop-shell");
+      $$(".ds-list .session-row", desk).forEach((r) => r.setAttribute("aria-current", String(r === dRow)));
+      $(".ds-head .t", desk).textContent = $(".sr-title", dRow).textContent;
+      $(".ds-head .dots", desk).hidden = $(".st", dRow).dataset.s !== "working";
+      return;
+    }
+    const rvRow = t.closest(".rv-list .file-row");
+    if (rvRow) $$(".file-row", rvRow.parentElement).forEach((r) => r.setAttribute("aria-current", String(r === rvRow)));
+
+    const nav = t.closest("[data-nav]");
+    if (nav && phoneMQ.matches) set("screen", nav.dataset.nav);
+
+    // inbox “new session”: the composer below is the new-session prompt
+    const nw = t.closest("[data-focus-composer]");
+    if (nw) { $(".composer textarea", nw.closest(".phone-shell")).focus(); return; }
+
+    const tile = t.closest(".tile");
+    if (tile) $$(".tile", tile.parentElement).forEach((x) => x.setAttribute("aria-pressed", String(x === tile)));
+    const chip = t.closest(".ds-filters .chip");
+    if (chip) $$(".chip", chip.parentElement).forEach((x) => x.setAttribute("aria-pressed", String(x === chip)));
+
+  });
+
+  /* composer: pill ⇄ card on focus; running composer reveals Queue / Steer once it has text */
+  for (const c of $$(".composer")) {
+    const ta = $("textarea", c);
+    const sync = () => { if (ta.value.trim()) c.dataset.hasText = ""; else delete c.dataset.hasText; };
+    sync();
+    ta.addEventListener("input", sync);
+    if (c.hasAttribute("data-keep")) continue;
+    c.addEventListener("focusin", () => { c.dataset.variant = "card"; });
+    c.addEventListener("focusout", () => setTimeout(() => {
+      if (!c.contains(document.activeElement) && !ta.value.trim()) c.dataset.variant = "pill";
+    }, 0));
+  }
+
+  /* dock height is measured, not hand-computed: content padding and the fade follow whatever the dock holds
+     (pill, queued chip, expanded card, …). A scroller pinned to the bottom stays pinned as the dock grows. */
+  for (const dock of $$(".ph-dock, .ds-dock")) {
+    const shell = dock.closest(".phone-shell, .desktop-shell");
+    const sc = $(".scroll[data-stick]", shell) || $(".ds-main > .scroll", shell);
+    new ResizeObserver(() => {
+      const pinned = sc && sc.scrollHeight - sc.scrollTop - sc.clientHeight < 4;
+      shell.style.setProperty("--dock-h", dock.offsetHeight + "px");
+      if (pinned) sc.scrollTop = sc.scrollHeight;
+    }).observe(dock);
+  }
+
+  /* inbox: compact title once the large title scrolls away */
+  for (const s of $$("[data-inbox-scroll]")) {
+    const shell = s.closest(".phone-shell");
+    s.addEventListener("scroll", () => shell.classList.toggle("scrolled", s.scrollTop > 48), { passive: true });
+  }
+
+  phoneMQ.addEventListener("change", () => apply("screen"));
+  apply();
+  replay(document);
+  requestAnimationFrame(() => stickBottom());
+})();
+</script>
+</body>
+</html>

@@ -58,7 +58,7 @@ describe("ExplorationGroupRow", () => {
       },
     });
     expect(rowParts(group)).toMatchObject({
-      icon: "telescope",
+      icon: "working-dots",
       verb: "Exploring · Reading foo.ts",
       shimmer: true,
     });
@@ -68,7 +68,7 @@ describe("ExplorationGroupRow", () => {
   it("reads 'Explored' with the counts once done, the children in its body", async () => {
     const group = await renderGroup(reads);
     expect(rowParts(group)).toMatchObject({
-      icon: "telescope",
+      icon: "compass",
       verb: "Explored",
       meta: "2 files, 1 search",
       shimmer: false,

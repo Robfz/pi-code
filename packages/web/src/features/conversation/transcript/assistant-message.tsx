@@ -16,9 +16,9 @@ export function StopReasonNotice({
       <div
         role="alert"
         data-testid="assistant-error"
-        className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        className="flex items-start gap-3 rounded-12 bg-status-error-soft px-(--inset) py-3 text-sm text-status-error-text"
       >
-        <CircleAlertIcon className="mt-0.5 size-4 shrink-0" />
+        <CircleAlertIcon className="mt-0.5 size-(--ic-row) shrink-0" />
         <span className="break-words">{message.errorMessage ?? "The model returned an error"}</span>
       </div>
     );
@@ -27,14 +27,14 @@ export function StopReasonNotice({
     return (
       <div
         data-testid="assistant-aborted"
-        className="flex items-center gap-1.5 text-xs text-muted-foreground"
+        className="flex items-center gap-2 text-meta text-muted-foreground"
       >
-        <SquareIcon className="size-3" /> Stopped
+        <SquareIcon className="size-(--ic-meta)" /> Stopped
       </div>
     );
   }
   if (reason === "length") {
-    return <div className="text-xs text-muted-foreground">Output truncated (token limit)</div>;
+    return <div className="text-meta text-muted-foreground">Output truncated (token limit)</div>;
   }
   return null;
 }
@@ -66,7 +66,7 @@ export function AssistantText({ text, streaming = false }: { text: string; strea
     // biome-ignore lint/a11y/noStaticElementInteractions: delegates for the role="button" references inside
     <div
       data-testid="assistant-text"
-      className="min-w-0"
+      className="assistant-prose min-w-0"
       onClick={(event) => openAt(event.target)}
       onKeyDown={(event) => {
         if (event.key === "Enter" && openAt(event.target)) event.preventDefault();

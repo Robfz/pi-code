@@ -52,9 +52,29 @@ function isCoarsePointer(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
 }
 
-/** Send and Steer: round, solid foreground; on the chip surface with a faint icon while disabled. */
-const roundSolid =
-  "size-[30px] rounded-full disabled:bg-chip disabled:text-faint-foreground disabled:opacity-100";
+/** The composer's round buttons: `--btn` across, a 20px icon. */
+const ROUND =
+  "size-(--btn) shrink-0 rounded-full disabled:opacity-100 [&_svg:not([class*='size-'])]:size-(--ic-btn)";
+
+/** Quiet: a tint with a muted icon. */
+const QUIET = "bg-chip text-muted-foreground hover:bg-accent hover:text-foreground";
+
+/**
+ * Send and Steer: quiet until there's something to send, then the accent ("you can act now").
+ * `data-tone` says which.
+ */
+const TONE: Record<"quiet" | "accent", string> = {
+  quiet: QUIET,
+  accent: "bg-brand text-brand-foreground hover:bg-brand/90",
+};
+
+/** The composer's shells: the card, and the pill (fully rounded) for the phone's resting state. */
+export type ComposerVariant = "card" | "pill";
+
+const SHELL: Record<ComposerVariant, string> = {
+  card: "rounded-(--composer-radius)",
+  pill: "rounded-full",
+};
 
 const MB = 1024 * 1024;
 
@@ -89,7 +109,7 @@ function SlashMenu({
       id={id}
       role="listbox"
       aria-label="Commands"
-      className="absolute inset-x-0 bottom-full z-20 mb-1 flex max-h-64 flex-col overflow-y-auto rounded-xl border bg-popover p-1 shadow-lg"
+      className="absolute inset-x-0 bottom-full z-20 mb-2 flex max-h-64 flex-col overflow-y-auto rounded-16 bg-popover p-1 shadow-float"
     >
       {items.map((item, index) => (
         <button
@@ -105,7 +125,7 @@ function SlashMenu({
           onMouseEnter={() => onHover(index)}
           onClick={() => onPick(item)}
           className={cn(
-            "flex min-w-0 cursor-pointer items-baseline gap-2 rounded-md px-2 py-1.5 text-left text-sm",
+            "flex min-w-0 cursor-pointer items-baseline gap-2 rounded-12 px-3 py-2 text-left text-sm",
             index === active && "bg-muted",
           )}
         >
@@ -128,15 +148,18 @@ function SlashMenu({
 }
 
 /**
- * Prompt composer (`docs/design/09-ui-overhaul.md`, "Composer").
+ * Prompt composer (`docs/design/09-ui-overhaul.md`, "Composer"), in the `variant` shell: a raised,
+ * floating card.
  *
- * - Footer: attach, then the model picker and Send (idle) or Queue, Stop and Steer (running;
- *   Queue and Steer only while the draft has text or attachments). Stop & edit sits in
- *   `QueueDisplay`.
+ * - Footer: attach and the model picker on the left; on the right Send (idle), or while running
+ *   Stop with an empty draft and Queue and Steer once the draft has text or attachments (Stop
+ *   leaves then, so it never sits beside a loud Steer). Send and Steer stay quiet until there's
+ *   something to send. Stop & edit sits in `QueueDisplay`.
  * - Idle: Send → `prompt`.
  * - Running: Steer → `prompt { streamingBehavior: "steer" }`, Queue → `"followUp"`,
  *   Stop → `abort`.
- * - Desktop keys: Enter sends (steers while running), Alt+Enter queues, Shift+Enter newline.
+ * - Desktop keys: Enter sends (steers while running), Alt+Enter queues, Shift+Enter newline,
+ *   Escape stops a run.
  * - `/` autocompletes built-in and pi commands; built-ins run in the client.
  * - Up in an empty composer recalls the newest prompt of the active branch
  *   (`selectPromptHistory`), caret at its start, and with the caret at the start of a recalled
@@ -158,7 +181,13 @@ function SlashMenu({
  *   the last of them (`useOpenSentPrs`); the message goes to the agent as typed.
  * - `onSubmit` runs on every non-empty submit, before it is dispatched.
  */
-export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
+export function Composer({
+  onSubmit,
+  variant = "card",
+}: {
+  onSubmit?: () => void;
+  variant?: ComposerVariant;
+} = {}) {
   const store = useConversationStore();
   const agentId = useConversation((s) => s.agentId);
   const hydrated = useConversation((s) => s.hydrated);
@@ -274,6 +303,7 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
 
   const hasDraft = text.trim() !== "" || attachments.length > 0;
   const canSend = ready && hasDraft;
+  const sendTone = canSend ? "accent" : "quiet";
 
   async function runBash(message: string, command: string, excludeFromContext: boolean) {
     useDrafts.getState().clear(agentId);
@@ -426,6 +456,12 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
         return;
       }
     }
+    // Stop's key, as in pi, so a run stays stoppable while Stop gives way to a draft.
+    if (event.key === "Escape" && running && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      if (!stopping) void stop();
+      return;
+    }
     if (event.key === "ArrowUp" || event.key === "ArrowDown") {
       const modified = event.shiftKey || event.altKey || event.metaKey || event.ctrlKey;
       if (modified || event.nativeEvent.isComposing) return;
@@ -451,23 +487,30 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
           onHover={setMenuIndex}
         />
       )}
-      <div className="rounded-2xl border border-input bg-card shadow-[0_8px_24px_-16px_oklch(0_0_0/0.5)] transition-[border-color,box-shadow] focus-within:border-ring/50 focus-within:ring-3 focus-within:ring-ring/15">
+      <div
+        data-testid="composer"
+        data-variant={variant}
+        className={cn(
+          "bg-popover shadow-float transition-shadow duration-(--t-enter) ease-standard focus-within:shadow-[var(--float-shadow),0_0_0_1.5px_var(--brand-soft)]",
+          SHELL[variant],
+        )}
+      >
         {attachments.length > 0 && (
-          <ul aria-label="Attachments" className="flex gap-2 overflow-x-auto px-3 pt-3">
+          <ul aria-label="Attachments" className="flex gap-2 overflow-x-auto px-(--inset) pt-4">
             {attachments.map((attachment, index) => (
               <li key={attachment.key} className="relative shrink-0">
                 {attachment.kind === "image" ? (
                   <img
                     src={imageSrc(attachment.image)}
                     alt={attachment.name || `Image ${index + 1}`}
-                    className="size-16 rounded-lg border object-cover"
+                    className="size-16 rounded-12 object-cover"
                   />
                 ) : (
                   <div
                     title={attachment.name}
-                    className="flex h-16 max-w-40 items-center gap-1.5 rounded-lg border bg-muted/40 px-2.5 text-xs"
+                    className="flex h-16 max-w-40 items-center gap-2 rounded-12 bg-chip px-3 text-meta"
                   >
-                    <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
+                    <FileTextIcon className="size-(--ic-row) shrink-0 text-muted-foreground" />
                     <span className="truncate">{attachment.name}</span>
                   </div>
                 )}
@@ -477,7 +520,7 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
                   onClick={() =>
                     setAttachments(attachments.filter((a) => a.key !== attachment.key))
                   }
-                  className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border bg-background shadow"
+                  className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border bg-background shadow after:absolute after:-inset-3"
                 >
                   <XIcon className="size-3" />
                 </button>
@@ -505,9 +548,9 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
             onEdit(event);
             setMenuDismissed(false);
           }}
-          className="field-sizing-content max-h-[220px] min-h-9 placeholder:text-faint-foreground disabled:cursor-not-allowed"
+          className="field-sizing-content max-h-[220px] min-h-9 placeholder:text-muted-foreground disabled:cursor-not-allowed"
         />
-        <div className="flex items-center gap-1.5 px-2 pt-1.5 pb-2">
+        <div className="flex min-w-0 items-center gap-2 p-(--composer-pad)">
           <input
             ref={fileRef}
             type="file"
@@ -525,64 +568,66 @@ export function Composer({ onSubmit }: { onSubmit?: () => void } = {}) {
             size="icon"
             aria-label="Attach file"
             title="Attach file"
-            className="mr-auto size-[30px] rounded-full text-muted-foreground hover:bg-accent dark:hover:bg-accent"
+            className={cn(ROUND, QUIET)}
             disabled={!ready}
             onClick={() => fileRef.current?.click()}
           >
-            <PlusIcon className="size-[17px]" />
+            <PlusIcon />
           </Button>
           <ModelPicker />
+          <span className="flex-1" />
           {running ? (
-            <>
-              {hasDraft && (
+            hasDraft ? (
+              <>
                 <Button
                   type="button"
                   variant="ghost"
                   title="Queue after this run"
-                  className="h-7 rounded-lg border-input px-2.5 font-normal text-muted-foreground hover:bg-accent dark:hover:bg-accent"
+                  className="h-(--btn) shrink-0 rounded-full bg-chip px-4 font-normal text-subtle-foreground hover:bg-accent"
                   disabled={!canSend}
                   onClick={() => void send("followUp")}
                 >
                   Queue
                 </Button>
-              )}
-              <Button
-                type="button"
-                variant="secondary"
-                size="icon"
-                aria-label="Stop"
-                title="Stop"
-                className="size-[30px] rounded-full text-foreground shadow-[inset_0_0_0_1px_var(--input)]"
-                disabled={stopping}
-                onClick={() => void stop()}
-              >
-                <span aria-hidden className="size-2.5 rounded-[2.5px] bg-current" />
-              </Button>
-              {hasDraft && (
                 <Button
                   type="button"
                   size="icon"
                   aria-label="Steer"
                   title="Steer — send now"
-                  className={roundSolid}
+                  data-tone={sendTone}
+                  className={cn(ROUND, TONE[sendTone])}
                   disabled={!canSend}
                   onClick={() => void send("steer")}
                 >
-                  <ArrowUpIcon className="size-4" strokeWidth={2.25} />
+                  <ArrowUpIcon strokeWidth={2.25} />
                 </Button>
-              )}
-            </>
+              </>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Stop"
+                title="Stop (Esc)"
+                className={cn(ROUND, QUIET, "text-foreground")}
+                disabled={stopping}
+                onClick={() => void stop()}
+              >
+                <span aria-hidden className="size-3 rounded-xs bg-current" />
+              </Button>
+            )
           ) : (
             <Button
               type="button"
               size="icon"
               aria-label="Send"
               title="Send"
-              className={roundSolid}
+              data-tone={sendTone}
+              className={cn(ROUND, TONE[sendTone])}
               disabled={!canSend}
               onClick={() => void send()}
             >
-              <ArrowUpIcon className="size-4" strokeWidth={2.25} />
+              <ArrowUpIcon strokeWidth={2.25} />
             </Button>
           )}
         </div>

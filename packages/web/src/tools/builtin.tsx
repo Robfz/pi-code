@@ -80,13 +80,13 @@ function ReadBody({ args, status, result, isError }: ToolRendererProps) {
   return (
     <div data-flush className="flex flex-col">
       {images.length > 0 && (
-        <div className="border-b px-3 py-2.5">
+        <div className="border-b px-(--inset) py-3">
           <Images images={images} />
         </div>
       )}
       <CodeBlock code={body} lang={langFromPath(argPath(args))} />
       {notice && (
-        <div className="border-t px-3 py-1.5">
+        <div className="border-t px-(--inset) py-2">
           <Notice>{notice}</Notice>
         </div>
       )}
@@ -179,7 +179,7 @@ function BashBody({ args, status, partialResult, result, isError }: ToolRenderer
   const failed = outcome !== undefined && !(outcome.kind === "exit" && outcome.code === 0);
   // One terminal surface: the command, its output and the outcome, without nested boxes.
   return (
-    <div className="flex flex-col gap-1.5 font-mono text-[12.5px] leading-[1.6]">
+    <div className="flex flex-col gap-1.5 font-mono text-mono">
       <pre className="whitespace-pre-wrap break-words text-foreground">
         <span className="text-faint-foreground">$ </span>
         {command}
@@ -193,7 +193,7 @@ function BashBody({ args, status, partialResult, result, isError }: ToolRenderer
       {outcome && (
         <p
           data-testid="bash-outcome"
-          className={cn(failed ? "text-status-error" : "text-faint-foreground")}
+          className={cn(failed ? "text-status-error-text" : "text-faint-foreground")}
         >
           {outcomeText(outcome)}
         </p>
@@ -277,7 +277,7 @@ function SearchBody({ status, result, isError }: ToolRendererProps) {
       ) : (
         <ul
           data-testid="result-list"
-          className="max-h-80 overflow-auto font-mono text-xs leading-[1.6] text-subtle-foreground"
+          className="max-h-80 overflow-auto font-mono text-mono text-subtle-foreground"
         >
           {items.map((item, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: result lines may repeat

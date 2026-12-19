@@ -12,5 +12,6 @@ export {
   fileAsPatch,
   type ParsedPatch,
   parsePatch,
+  previewPatch,
   splitLines,
 } from "./parse-patch";

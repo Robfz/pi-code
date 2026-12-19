@@ -1,7 +1,7 @@
 import type { RpcSessionState, ThinkingLevel } from "@pi-code/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { Command as CommandPrimitive } from "cmdk";
-import { ChevronDownIcon, LoaderIcon, SearchIcon } from "lucide-react";
+import { ChevronDownIcon, LoaderIcon, SearchIcon, SparklesIcon } from "lucide-react";
 import { useState } from "react";
 import {
   Command,
@@ -98,7 +98,7 @@ function ModelMenu({ onChosen }: { onChosen(): void }) {
                       onChosen();
                       if (value !== currentValue) void actions.setModel(model.provider, model.id);
                     }}
-                    className="h-8 rounded-[7px] py-0 text-subtle-foreground data-selected:bg-accent"
+                    className="h-8 rounded-8 py-0 text-subtle-foreground data-selected:bg-accent"
                   >
                     <span className="min-w-0 flex-1 truncate">{modelName(model)}</span>
                   </CommandItem>
@@ -122,8 +122,8 @@ function ModelMenu({ onChosen }: { onChosen(): void }) {
 }
 
 /**
- * The composer's model and thinking button (`docs/design/09-ui-overhaul.md`, "Model picker"):
- * a popover on desktop, the model sheet on phone.
+ * The composer's model and thinking chip (`docs/design/09-ui-overhaul.md`, "Model picker"), the
+ * first thing in the composer's row to truncate: a popover on desktop, the model sheet on phone.
  */
 export function ModelPicker() {
   const desktop = useIsDesktop();
@@ -141,16 +141,17 @@ export function ModelPicker() {
       title="Model and thinking"
       disabled={!ready}
       onClick={desktop ? undefined : () => openSheet("model")}
-      className="inline-flex h-7 min-w-0 items-center gap-[5px] rounded-lg pr-2 pl-2.5 text-sm whitespace-nowrap text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-accent aria-expanded:text-foreground"
+      className="relative inline-flex h-(--chip-h) min-w-0 items-center gap-2 rounded-full bg-chip px-3 text-meta whitespace-nowrap text-subtle-foreground outline-none transition-colors duration-(--t-fast) after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-accent aria-expanded:text-foreground [&_svg]:size-(--ic-meta) [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
     >
+      <SparklesIcon aria-hidden />
       <span className="min-w-0 truncate">{label.name}</span>
       {label.level && (
         <>
-          <span className="text-faint-foreground">·</span>
+          <span className="-mx-1 text-faint-foreground">·</span>
           <span className="shrink-0">{label.level}</span>
         </>
       )}
-      <ChevronDownIcon className="size-[13px] shrink-0 text-faint-foreground" />
+      <ChevronDownIcon aria-hidden />
     </button>
   );
 
@@ -163,7 +164,7 @@ export function ModelPicker() {
         align="end"
         sideOffset={8}
         data-testid="model-picker"
-        className="w-[300px] gap-0 overflow-hidden rounded-[14px] border border-input p-0 shadow-[0_16px_48px_-12px_oklch(0_0_0/0.25),0_2px_8px_oklch(0_0_0/0.08)] ring-0 dark:shadow-[0_16px_48px_-12px_oklch(0_0_0/0.7),0_2px_8px_oklch(0_0_0/0.3)]"
+        className="w-[300px] gap-0 overflow-hidden rounded-16 border-0 p-0 shadow-float ring-0"
       >
         <ModelMenu onChosen={() => setOpen(false)} />
       </PopoverContent>

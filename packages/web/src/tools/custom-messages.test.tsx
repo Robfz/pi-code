@@ -23,7 +23,7 @@ describe("custom message cards", () => {
       <CustomMessageView customType="web-search-error" content="Content fetch failed [f1]: boom" />,
     );
     expect(
-      screen.getByText("Content fetch failed [f1]: boom").closest(".text-destructive"),
+      screen.getByText("Content fetch failed [f1]: boom").closest(".text-status-error-text"),
     ).not.toBeNull();
   });
 

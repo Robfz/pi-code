@@ -253,6 +253,26 @@ describe("SelectableDiff on phone", () => {
     await waitFor(() => expect(marked()).toEqual(["4", "5", "6"]));
   });
 
+  it("keeps the pending selection when a diff card's preview opens in full", async () => {
+    phone();
+    const lines = Array.from({ length: 20 }, (_, i) => `+line ${i + 1}`);
+    const long = ["--- a.ts", "+++ a.ts", "@@ -0,0 +1,20 @@", ...lines, ""].join("\n");
+    renderDiff(
+      <ToolCallView
+        toolCallId="e1"
+        toolName="edit"
+        args={{ path: "a.ts", edits: [] }}
+        status="done"
+        isError={false}
+        result={{ content: [], details: { patch: long } }}
+      />,
+    );
+    await tap("new", 2);
+    await userEvent.setup().click(screen.getByRole("button", { name: /Show full diff/ }));
+    await tap("new", 15);
+    expect(bar()).toHaveTextContent("@a.ts:2-15");
+  });
+
   it("marks the highlight while nothing is pending", async () => {
     phone();
     const scrollIntoView = vi.fn();

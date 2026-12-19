@@ -32,7 +32,8 @@ function renderRow(
 }
 
 const row = () => screen.queryByTestId("live-status");
-const phrase = () => row()?.firstElementChild;
+/** The phrase, after the working dots. */
+const phrase = () => row()?.querySelector(".shimmer");
 
 const running = (toolName: string, args: unknown): LiveState["tools"] => ({
   t1: { toolName, args, status: "running" },
@@ -173,9 +174,9 @@ describe("LiveStatusRow timer", () => {
   it("counts from run.startedAt every second", () => {
     vi.useFakeTimers({ now: 100_000 });
     renderRow({ run: { ...ACTIVE, startedAt: 59_000 } });
-    expect(screen.getByTestId("live-timer")).toHaveTextContent("· 41s");
+    expect(screen.getByTestId("live-timer")).toHaveTextContent(/^41s$/);
     act(() => vi.advanceTimersByTime(1000));
-    expect(screen.getByTestId("live-timer")).toHaveTextContent("· 42s");
+    expect(screen.getByTestId("live-timer")).toHaveTextContent(/^42s$/);
   });
 
   it("is absent without run.startedAt", () => {

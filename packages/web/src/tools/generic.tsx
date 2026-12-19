@@ -42,7 +42,8 @@ export function BodySection({
 }) {
   return (
     <CollapsibleRow
-      label={<span className="text-xs text-muted-foreground">{title}</span>}
+      nested
+      label={<span className="text-meta text-muted-foreground">{title}</span>}
       defaultOpen={defaultOpen}
       bodyClassName="pt-1"
     >
@@ -55,7 +56,7 @@ export function OutputBlock({ text, error = false }: { text: string; error?: boo
   return (
     <pre
       className={cn(
-        "max-h-80 overflow-auto whitespace-pre-wrap break-words font-mono text-xs leading-[1.6] text-subtle-foreground",
+        "max-h-80 overflow-auto whitespace-pre-wrap break-words font-mono text-mono text-subtle-foreground",
         error && "text-destructive",
       )}
     >
