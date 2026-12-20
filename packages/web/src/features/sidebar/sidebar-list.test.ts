@@ -42,12 +42,14 @@ const groups = buildSidebarGroups({
       sessionName: "Run it",
       isStreaming: true,
       layout: layout("main"),
+      startedAt: at(3),
     }),
     makeAgent({
       id: "done",
       cwd: "/home/me/beta",
       sessionName: "Done deal",
       attention: "finished",
+      status: "exited",
     }),
     makeAgent({
       id: "fail",
@@ -57,7 +59,7 @@ const groups = buildSidebarGroups({
       layout: layout("worktree"),
       startedAt: at(8),
     }),
-    makeAgent({ id: "idle", cwd: "/home/me/beta", sessionName: "Idle chat" }),
+    makeAgent({ id: "idle", cwd: "/home/me/beta", sessionName: "Idle chat", startedAt: at(5) }),
   ],
   sessions: [
     session({ file: "old", lastPromptAt: at(1), name: "Old login notes" }),
@@ -88,36 +90,48 @@ const shape = (shown: SidebarListGroup[]) =>
   );
 
 describe("buildSidebarList", () => {
-  it("puts rows needing input or failed under Needs you only, keeping the groups' structure", () => {
-    const { needs, groups: shown } = list();
+  it("lists each row once: Needs you, else Active for a live agent, else its group", () => {
+    const { needs, active, groups: shown } = list();
     expect(needs.map((item) => [item.row.key, item.status, item.folder])).toEqual([
       ["ask", "input", "alpha"],
       ["fail", "failed", "pi-code"],
     ]);
-    // The repo keeps every checkout, even one left without rows; alpha keeps its other row.
+    // Live agents across groups, most recent first.
+    expect(active.map((item) => [item.row.key, item.status, item.folder])).toEqual([
+      ["idle", "idle", "beta"],
+      ["run", "working", "pi-code"],
+    ]);
+    // The repo keeps every checkout, even one left without rows; the folders their other rows.
     expect(shape(shown)).toEqual([
       [
         "pi-code",
         [],
         [
-          ["main", ["run"]],
+          ["main", []],
           ["spare", ["spare"]],
           ["wt", []],
         ],
       ],
       ["alpha", ["old"]],
-      ["beta", ["done", "idle"]],
+      ["beta", ["done"]],
     ]);
   });
 
-  it("drops a plain folder whose only rows need the user", () => {
+  it("keeps a plain folder whose rows are all listed elsewhere, dropping it while filtering", () => {
     const solo = buildSidebarGroups({
-      agents: [makeAgent({ id: "ask", cwd: "/home/me/solo", attention: "input" })],
+      agents: [
+        makeAgent({ id: "ask", cwd: "/home/me/solo", attention: "input" }),
+        makeAgent({ id: "busy", cwd: "/home/me/solo", isStreaming: true }),
+      ],
       sessions: [],
     });
-    const { needs, groups: shown } = buildSidebarList(solo, { filter: "all", query: "", statusOf });
-    expect(needs.map((item) => item.row.key)).toEqual(["ask"]);
-    expect(shown).toEqual([]);
+    const all = buildSidebarList(solo, { filter: "all", query: "", statusOf });
+    expect(all.needs.map((item) => item.row.key)).toEqual(["ask"]);
+    expect(all.active.map((item) => item.row.key)).toEqual(["busy"]);
+    expect(shape(all.groups)).toEqual([["solo", []]]);
+    const working = buildSidebarList(solo, { filter: "working", query: "", statusOf });
+    expect(working.active.map((item) => item.row.key)).toEqual(["busy"]);
+    expect(working.groups).toEqual([]);
   });
 
   it("counts each filter's rows as the inbox tiles do", () => {
@@ -125,11 +139,13 @@ describe("buildSidebarList", () => {
   });
 
   it("keeps one filter's rows, dropping what shows none", () => {
-    expect(shape(list("working").groups)).toEqual([["pi-code", [], [["main", ["run"]]]]]);
+    expect(list("working").groups).toEqual([]);
     expect(list("working").needs).toEqual([]);
+    expect(list("working").active.map((item) => item.row.key)).toEqual(["run"]);
     expect(shape(list("done").groups)).toEqual([["beta", ["done"]]]);
     expect(list("input").groups).toEqual([]);
     expect(list("input").needs.map((item) => item.row.key)).toEqual(["ask", "fail"]);
+    expect(list("input").active).toEqual([]);
     // Counts stay those of every row.
     expect(list("done").counts).toEqual(list().counts);
   });
@@ -137,12 +153,15 @@ describe("buildSidebarList", () => {
   it("searches titles, counting only what the search keeps", () => {
     const found = list("all", "o");
     expect(found.needs.map((item) => item.row.key)).toEqual(["fail"]);
+    expect(found.active).toEqual([]);
     expect(shape(found.groups)).toEqual([
       ["alpha", ["old"]],
       ["beta", ["done"]],
     ]);
     expect(found.counts).toEqual({ all: 3, working: 0, input: 1, done: 1 });
     expect(shape(list("all", "  LOGIN ").groups)).toEqual([["alpha", ["old"]]]);
+    expect(list("all", "idle").active.map((item) => item.row.key)).toEqual(["idle"]);
+    expect(list("all", "idle").groups).toEqual([]);
     expect(list("all", "nothing like it").groups).toEqual([]);
   });
 
@@ -154,11 +173,11 @@ describe("buildSidebarList", () => {
   });
 
   it("gives each shown row its status and keeps the overview's group unfiltered", () => {
-    const [repo] = list("working").groups;
-    expect(repo?.worktrees[0]?.items).toEqual([
-      { row: expect.objectContaining({ key: "run" }), status: "working" },
+    const [beta] = list("done").groups;
+    expect(beta?.items).toEqual([
+      { row: expect.objectContaining({ key: "done" }), status: "finished" },
     ]);
-    expect(repo?.group).toBe(groups[0]);
+    expect(beta?.group).toBe(groups.find((group) => group.label === "beta"));
   });
 });
 

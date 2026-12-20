@@ -10,6 +10,7 @@ import {
   SearchIcon,
   SettingsIcon,
   SquarePenIcon,
+  ZapIcon,
 } from "lucide-react";
 import { memo, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -189,6 +190,7 @@ function RepoActions({ section }: { section: InboxSection }) {
 
 const SECTION_ICON: Record<InboxSection["kind"], LucideIcon> = {
   needs: MessageCircleMoreIcon,
+  active: ZapIcon,
   pinned: PinIcon,
   group: FolderIcon,
 };
@@ -258,10 +260,10 @@ function Summary({ working, input }: { working: number; input: number }) {
 }
 
 /**
- * The phone's `/` (`docs/design/03-web-client.md`, "Inbox"; mockup screen A): Settings, Search
- * (`/sessions`) and New conversation in the header; the large title with what's working and what
- * needs the user; four filter tiles; the overview's conversations under Needs you and their
- * groups (`buildInbox`); a composer pill at the bottom that opens the new-conversation picker.
+ * The phone's `/` (`docs/design/03-web-client.md`, "Inbox"; mockup screen A): Search
+ * (`/sessions`) and New conversation, then Settings on the right, in the header; the large title with what's working and what
+ * needs the user; four filter tiles; the overview's conversations under Needs you, Active and
+ * their groups (`buildInbox`); a composer pill at the bottom that opens the new-conversation picker.
  * Scrolled past the large title, a compact one shows in the header.
  */
 export function InboxScreen() {
@@ -295,15 +297,18 @@ export function InboxScreen() {
         )}
       >
         <RoundButton asChild>
-          <Link to="/settings" aria-label="Settings">
-            <SettingsIcon />
+          <Link to="/sessions" aria-label="Search">
+            <SearchIcon />
           </Link>
+        </RoundButton>
+        <RoundButton aria-label="New conversation" onClick={openPicker}>
+          <SquarePenIcon />
         </RoundButton>
         <span
           aria-hidden
           data-testid="compact-title"
           className={cn(
-            "pointer-events-none absolute left-[calc(1rem+var(--btn)+0.75rem)] text-[17px] leading-5 font-semibold transition-[opacity,translate] duration-200 ease-standard",
+            "pointer-events-none absolute left-[calc(1rem+2*var(--btn)+0.5rem+0.75rem)] text-[17px] leading-5 font-semibold transition-[opacity,translate] duration-200 ease-standard",
             scrolled ? "opacity-100" : "translate-y-1 opacity-0",
           )}
         >
@@ -311,12 +316,9 @@ export function InboxScreen() {
         </span>
         <span className="flex-1" />
         <RoundButton asChild>
-          <Link to="/sessions" aria-label="Search">
-            <SearchIcon />
+          <Link to="/settings" aria-label="Settings">
+            <SettingsIcon />
           </Link>
-        </RoundButton>
-        <RoundButton aria-label="New conversation" onClick={openPicker}>
-          <SquarePenIcon />
         </RoundButton>
       </PhoneHeader>
       <div

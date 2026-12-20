@@ -54,7 +54,7 @@ export function countRow(
 export interface InboxRow {
   row: SidebarRow;
   status: AgentStatusKind;
-  /** The label of the row's group, set where the row is listed outside it (Needs you). */
+  /** The label of the row's group, set where the row is listed outside it (Needs you, Active). */
   folder?: string;
 }
 

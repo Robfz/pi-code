@@ -53,6 +53,7 @@ const run = makeAgent({
   layout: layout("main"),
   sessionName: "Runs",
   isStreaming: true,
+  startedAt: ago(2),
 });
 
 const overview: Partial<LiveOverview> = {
@@ -67,6 +68,7 @@ const overview: Partial<LiveOverview> = {
       layout: layout("worktree"),
       sessionName: "Done",
       attention: "finished",
+      startedAt: ago(3),
     }),
   },
   sessions: [
@@ -162,7 +164,7 @@ describe("InboxScreen", () => {
     expect(screen.queryByText(/working|need/)).toBeNull();
   });
 
-  it("counts the tiles and lists Needs you first, then the groups, pinned first", async () => {
+  it("counts the tiles and lists Needs you, then Active, then the groups, pinned first", async () => {
     stubFetch();
     await renderInbox();
     expect(tile("All")).toHaveAttribute("aria-label", "All, 5");
@@ -170,17 +172,23 @@ describe("InboxScreen", () => {
     expect(tile("Needs you")).toHaveAttribute("aria-label", "Needs you, 1");
     expect(tile("Done")).toHaveAttribute("aria-label", "Done, 1");
     expect(tile("All")).toHaveAttribute("aria-pressed", "true");
-    expect(sections()).toEqual(["Needs you", "pi-code", "alpha"]);
+    expect(sections()).toEqual(["Needs you", "Active", "pi-code", "alpha"]);
     const needs = screen.getByRole("region", { name: "Needs you" });
     expect(titles(needs)).toEqual(["Asks"]);
     expect(needs).toHaveTextContent("Waiting for you · alpha");
+    // The live agents, each with its branch and group, without the repo's actions.
+    const active = screen.getByRole("region", { name: "Active" });
+    expect(titles(active)).toEqual(["Runs", "Done"]);
+    expect(within(active).getByRole("link", { name: /Runs/ })).toHaveTextContent("main · pi-code");
+    expect(within(active).getByRole("link", { name: /Done/ })).toHaveTextContent(
+      "feature/wt · pi-code",
+    );
+    expect(within(active).getByRole("img", { name: "Working" })).toBeInTheDocument();
+    expect(within(active).getByRole("img", { name: "Finished" })).toBeInTheDocument();
+    expect(within(active).queryByRole("button", { name: /^Worktree actions/ })).toBeNull();
+    expect(active.querySelector("h2 svg.lucide-zap")).not.toBeNull();
     const repo = screen.getByRole("region", { name: "pi-code" });
-    // Rows with a prompt first (`compareRecency`); these agents have none yet.
-    expect(titles(repo)).toEqual(["In a gone worktree", "Runs", "Done"]);
-    expect(within(repo).getByRole("link", { name: /Runs/ })).toHaveTextContent("main");
-    expect(within(repo).getByRole("link", { name: /Done/ })).toHaveTextContent("feature/wt");
-    expect(within(repo).getByRole("img", { name: "Working" })).toBeInTheDocument();
-    expect(within(repo).getByRole("img", { name: "Finished" })).toBeInTheDocument();
+    expect(titles(repo)).toEqual(["In a gone worktree"]);
   });
 
   it("filters by a tile and returns to All when it's tapped again", async () => {
@@ -189,14 +197,14 @@ describe("InboxScreen", () => {
     const user = userEvent.setup();
     await user.click(tile("Working"));
     expect(tile("Working")).toHaveAttribute("aria-pressed", "true");
-    expect(sections()).toEqual(["pi-code"]);
-    expect(titles(screen.getByRole("region", { name: "pi-code" }))).toEqual(["Runs"]);
+    expect(sections()).toEqual(["Active"]);
+    expect(titles(screen.getByRole("region", { name: "Active" }))).toEqual(["Runs"]);
     await user.click(tile("Done"));
-    expect(sections()).toEqual(["pi-code"]);
-    expect(titles(screen.getByRole("region", { name: "pi-code" }))).toEqual(["Done"]);
+    expect(sections()).toEqual(["Active"]);
+    expect(titles(screen.getByRole("region", { name: "Active" }))).toEqual(["Done"]);
     await user.click(tile("Done"));
     expect(tile("All")).toHaveAttribute("aria-pressed", "true");
-    expect(sections()).toEqual(["Needs you", "pi-code", "alpha"]);
+    expect(sections()).toEqual(["Needs you", "Active", "pi-code", "alpha"]);
   });
 
   it("says so when a filter leaves nothing", async () => {
@@ -238,6 +246,19 @@ describe("InboxScreen", () => {
     expect(screen.queryByRole("menuitem", { name: /pi-code\/main/ })).toBeNull();
     await user.click(screen.getByRole("menuitem", { name: "Remove worktree pi-code/wt" }));
     expect(await screen.findByRole("dialog", { name: "Remove wt?" })).toBeInTheDocument();
+  });
+
+  it("has Search and New conversation on the header's left, Settings on its right", async () => {
+    stubFetch();
+    await renderInbox();
+    const header = screen.getByTestId("phone-header");
+    const controls = [...header.querySelectorAll("a, button, [data-testid=compact-title]")];
+    expect(controls.map((c) => c.getAttribute("aria-label") ?? c.textContent)).toEqual([
+      "Search",
+      "New conversation",
+      "Inbox",
+      "Settings",
+    ]);
   });
 
   it("opens the new-conversation picker from the header and from the composer pill", async () => {

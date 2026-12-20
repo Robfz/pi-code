@@ -18,6 +18,7 @@ import { queryKeys } from "@/lib/query-client";
 import { useIsDesktop } from "@/lib/use-media-query";
 import { useConversation } from "@/store/context";
 import { groupModels, ThinkingLevelControl, useOpenSheet } from "./action-sheets";
+import { ContextRing } from "./context-meter";
 import { useSessionActions } from "./session-actions";
 
 type Model = NonNullable<RpcSessionState["model"]>;
@@ -125,26 +126,33 @@ function ModelMenu({ onChosen }: { onChosen(): void }) {
 /**
  * The composer's model and thinking chip (`docs/design/09-ui-overhaul.md`, "Model picker"), the
  * first thing in the composer's row to truncate: a popover on desktop, the model sheet on phone.
+ * On phone, which has no composer status, it leads with the context ring.
  */
 export function ModelPicker() {
   const desktop = useIsDesktop();
   const ready = useConversation((s) => s.hydrated && s.agent.status === "ready");
   const model = useConversation((s) => s.state?.model);
   const level = useConversation((s) => s.state?.thinkingLevel);
+  const percent = useConversation((s) => s.stats?.contextUsage?.percent);
   const openSheet = useOpenSheet();
   const [open, setOpen] = useState(false);
   const label = pickerLabel(model, level);
+  const modelLabel = label.level ? `${label.name} · ${label.level}` : label.name;
+  const context =
+    percent === null || percent === undefined
+      ? "context unknown"
+      : `${Math.round(percent)}% context used`;
 
   const trigger = (
     <button
       type="button"
-      aria-label={label.level ? `${label.name} · ${label.level}` : label.name}
+      aria-label={desktop ? modelLabel : `${modelLabel}, ${context}`}
       title="Model and thinking"
       disabled={!ready}
       onClick={desktop ? undefined : () => openSheet("model")}
       className="relative inline-flex h-(--chip-h) min-w-0 items-center gap-2 rounded-full bg-chip px-3 text-meta whitespace-nowrap text-subtle-foreground outline-none transition-colors duration-(--t-fast) after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-accent aria-expanded:text-foreground [&_svg]:size-(--ic-meta) [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
     >
-      <SparklesIcon aria-hidden />
+      {desktop ? <SparklesIcon aria-hidden /> : <ContextRing percent={percent} />}
       <span className="min-w-0 truncate">{label.name}</span>
       {label.level && (
         <>

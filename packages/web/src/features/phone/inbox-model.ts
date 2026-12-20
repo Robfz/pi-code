@@ -1,6 +1,6 @@
 /**
  * The phone inbox's model (`docs/design/03-web-client.md`, "Inbox"): the overview's rows under
- * four filters, with "Needs you" first and then the overview's groups in their order.
+ * four filters, with "Needs you" first, then "Active", then the overview's groups in their order.
  */
 
 import { compareRecency } from "@pi-code/protocol";
@@ -14,13 +14,14 @@ import {
 } from "@/features/catalog/inbox-filter";
 import { allRows, type SidebarGroup, type SidebarRow } from "@/features/sidebar/sidebar-model";
 import type { AgentStatusKind } from "@/lib/agent-status";
+import { isLive } from "@/lib/agents";
 
 export interface InboxSection {
   key: string;
-  /** Needs you, a pinned repo, or any other group. */
-  kind: "needs" | "pinned" | "group";
+  /** Needs you, Active, a pinned repo, or any other group. */
+  kind: "needs" | "active" | "pinned" | "group";
   label: string;
-  /** The overview group, for every section but Needs you. */
+  /** The overview group, for every section but Needs you and Active. */
   group?: SidebarGroup;
   rows: InboxRow[];
 }
@@ -34,8 +35,9 @@ export interface Inbox {
 const byRecency = (a: InboxRow, b: InboxRow) => compareRecency(a.row.recency, b.row.recency);
 
 /**
- * The inbox of `groups` (`overviewGroups`): rows needing the user (Needs input or Failed) only
- * under Needs you, then each group with its other rows, its checkouts' included, most recent
+ * The inbox of `groups` (`overviewGroups`), each row in one section: rows needing the user (Needs
+ * input or Failed) under Needs you, the other live agents' rows under Active, then each group
+ * with its remaining rows, its checkouts' included. Every section lists its rows most recent
  * first. `filter` keeps the rows of one tile; sections left empty are dropped. `statusOf` is the
  * row's status (`agentStatus`, with its resume or restart pending).
  */
@@ -54,6 +56,7 @@ export function buildInbox(
   const counts = emptyCounts();
   const shown = (row: InboxRow) => filter === "all" || tileOf(row.status) === filter;
   const needs: InboxRow[] = [];
+  const active: InboxRow[] = [];
   const isPinned = new Set(pinned);
   const sections: InboxSection[] = [];
   for (const group of groups) {
@@ -61,6 +64,8 @@ export function buildInbox(
     for (const row of allRows(group)) {
       const status = statusOf(row);
       if (countRow(counts, status) === "input") needs.push({ row, status, folder: group.label });
+      else if (row.agent !== undefined && isLive(row.agent))
+        active.push({ row, status, folder: group.label });
       else rows.push({ row, status });
     }
     sections.push({
@@ -71,11 +76,9 @@ export function buildInbox(
       rows: rows.filter(shown).sort(byRecency),
     });
   }
-  sections.unshift({
-    key: "needs",
-    kind: "needs",
-    label: "Needs you",
-    rows: needs.filter(shown).sort(byRecency),
-  });
+  sections.unshift(
+    { key: "needs", kind: "needs", label: "Needs you", rows: needs.filter(shown).sort(byRecency) },
+    { key: "active", kind: "active", label: "Active", rows: active.filter(shown).sort(byRecency) },
+  );
   return { sections: sections.filter((section) => section.rows.length > 0), counts };
 }

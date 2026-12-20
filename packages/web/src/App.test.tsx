@@ -29,16 +29,15 @@ describe("App", () => {
       makeAgent({ id: "a1", cwd: "/home/me/alpha", attention: "finished" }),
       makeAgent({ id: "a2", cwd: "/home/me/beta", sessionName: "Refactor", isStreaming: true }),
     ]);
-    const alpha = await screen.findByRole("region", { name: "alpha" });
-    const row = within(alpha).getByRole("link", { name: /New conversation/ });
+    const active = await screen.findByRole("region", { name: "Active" });
+    const row = within(active).getByRole("link", { name: /New conversation/ });
     expect(row).toHaveAttribute("href", "/agents/a1");
+    expect(row).toHaveTextContent("alpha");
     expect(within(row).getByRole("img", { name: "Finished" })).toBeInTheDocument();
-    const beta = screen.getByRole("region", { name: "beta" });
-    expect(within(beta).getByRole("link", { name: /Refactor/ })).toHaveAttribute(
-      "href",
-      "/agents/a2",
-    );
-    expect(within(beta).getByRole("img", { name: "Working" })).toBeInTheDocument();
+    const refactor = within(active).getByRole("link", { name: /Refactor/ });
+    expect(refactor).toHaveAttribute("href", "/agents/a2");
+    expect(refactor).toHaveTextContent("beta");
+    expect(within(refactor).getByRole("img", { name: "Working" })).toBeInTheDocument();
     expect(screen.getByText("1 working")).toBeInTheDocument();
     expect(calls.some((c) => c.url === "/api/agents")).toBe(false);
   });
