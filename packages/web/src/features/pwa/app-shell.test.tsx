@@ -4,7 +4,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
-import { ROOMY_QUERY } from "@/features/desktop/desktop-layout";
 import { useReviewStore } from "@/features/review/review-state";
 import { createQueryClient } from "@/lib/query-client";
 import { DESKTOP_QUERY } from "@/lib/use-media-query";
@@ -20,15 +19,9 @@ const beta = makeAgent({ id: "a2", cwd: "/home/me/beta", sessionName: "Beta work
 
 function renderApp(
   path: string,
-  {
-    desktop,
-    roomy = false,
-    agents = [alpha, beta],
-  }: { desktop: boolean; roomy?: boolean; agents?: AgentInfo[] },
+  { desktop, agents = [alpha, beta] }: { desktop: boolean; agents?: AgentInfo[] },
 ) {
-  stubMatchMedia(
-    (query) => desktop && (query === DESKTOP_QUERY || (roomy && query === ROOMY_QUERY)),
-  );
+  stubMatchMedia((query) => desktop && query === DESKTOP_QUERY);
   stubFetch((call) => {
     const match = /^\/api\/agents\/(a\d)\/snapshot$/.exec(call.url);
     const agent = agents.find((a) => a.id === match?.[1]);
@@ -151,45 +144,32 @@ describe("desktop shell (≥1024px)", () => {
     expect(shell).toHaveStyle({
       "--side-width": "280px",
       "--panel-gap": "8px",
-      "--pane-width": "min(640px, (100vw - 296px) / 2)",
+      "--pane-width": "calc(100vw - 296px - (100vw - 296px) / 2)",
     });
     expect(screen.getByTestId("conversation-column")).toHaveClass("rounded-16");
     await userEvent.setup().click(toggle());
-    expect(shell).toHaveStyle({ "--side-width": "52px" });
+    expect(shell).toHaveStyle({
+      "--side-width": "52px",
+      "--pane-width": "calc(100vw - 68px - (100vw - 296px) / 2)",
+    });
   });
 
-  it("collapses the sidebar while the open pane crowds the main panel, reopening it after", async () => {
+  it("leaves the sidebar as the user set it while the review pane opens and closes", async () => {
     renderApp("/agents/a1", { desktop: true });
     await screen.findByRole("heading", { name: "Alpha work" });
     const user = userEvent.setup();
     const review = () => screen.getByRole("button", { name: /^Review/ });
     await user.click(review());
-    await waitFor(() => expect(sidebar()).toBeNull());
-    expect(toggle()).toHaveAttribute("aria-expanded", "false");
-    await user.click(review());
-    await waitFor(() => expect(sidebar()).toBeInTheDocument());
-
-    // Toggled by the user meanwhile, it stays as left.
-    await user.click(review());
-    await waitFor(() => expect(sidebar()).toBeNull());
-    await user.click(toggle());
-    expect(sidebar()).toBeInTheDocument();
-    await user.click(review());
-    expect(sidebar()).toBeInTheDocument();
-    await user.click(review());
-    await user.click(toggle());
-    await user.click(review());
-    await user.click(review());
-    expect(sidebar()).toBeNull();
-    act(() => useReviewStore.setState({ reviews: {} }));
-  });
-
-  it("keeps the sidebar beside the pane in a window wide enough for both", async () => {
-    renderApp("/agents/a1", { desktop: true, roomy: true });
-    await screen.findByRole("heading", { name: "Alpha work" });
-    await userEvent.setup().click(screen.getByRole("button", { name: /^Review/ }));
     expect(await screen.findByRole("complementary", { name: "Review" })).toBeInTheDocument();
     expect(sidebar()).toBeInTheDocument();
+    expect(toggle()).toHaveAttribute("aria-expanded", "true");
+    await user.click(toggle());
+    expect(sidebar()).toBeNull();
+    await user.click(review());
+    expect(screen.queryByRole("complementary", { name: "Review" })).toBeNull();
+    expect(sidebar()).toBeNull();
+    await user.click(review());
+    expect(sidebar()).toBeNull();
     act(() => useReviewStore.setState({ reviews: {} }));
   });
 

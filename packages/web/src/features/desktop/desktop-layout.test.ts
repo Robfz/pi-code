@@ -1,86 +1,51 @@
 import { describe, expect, it } from "vitest";
-import {
-  INITIAL_SIDEBAR,
-  MAIN_MIN,
-  mainWidth,
-  PANE_MAX,
-  paneWidth,
-  ROOMY_QUERY,
-  SIDEBAR_WIDTH,
-  type SidebarState,
-  STRIP_WIDTH,
-  shellStyle,
-  sidebarReducer,
-} from "./desktop-layout";
+import { PANEL_GAP, SIDEBAR_WIDTH, STRIP_WIDTH, shellStyle } from "./desktop-layout";
 
-describe("paneWidth", () => {
-  it("takes half of the room right of the sidebar, less the gaps, at most 640px", () => {
-    expect(paneWidth(1280, SIDEBAR_WIDTH)).toBe(492);
-    expect(paneWidth(1280, STRIP_WIDTH)).toBe(606);
-    expect(paneWidth(1024, STRIP_WIDTH)).toBe(478);
-    expect(paneWidth(2560, SIDEBAR_WIDTH)).toBe(PANE_MAX);
-    expect(mainWidth(2560, SIDEBAR_WIDTH)).toBe(2560 - SIDEBAR_WIDTH - 16 - PANE_MAX);
-  });
-});
+/** `--pane-width` from `shellStyle(side)` on a `viewport` px window, in px. */
+function paneWidth(viewport: number, side: number): number {
+  const css = String(shellStyle(side)["--pane-width" as never]);
+  const expression = css.replace(/^calc/, "").replaceAll("100vw", String(viewport));
+  return Function(`return ${expression.replaceAll("px", "")}`)() as number;
+}
+
+/** The main panel's width: the room right of the sidebar less the gaps and the pane. */
+function mainWidth(viewport: number, side: number): number {
+  return viewport - side - 2 * PANEL_GAP - paneWidth(viewport, side);
+}
 
 describe("shellStyle", () => {
-  it("hands the sidebar's width, the gap and paneWidth's formula to CSS", () => {
+  it("hands the sidebar's width, the gap and the pane's width to CSS", () => {
     expect(shellStyle(SIDEBAR_WIDTH)).toEqual({
       "--side-width": "280px",
       "--panel-gap": "8px",
-      "--pane-width": "min(640px, (100vw - 296px) / 2)",
+      "--pane-width": "calc(100vw - 296px - (100vw - 296px) / 2)",
     });
-    // The formula on a 1280px window, as paneWidth reads it.
-    expect(Math.min(640, (1280 - 296) / 2)).toBe(paneWidth(1280, SIDEBAR_WIDTH));
-    expect(shellStyle(STRIP_WIDTH)["--pane-width" as never]).toBe("min(640px, (100vw - 68px) / 2)");
-  });
-});
-
-describe("ROOMY_QUERY", () => {
-  it("is the narrowest window whose main panel keeps 560px beside the open sidebar and pane", () => {
-    const width = Number(/(\d+)px/.exec(ROOMY_QUERY)?.[1]);
-    expect(mainWidth(width, SIDEBAR_WIDTH)).toBe(MAIN_MIN);
-    expect(mainWidth(width - 1, SIDEBAR_WIDTH)).toBeLessThan(MAIN_MIN);
-    // 1440 is roomy; 1280 and 1024 are not.
-    expect(mainWidth(1440, SIDEBAR_WIDTH)).toBeGreaterThanOrEqual(MAIN_MIN);
-    expect(mainWidth(1280, SIDEBAR_WIDTH)).toBeLessThan(MAIN_MIN);
-  });
-});
-
-describe("sidebarReducer", () => {
-  const run = (...events: Parameters<typeof sidebarReducer>[1][]): SidebarState =>
-    events.reduce(sidebarReducer, INITIAL_SIDEBAR);
-
-  it("toggles on the user's command", () => {
-    expect(run({ type: "toggle" })).toEqual({ open: false, autoCollapsed: false });
-    expect(run({ type: "toggle" }, { type: "toggle" })).toEqual(INITIAL_SIDEBAR);
-  });
-
-  it("collapses for a crowding pane and reopens when it stops crowding", () => {
-    expect(run({ type: "crowded", crowded: true })).toEqual({ open: false, autoCollapsed: true });
-    expect(run({ type: "crowded", crowded: true }, { type: "crowded", crowded: false })).toEqual(
-      INITIAL_SIDEBAR,
+    expect(shellStyle(STRIP_WIDTH)["--pane-width" as never]).toBe(
+      "calc(100vw - 68px - (100vw - 296px) / 2)",
     );
   });
 
-  it("leaves a sidebar the user collapsed collapsed, and one the user reopened open", () => {
-    expect(
-      run(
-        { type: "toggle" },
-        { type: "crowded", crowded: true },
-        { type: "crowded", crowded: false },
-      ),
-    ).toEqual({ open: false, autoCollapsed: false });
-    expect(
-      run(
-        { type: "crowded", crowded: true },
-        { type: "toggle" },
-        { type: "crowded", crowded: false },
-      ),
-    ).toEqual({ open: true, autoCollapsed: false });
+  it.each([1024, 1280, 1920, 2560])(
+    "splits a %ipx window equally beside the docked sidebar",
+    (vw) => {
+      expect(paneWidth(vw, SIDEBAR_WIDTH)).toBe((vw - SIDEBAR_WIDTH - 2 * PANEL_GAP) / 2);
+      expect(mainWidth(vw, SIDEBAR_WIDTH)).toBe(paneWidth(vw, SIDEBAR_WIDTH));
+    },
+  );
+
+  it.each([1024, 1280, 1920, 2560])("gives the strip's freed width to the pane (%ipx)", (vw) => {
+    expect(paneWidth(vw, STRIP_WIDTH)).toBe(mainWidth(vw, STRIP_WIDTH) + 228);
+    expect(paneWidth(vw, STRIP_WIDTH)).toBe(
+      paneWidth(vw, SIDEBAR_WIDTH) + SIDEBAR_WIDTH - STRIP_WIDTH,
+    );
+    // The main panel keeps its width whichever way the sidebar is.
+    expect(mainWidth(vw, STRIP_WIDTH)).toBe(mainWidth(vw, SIDEBAR_WIDTH));
   });
 
-  it("stays put while the pane doesn't crowd", () => {
-    expect(run({ type: "crowded", crowded: false })).toBe(INITIAL_SIDEBAR);
+  it("has no cap: 1280px gives 492px panels, 1920px 812px", () => {
+    expect(paneWidth(1280, SIDEBAR_WIDTH)).toBe(492);
+    expect(paneWidth(1280, STRIP_WIDTH)).toBe(720);
+    expect(paneWidth(1920, SIDEBAR_WIDTH)).toBe(812);
+    expect(paneWidth(1920, STRIP_WIDTH)).toBe(1040);
   });
 });

@@ -1,27 +1,18 @@
-import { useParams } from "@tanstack/react-router";
 import { PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useReducer, useRef } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import { RoundButton } from "@/components/round-button";
-import {
-  INITIAL_SIDEBAR,
-  ROOMY_QUERY,
-  SIDEBAR_WIDTH,
-  STRIP_WIDTH,
-  shellStyle,
-  sidebarReducer,
-} from "@/features/desktop/desktop-layout";
+import { SIDEBAR_WIDTH, STRIP_WIDTH, shellStyle } from "@/features/desktop/desktop-layout";
 import {
   KeyboardProvider,
   ShortcutsButton,
   useCommand,
 } from "@/features/keyboard/keyboard-provider";
 import { ShellCommands } from "@/features/keyboard/shell-commands";
-import { usePaneOpen } from "@/features/review/review-state";
 import { DeleteConversationProvider } from "@/features/sessions/delete-conversation";
 import { Sidebar } from "@/features/sidebar/sidebar";
 import { SidebarStrip } from "@/features/sidebar/sidebar-strip";
 import { WorktreeActionsProvider } from "@/features/worktrees/worktree-actions";
-import { useIsDesktop, useMediaQuery } from "@/lib/use-media-query";
+import { useIsDesktop } from "@/lib/use-media-query";
 import { useBadgeSync } from "./badge";
 import { useLaunchQueue } from "./launch-queue";
 import { OfflineBanner } from "./offline-banner";
@@ -43,25 +34,18 @@ function SidebarCommand({ onToggle }: { onToggle(): void }) {
  *
  * Desktop (≥1024px, mockup screen E): the sidebar sits on the backdrop at the left, toggled for the
  * rest of the tab's life between its 280px docked width and a strip (`SidebarStrip`); the screens
- * render their panels (`DesktopPanel`) in the content column, inset 8px from the window. While
- * the open review pane would leave the main panel under 560px the sidebar collapses to the strip,
- * and reopens when the pane closes unless the user toggled it meanwhile (`sidebarReducer`). The
- * shell sets `--side-width`, `--panel-gap` and `--pane-width` from `desktop-layout.ts`
- * (`shellStyle`). Phones
- * have no sidebar: the phone shell's inbox lists the conversations.
+ * render their panels (`DesktopPanel`) in the content column, inset 8px from the window. Only the
+ * user toggles the sidebar (its button, `sidebar.toggle`). The shell sets `--side-width`,
+ * `--panel-gap` and `--pane-width` from `desktop-layout.ts` (`shellStyle`). Phones have no
+ * sidebar: the phone shell's inbox lists the conversations.
  */
 export function AppShell({ children }: { children: ReactNode }) {
   useServiceWorkerMessages();
   useBadgeSync();
   useLaunchQueue();
   const desktop = useIsDesktop();
-  const roomy = useMediaQuery(ROOMY_QUERY);
-  const agentId = useParams({ strict: false }).agentId;
-  const paneOpen = usePaneOpen(agentId);
-  const crowded = desktop && paneOpen && !roomy;
-  const [sidebar, dispatch] = useReducer(sidebarReducer, INITIAL_SIDEBAR);
-  useEffect(() => dispatch({ type: "crowded", crowded }), [crowded]);
-  const sidebarOpen = sidebar.open;
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const toggleSidebar = () => setSidebarOpen((open) => !open);
   // The toggle lives in the sidebar while open and in the strip while hidden, so it remounts on
   // every toggle; the new one takes over focus.
   const focusToggle = useRef(false);
@@ -81,7 +65,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       aria-controls={SIDEBAR_ID}
       onClick={() => {
         focusToggle.current = true;
-        dispatch({ type: "toggle" });
+        toggleSidebar();
       }}
     >
       {sidebarOpen ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
@@ -99,7 +83,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 if (document.getElementById(SIDEBAR_ID)?.contains(document.activeElement)) {
                   focusToggle.current = true;
                 }
-                dispatch({ type: "toggle" });
+                toggleSidebar();
               }}
             />
           )}

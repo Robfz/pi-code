@@ -85,7 +85,7 @@ While a modal, sheet, popover or menu is open, the leader still arms but the onl
 
 ## Toggle sidebar
 
-⌘K B and ⌘B collapse the sidebar to its strip and expand it again, as its toggle button does, and `aria-expanded` on the toggle follows. `AppShell` holds the state (`sidebarReducer`, which also collapses the sidebar beside a crowding review pane until the user toggles it, [`05-desktop.md`](05-desktop.md), "Layout"), so it registers `sidebar.toggle` through `SidebarCommand`, a child of `KeyboardProvider` it renders only where the docked sidebar exists (`DESKTOP_QUERY`). Below that the command isn't registered: ⌘K B shows "not a command" and ⌘B goes to the browser; phones have no sidebar.
+⌘K B and ⌘B collapse the sidebar to its strip and expand it again, as its toggle button does, and `aria-expanded` on the toggle follows. `AppShell` holds the state, which only the user changes ([`05-desktop.md`](05-desktop.md), "Layout"), so it registers `sidebar.toggle` through `SidebarCommand`, a child of `KeyboardProvider` it renders only where the docked sidebar exists (`DESKTOP_QUERY`). Below that the command isn't registered: ⌘K B shows "not a command" and ⌘B goes to the browser; phones have no sidebar.
 
 The shortcut leaves focus where it is, unless focus is inside `<aside id="app-sidebar">`, whose contents (the sidebar or the strip) swap on every toggle and would drop focus to the body: then the new toggle button takes focus, as after a click.
 

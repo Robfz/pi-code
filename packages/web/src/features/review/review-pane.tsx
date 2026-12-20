@@ -1,8 +1,8 @@
 /**
  * The desktop review pane (`docs/design/07-code-review.md`, "Desktop pane"; mockup screen E): a
- * panel beside the main one, `--pane-width` wide (half of the room right of the sidebar, at most
- * 640px: `shellStyle`), with the review panel's every tab (Tree and the PRs' included) as a segmented control in
- * its 60px header, level with the conversation header, then the text size, Refresh and Close. The
+ * panel beside the main one, `--pane-width` wide (`shellStyle`: as wide as the main panel beside the
+ * docked sidebar, wider by the freed width beside the strip), with the review panel's every tab
+ * (Tree and the PRs' included) as a segmented control in its 60px header, level with the conversation header, then the text size, Refresh and Close. The
  * conversation header's Review toggle opens and closes it.
  */
 

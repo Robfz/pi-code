@@ -2,7 +2,7 @@ import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../harness/test.ts";
-import { composer, openReviewPane, reviewToggle, sendPrompt } from "../harness/ui.ts";
+import { composer, openReviewPane, reviewToggle, sendPrompt, sidebar } from "../harness/ui.ts";
 
 /** Lines the test appends to the default project's 12-line `src/app.ts`, as pi's edit would. */
 function editApp(cwd: string): void {
@@ -51,6 +51,36 @@ test("desktop: the review pane updates after a turn and adds selected lines to t
   // One line, not a range.
   await expect(composer(page)).toHaveValue(/@src\/app\.ts:13(?![-\d])/);
 });
+
+for (const viewport of [
+  { width: 1280, height: 800 },
+  { width: 1920, height: 1080 },
+]) {
+  test(`desktop: at ${viewport.width}px the conversation keeps its width and the pane takes the strip's room`, async ({
+    app,
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "the review pane is desktop-only");
+    await page.setViewportSize(viewport);
+    const conversation = await app.conversation({ kind: "history" });
+    await app.open(conversation);
+    const pane = await openReviewPane(page);
+    const main = page.getByTestId("conversation-column");
+    const width = async (panel: Locator) => (await panel.boundingBox())?.width;
+
+    // Beside the docked sidebar (280px), the room less the 8px gaps splits equally.
+    const half = (viewport.width - 280 - 16) / 2;
+    await expect(sidebar(page)).toBeVisible();
+    expect(await width(main)).toBe(half);
+    expect(await width(pane)).toBe(half);
+
+    // Beside the 52px strip the pane takes the freed 228px.
+    await page.getByRole("button", { name: "Toggle sidebar" }).click();
+    await expect(sidebar(page)).toBeHidden();
+    expect(await width(main)).toBe(half);
+    expect(await width(pane)).toBe(half + 228);
+  });
+}
 
 test("mobile: the session sheet opens the review page, which adds a line range to the composer", async ({
   app,
