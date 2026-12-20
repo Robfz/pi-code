@@ -7,9 +7,10 @@ import type { PushPayload } from "@pi-code/protocol";
 
 const KINDS: ReadonlySet<string> = new Set<PushPayload["kind"]>(["finished", "failed", "input"]);
 
-/** Icons referenced by notifications (files in `public/icons`). */
+/** Icons referenced by notifications (drawn by `scripts/app-icons.ts`). */
 export const NOTIFICATION_ICON = "/icons/icon-192.png";
-export const NOTIFICATION_BADGE = "/icons/maskable-192.png";
+/** Monochrome on transparent: Android draws the badge from its alpha alone. */
+export const NOTIFICATION_BADGE = "/icons/badge-96.png";
 
 /** Message types exchanged between the service worker and the app. */
 export const SW_MESSAGE = {
