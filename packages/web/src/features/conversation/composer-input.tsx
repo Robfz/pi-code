@@ -16,7 +16,7 @@ import type { DraftSelection } from "@/store/drafts";
 
 /** Box, font and wrapping shared by the textarea and its mirror, so their text lines up. */
 const SHARED =
-  "px-4 pt-[14px] pb-1 text-prose whitespace-pre-wrap break-words [scrollbar-gutter:stable]";
+  "px-(--inset) pt-3.5 pb-1 text-prose whitespace-pre-wrap break-words [scrollbar-gutter:stable]";
 
 /** The text with every reference in a blue span, plus a zero-width space that keeps a final empty line's height. */
 function highlight(text: string): ReactNode[] {
@@ -106,6 +106,9 @@ type ComposerInputProps = Omit<ComponentProps<"textarea">, "value" | "onChange" 
   value: string;
   /** An edit, after whole-reference delete, with the textarea's selection afterwards. */
   onValueChange(value: string, selection: DraftSelection): void;
+  /** Box and wrapping overrides for both the textarea and its mirror, so they stay aligned. */
+  boxClassName?: string | undefined;
+  wrapperClassName?: string | undefined;
 };
 
 /**
@@ -123,6 +126,8 @@ export function ComposerInput({
   onScroll,
   onCompositionStart,
   onCompositionEnd,
+  boxClassName,
+  wrapperClassName,
   ...props
 }: ComposerInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -175,12 +180,12 @@ export function ComposerInput({
   };
 
   return (
-    <div className="relative">
+    <div className={cn("relative", wrapperClassName)}>
       <div
         ref={mirrorRef}
         aria-hidden
         data-testid="composer-mirror"
-        className={cn(SHARED, "pointer-events-none absolute inset-0 overflow-hidden")}
+        className={cn(SHARED, boxClassName, "pointer-events-none absolute inset-0 overflow-hidden")}
       >
         {highlight(value)}
       </div>
@@ -213,6 +218,7 @@ export function ComposerInput({
         }}
         className={cn(
           SHARED,
+          boxClassName,
           "relative block w-full resize-none bg-transparent text-transparent caret-foreground outline-none selection:bg-link/25 selection:text-transparent",
           className,
         )}

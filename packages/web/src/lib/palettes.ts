@@ -5,6 +5,7 @@
  */
 export type Palette =
   | "neutral"
+  | "galaxy"
   | "macos"
   | "catppuccin"
   | "tokyo-night"
@@ -17,6 +18,7 @@ export type Palette =
 
 export const PALETTES: readonly Palette[] = [
   "neutral",
+  "galaxy",
   "macos",
   "catppuccin",
   "tokyo-night",
@@ -30,6 +32,7 @@ export const PALETTES: readonly Palette[] = [
 
 export const PALETTE_LABEL: Record<Palette, string> = {
   neutral: "Neutral",
+  galaxy: "Galaxy",
   macos: "macOS",
   catppuccin: "Catppuccin",
   "tokyo-night": "Tokyo Night",

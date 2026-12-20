@@ -51,8 +51,8 @@ function Section({
 }
 
 /**
- * A listing in `groupListing`'s groups with compact headers (Home, `/sessions`): "New worktree"
- * on repo headers, "Remove worktree" on linked and missing worktree headers.
+ * A listing in `groupListing`'s groups with compact headers (`/sessions`): "New worktree" on
+ * repo headers, "Remove worktree" on linked and missing worktree headers.
  */
 export function GroupedListing<T>({
   label,

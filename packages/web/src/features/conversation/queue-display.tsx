@@ -1,5 +1,5 @@
 import { prBlockLabel, splitUserMessage } from "@pi-code/protocol";
-import { UndoIcon } from "lucide-react";
+import { ClockIcon, UndoIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,9 +21,11 @@ function joinTexts(texts: readonly string[]): string {
 
 /**
  * Steering and follow-up messages waiting for the next turn (`live.queue`), ending in Stop & edit:
- * `clear_queue` then `abort`, with the queued texts put back in front of the draft.
+ * `clear_queue` then `abort`, with the queued texts put back in front of the draft. As a `chip`
+ * (the phone's dock, mockup `.queued`): one floating pill with the first message, how many more
+ * there are, and Stop & edit as its round button.
  */
-export function QueueDisplay() {
+export function QueueDisplay({ chip = false }: { chip?: boolean }) {
   const agentId = useConversation((s) => s.agentId);
   const queue = useConversation(selectQueue);
   const [stopping, setStopping] = useState(false);
@@ -46,6 +48,34 @@ export function QueueDisplay() {
     } finally {
       setStopping(false);
     }
+  }
+
+  if (chip) {
+    const [first] = items;
+    return (
+      <div
+        data-testid="queue"
+        className="flex h-(--chip-h) max-w-full items-center gap-3 self-start rounded-full bg-popover pr-1 pl-4 text-meta text-muted-foreground shadow-float"
+      >
+        <ClockIcon aria-hidden className="size-(--ic-row) shrink-0" />
+        <span className="min-w-0 truncate">
+          <b className="font-medium text-subtle-foreground">{first?.kind}</b>
+          {" · "}
+          {first && queuedLabel(first.text)}
+        </span>
+        {items.length > 1 && <span className="shrink-0 tabular-nums">+{items.length - 1}</span>}
+        <button
+          type="button"
+          aria-label="Stop & edit"
+          title="Stop & edit"
+          disabled={stopping}
+          onClick={() => void stopAndEdit()}
+          className="relative flex size-7 shrink-0 items-center justify-center rounded-full text-faint-foreground outline-none after:absolute after:-inset-2 hover:bg-chip hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <UndoIcon aria-hidden className="size-(--ic-row)" />
+        </button>
+      </div>
+    );
   }
 
   return (

@@ -1,9 +1,11 @@
-import type { AgentInfo, RepoLayout } from "@pi-code/protocol";
+import type { AgentInfo } from "@pi-code/protocol";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
+import { ROOMY_QUERY } from "@/features/desktop/desktop-layout";
+import { useReviewStore } from "@/features/review/review-state";
 import { createQueryClient } from "@/lib/query-client";
 import { DESKTOP_QUERY } from "@/lib/use-media-query";
 import { createAppRouter } from "@/router";
@@ -18,13 +20,20 @@ const beta = makeAgent({ id: "a2", cwd: "/home/me/beta", sessionName: "Beta work
 
 function renderApp(
   path: string,
-  { desktop, agents = [alpha, beta] }: { desktop: boolean; agents?: AgentInfo[] },
+  {
+    desktop,
+    roomy = false,
+    agents = [alpha, beta],
+  }: { desktop: boolean; roomy?: boolean; agents?: AgentInfo[] },
 ) {
-  stubMatchMedia((query) => desktop && query === DESKTOP_QUERY);
+  stubMatchMedia(
+    (query) => desktop && (query === DESKTOP_QUERY || (roomy && query === ROOMY_QUERY)),
+  );
   stubFetch((call) => {
     const match = /^\/api\/agents\/(a\d)\/snapshot$/.exec(call.url);
     const agent = agents.find((a) => a.id === match?.[1]);
     if (agent) return [200, makeSnapshot({ agent })];
+    if (/^\/api\/agents\/a\d\/git\/diff$/.test(call.url)) return [200, { files: [] }];
     return undefined;
   });
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: [path] }) });
@@ -34,9 +43,9 @@ function renderApp(
 
 const sidebar = () => screen.queryByRole("navigation", { name: "Conversations" });
 const toggle = () => screen.getByRole("button", { name: "Toggle sidebar" });
-/** The sidebar's Active section (live rows also show in their project groups). */
-const active = (container: HTMLElement) =>
-  within(container).findByRole("group", { name: "Active" });
+/** The sidebar's link to a live conversation titled `title`. */
+const conversationLink = (container: HTMLElement, title: RegExp) =>
+  within(container).findByRole("link", { name: title });
 
 /** A keydown on the focused element; whether it went through (wasn't `preventDefault`ed). */
 const press = (init: KeyboardEventInit) =>
@@ -105,7 +114,7 @@ describe("desktop shell (≥1024px)", () => {
     expect(sidebar()).toBeInTheDocument();
   });
 
-  it("collapses to the strip: Active entries by position, connection, Open folder, Settings", async () => {
+  it("collapses to the strip: Active entries by position, connection, New conversation, Settings", async () => {
     const router = renderApp("/agents/a2", { desktop: true });
     sendBaseline([alpha, beta]);
     await screen.findByRole("heading", { name: "Beta work" });
@@ -129,38 +138,59 @@ describe("desktop shell (≥1024px)", () => {
     );
     await user.click(within(strip).getByRole("link", { name: /Alpha work/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1"));
-    await user.click(within(aside).getByRole("button", { name: "Open folder" }));
+    await user.click(within(aside).getByRole("button", { name: "New conversation" }));
     const picker = await screen.findByTestId("project-picker");
-    expect(within(picker).getByRole("heading", { name: "Open folder" })).toBeInTheDocument();
+    expect(within(picker).getByRole("heading", { name: "New conversation" })).toBeInTheDocument();
   });
 
-  it("scrolls the current conversation's tab into view", async () => {
-    const scrolled: string[] = [];
-    HTMLElement.prototype.scrollIntoView = vi.fn(function (this: HTMLElement) {
-      scrolled.push(this.textContent ?? "");
+  it("sets the panels on the backdrop, the sidebar's and the pane's widths in CSS", async () => {
+    renderApp("/agents/a1", { desktop: true });
+    await screen.findByRole("heading", { name: "Alpha work" });
+    const shell = screen.getByTestId("desktop-shell");
+    expect(shell).toHaveClass("bg-canvas-page");
+    expect(shell).toHaveStyle({
+      "--side-width": "280px",
+      "--panel-gap": "8px",
+      "--pane-width": "min(640px, (100vw - 296px) / 2)",
     });
-    try {
-      // A linked worktree's: a plain folder has no tabs.
-      const repo = "/home/me/repo";
-      const layout: RepoLayout = { repo, role: "worktree", main: `${repo}/main`, worktrees: repo };
-      const first = makeAgent({ ...alpha, cwd: `${repo}/wt`, layout });
-      const sibling = makeAgent({
-        ...beta,
-        cwd: first.cwd,
-        layout,
-        startedAt: "2026-01-02T00:00:00.000Z",
-      });
-      renderApp("/agents/a2", { desktop: true, agents: [first, sibling] });
-      sendBaseline([sibling, first]);
-      await screen.findByRole("heading", { name: "Beta work" });
-      const tabs = screen.getByRole("navigation", { name: "Conversation tabs" });
-      await waitFor(() => expect(scrolled).toEqual(["Beta work"]));
+    expect(screen.getByTestId("conversation-column")).toHaveClass("rounded-16");
+    await userEvent.setup().click(toggle());
+    expect(shell).toHaveStyle({ "--side-width": "52px" });
+  });
 
-      await userEvent.setup().click(within(tabs).getByRole("link", { name: /Alpha work/ }));
-      await waitFor(() => expect(scrolled.at(-1)).toBe("Alpha work"));
-    } finally {
-      delete (HTMLElement.prototype as Partial<HTMLElement>).scrollIntoView;
-    }
+  it("collapses the sidebar while the open pane crowds the main panel, reopening it after", async () => {
+    renderApp("/agents/a1", { desktop: true });
+    await screen.findByRole("heading", { name: "Alpha work" });
+    const user = userEvent.setup();
+    const review = () => screen.getByRole("button", { name: /^Review/ });
+    await user.click(review());
+    await waitFor(() => expect(sidebar()).toBeNull());
+    expect(toggle()).toHaveAttribute("aria-expanded", "false");
+    await user.click(review());
+    await waitFor(() => expect(sidebar()).toBeInTheDocument());
+
+    // Toggled by the user meanwhile, it stays as left.
+    await user.click(review());
+    await waitFor(() => expect(sidebar()).toBeNull());
+    await user.click(toggle());
+    expect(sidebar()).toBeInTheDocument();
+    await user.click(review());
+    expect(sidebar()).toBeInTheDocument();
+    await user.click(review());
+    await user.click(toggle());
+    await user.click(review());
+    await user.click(review());
+    expect(sidebar()).toBeNull();
+    act(() => useReviewStore.setState({ reviews: {} }));
+  });
+
+  it("keeps the sidebar beside the pane in a window wide enough for both", async () => {
+    renderApp("/agents/a1", { desktop: true, roomy: true });
+    await screen.findByRole("heading", { name: "Alpha work" });
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Review/ }));
+    expect(await screen.findByRole("complementary", { name: "Review" })).toBeInTheDocument();
+    expect(sidebar()).toBeInTheDocument();
+    act(() => useReviewStore.setState({ reviews: {} }));
   });
 
   it("toggles the sidebar on a non-conversation route", async () => {
@@ -192,14 +222,13 @@ describe("desktop shell (≥1024px)", () => {
     expect(toggle()).toHaveFocus();
   });
 
-  it("has the keyboard shortcuts button beside the toggle in the docked sidebar only", async () => {
+  it("has the keyboard shortcuts button before the toggle in the docked sidebar's footer only", async () => {
     renderApp("/settings", { desktop: true });
     await screen.findByRole("heading", { name: "Settings" });
     const shortcuts = () => screen.queryByRole("button", { name: "Keyboard shortcuts" });
     expect(shortcuts()).toHaveAttribute("title", "Keyboard shortcuts");
     expect(shortcuts()?.parentElement).toBe(toggle().parentElement);
-    expect(toggle().nextElementSibling).toBe(shortcuts());
-    expect(shortcuts()).toHaveClass("ml-auto");
+    expect(shortcuts()?.nextElementSibling).toBe(toggle());
 
     const user = userEvent.setup();
     await user.click(shortcuts() as HTMLElement);
@@ -270,7 +299,7 @@ describe("desktop shell (≥1024px)", () => {
     sendBaseline([alpha]);
     const nav = await screen.findByRole("navigation", { name: "Conversations" });
     const user = userEvent.setup();
-    await user.click(await within(await active(nav)).findByRole("link", { name: /Alpha work/ }));
+    await user.click(await conversationLink(nav, /Alpha work/));
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1"));
     await user.click(within(nav).getByRole("link", { name: "Settings" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/settings"));
@@ -294,7 +323,7 @@ describe("desktop shell (≥1024px)", () => {
     expect(prompt).not.toContainElement(document.activeElement as HTMLElement);
 
     const nav = await screen.findByRole("navigation", { name: "Conversations" });
-    await user.click(await within(await active(nav)).findByRole("link", { name: /Beta work/ }));
+    await user.click(await conversationLink(nav, /Beta work/));
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a2"));
     expect(await screen.findByRole("heading", { name: "Beta work" })).toBeInTheDocument();
     expect(screen.queryByTestId("trust-sheet")).toBeNull();
@@ -302,11 +331,13 @@ describe("desktop shell (≥1024px)", () => {
 });
 
 describe("phone shell (<1024px)", () => {
-  it("has no docked sidebar; / is Home", async () => {
+  it("has no docked sidebar; / is the inbox", async () => {
     renderApp("/", { desktop: false });
-    expect(await screen.findByRole("heading", { name: "Pi Code" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Inbox" })).toBeInTheDocument();
     expect(sidebar()).toBeNull();
     expect(screen.queryByRole("button", { name: "Toggle sidebar" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+    expect(screen.getByRole("link", { name: "Search" })).toHaveAttribute("href", "/sessions");
   });
 
   it("opens the project picker at /?new and strips the param", async () => {
@@ -314,7 +345,7 @@ describe("phone shell (<1024px)", () => {
     expect(await screen.findByTestId("project-picker")).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.searchStr).toBe(""));
     expect(router.state.location.pathname).toBe("/");
-    expect(screen.getByRole("heading", { name: "Pi Code", hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Inbox", hidden: true })).toBeInTheDocument();
   });
 
   it("has no sidebar toggle or keyboard shortcuts button on other routes", async () => {
@@ -334,41 +365,70 @@ describe("phone shell (<1024px)", () => {
     expect(screen.getByRole("status")).toHaveTextContent("⌘K B: not a command");
   });
 
-  it("has back chevrons on settings and sessions", async () => {
+  it("has back buttons to the inbox on settings and sessions when opened there", async () => {
     renderApp("/settings", { desktop: false });
     expect(await screen.findByRole("link", { name: "Back" })).toHaveAttribute("href", "/");
     cleanup();
     renderApp("/sessions", { desktop: false });
-    expect(await screen.findByRole("link", { name: "Home" })).toHaveAttribute("href", "/");
+    expect(await screen.findByRole("link", { name: "Back" })).toHaveAttribute("href", "/");
   });
 
-  it("opens the sidebar sheet from the conversation header and closes it on selection", async () => {
-    const router = renderApp("/agents/a1", { desktop: false });
+  it("goes back from Search to the inbox without growing the history", async () => {
+    const router = renderApp("/", { desktop: false });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("link", { name: "Search" }));
+    expect(await screen.findByRole("heading", { name: "Sessions" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    expect(router.history.location.state.__TSR_index).toBe(0);
+  });
+
+  it("has the conversation's header: back, its title and the session menu, no tabs", async () => {
+    renderApp("/agents/a1", { desktop: false });
+    sendBaseline([alpha, beta]);
     const header = (await screen.findByRole("heading", { name: "Alpha work" })).closest("header");
-    expect(within(header as HTMLElement).getByRole("link", { name: "Home" })).toHaveAttribute(
+    expect(within(header as HTMLElement).getByRole("link", { name: "Back" })).toHaveAttribute(
       "href",
       "/",
     );
-    sendBaseline([alpha, beta]);
+    expect(screen.queryByRole("navigation", { name: "Conversation tabs" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Conversations" })).toBeNull();
+    expect(screen.queryByTestId("status-bar")).toBeNull();
     const user = userEvent.setup();
-    await user.click(within(header as HTMLElement).getByRole("button", { name: "Conversations" }));
-    const sheet = await screen.findByRole("dialog", { name: "Conversations" });
-    const current = await within(await active(sheet)).findByRole("link", { name: /Alpha work/ });
-    expect(current).toHaveAttribute("aria-current", "page");
-
-    await user.click(within(await active(sheet)).getByRole("link", { name: /Beta work/ }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a2"));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(await screen.findByRole("heading", { name: "Beta work" })).toBeInTheDocument();
+    await user.click(within(header as HTMLElement).getByRole("button", { name: "Session menu" }));
+    const sheet = await screen.findByRole("dialog", { name: "Alpha work" });
+    for (const name of [
+      "Review changes",
+      "Session tree",
+      "Fork",
+      "Rename",
+      "Compact",
+      "Settings",
+    ]) {
+      expect(within(sheet).getByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(within(sheet).getByTestId("connection")).toBeInTheDocument();
   });
 
-  it("closes the sheet from its close button", async () => {
-    renderApp("/agents/a1", { desktop: false });
+  it("closes the session sheet on system back, staying on the conversation", async () => {
+    const router = renderApp("/agents/a1", { desktop: false });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Conversations" }));
-    const sheet = await screen.findByRole("dialog", { name: "Conversations" });
-    expect(within(sheet).queryByRole("button", { name: "Keyboard shortcuts" })).toBeNull();
-    await user.click(within(sheet).getByRole("button", { name: "Close conversations" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(await screen.findByRole("button", { name: "Session details" }));
+    expect(await screen.findByTestId("session-sheet")).toBeInTheDocument();
+    expect(router.history.location.state.__TSR_index).toBe(1);
+    act(() => router.history.back());
+    await waitFor(() => expect(screen.queryByTestId("session-sheet")).toBeNull());
+    expect(router.state.location.pathname).toBe("/agents/a1");
+    expect(router.history.location.state.__TSR_index).toBe(0);
+  });
+
+  it("pops the sheet's history entry when it closes otherwise", async () => {
+    const router = renderApp("/agents/a1", { desktop: false });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Session menu" }));
+    await screen.findByTestId("session-sheet");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(router.history.location.state.__TSR_index).toBe(0));
+    expect(router.state.location.pathname).toBe("/agents/a1");
   });
 });

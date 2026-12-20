@@ -1,15 +1,18 @@
 /**
  * `/agents/$agentId/diff`: the review panel as a page on phones (`docs/design/07-code-review.md`,
- * "Phone page"), with a back link to the conversation. Adding a reference returns there. On
- * desktop the route opens the conversation's review pane instead.
+ * "Phone page"), under the phone header: back to the conversation, "Changes" with the Changes
+ * tab's totals, and ⋮ for the session sheet. Adding a reference goes back to the conversation, as
+ * the back button does. On desktop the route opens the conversation's review pane instead.
  */
 
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
-import { ChevronLeftIcon } from "lucide-react";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { Button } from "@/components/ui/button";
+import { ActionSheets } from "@/features/conversation/action-sheets";
+import { PhoneBackButton, PhoneHeader, PhoneTitle, useGoBack } from "@/features/phone/phone-header";
+import { useSessionMenu } from "@/features/phone/session-sheet";
+import { sumCounts, useChangesDiff } from "@/features/review/changes-view";
 import { useConversationPrs } from "@/features/review/pr";
-import { ReviewPanel } from "@/features/review/review-panel";
+import { ReviewPanel, SEGMENTED_TABS } from "@/features/review/review-panel";
 import {
   DEFAULT_REVIEW,
   pageTabs,
@@ -20,12 +23,34 @@ import {
 } from "@/features/review/review-state";
 import { useIsDesktop } from "@/lib/use-media-query";
 
+/**
+ * The Changes tab's `+a −d` once its diff has files, a zero side left out, read from what the
+ * tab fetched.
+ */
+function ChangesTotals({ agentId }: { agentId: string }) {
+  const { entries } = useChangesDiff(agentId, { fetch: false });
+  if (!entries || entries.length === 0) return null;
+  const { additions, deletions } = sumCounts(entries);
+  return (
+    <span className="flex gap-1 font-mono text-micro font-medium tabular-nums">
+      {additions > 0 && <span className="text-diff-add-text">+{additions}</span>}{" "}
+      {deletions > 0 && <span className="text-diff-del-text">−{deletions}</span>}
+    </span>
+  );
+}
+
+/** The page's tabs under the header (mockup screen F), the view on a panel with rounded top corners. */
+const PAGE_TABS = { ...SEGMENTED_TABS, panel: "rounded-t-24 bg-background pt-2" };
+
 export function DiffScreen() {
   const { agentId = "" } = useParams({ strict: false }) as { agentId?: string };
   const navigate = useNavigate();
   const desktop = useIsDesktop();
   const prs = useConversationPrs();
   const opening = useOpeningPrs(agentId);
+  const menu = useSessionMenu();
+  const conversation = { to: "/agents/$agentId", params: { agentId } } as const;
+  const { goBack: backToConversation } = useGoBack(conversation);
 
   useEffect(() => {
     if (!desktop) return;
@@ -41,18 +66,26 @@ export function DiffScreen() {
 
   if (desktop) return null;
   return (
-    <ReviewPanel
-      agentId={agentId}
-      tabs={pageTabs(prs, opening)}
-      className="h-dvh w-full"
-      leading={
-        <Button variant="ghost" size="icon" asChild>
-          <Link to="/agents/$agentId" params={{ agentId }} aria-label="Back to conversation">
-            <ChevronLeftIcon />
-          </Link>
-        </Button>
-      }
-      onAdded={() => void navigate({ to: "/agents/$agentId", params: { agentId } })}
-    />
+    <>
+      <ReviewPanel
+        agentId={agentId}
+        tabs={pageTabs(prs, opening)}
+        className="h-dvh w-full overflow-clip bg-canvas-page"
+        header={(controls) => (
+          <>
+            <PhoneHeader>
+              <PhoneBackButton fallback={conversation} label="Back to conversation" />
+              <PhoneTitle title="Changes" subtitle={<ChangesTotals agentId={agentId} />} />
+              {menu.button}
+            </PhoneHeader>
+            <div className="flex shrink-0 items-center gap-1 px-4 pb-3">{controls}</div>
+          </>
+        )}
+        classNames={PAGE_TABS}
+        onAdded={backToConversation}
+      />
+      {menu.sheet}
+      <ActionSheets />
+    </>
   );
 }

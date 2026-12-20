@@ -14,7 +14,7 @@ import {
   LoaderIcon,
   RefreshCwIcon,
 } from "lucide-react";
-import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { countPatchLines, type LineSelection } from "@/components/diff";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
@@ -51,15 +51,25 @@ export interface FileEntry {
   counts?: { additions: number; deletions: number };
 }
 
-/** A diff's files as entries, each patch's lines counted. */
+const entriesByDiff = new WeakMap<GitDiffResponse, FileEntry[]>();
+
+/**
+ * A diff's files as entries, each patch's lines counted. Kept per diff: the Changes tab and the
+ * phone page's header read the same one.
+ */
 export function fileEntries(diff: GitDiffResponse): FileEntry[] {
-  return diff.files.map(
-    (file): FileEntry => ({
-      key: `${file.oldPath ?? ""}:${file.path}`,
-      file,
-      ...(file.patch && { counts: countPatchLines(file.patch) }),
-    }),
-  );
+  let entries = entriesByDiff.get(diff);
+  if (entries === undefined) {
+    entries = diff.files.map(
+      (file): FileEntry => ({
+        key: `${file.oldPath ?? ""}:${file.path}`,
+        file,
+        ...(file.patch && { counts: countPatchLines(file.patch) }),
+      }),
+    );
+    entriesByDiff.set(diff, entries);
+  }
+  return entries;
 }
 
 function Counts({ entry: { file, counts } }: { entry: FileEntry }) {
@@ -229,16 +239,6 @@ export function Totals({ entries }: { entries: FileEntry[] }) {
   );
 }
 
-function sumCounts(entries: FileEntry[]) {
-  let additions = 0;
-  let deletions = 0;
-  for (const { counts } of entries) {
-    additions += counts?.additions ?? 0;
-    deletions += counts?.deletions ?? 0;
-  }
-  return { additions, deletions };
-}
-
 export function Loading() {
   return (
     <div data-testid="diff-loading" className="flex flex-col gap-2 p-3">
@@ -313,15 +313,17 @@ function ModeControl({
   );
 }
 
-export function ChangesView({ agentId, onAdded }: { agentId: string; onAdded?(): void }) {
+/**
+ * The Changes tab's queries in the review's mode: the branches (branch mode), the base, the diff
+ * and its file entries. `fetch: false` only reads what the tab has fetched (the phone review
+ * page's header, which shows the totals).
+ */
+export function useChangesDiff(agentId: string, { fetch = true }: { fetch?: boolean } = {}) {
   const { diff: mode } = useReview(agentId);
-  const modeName = mode.mode;
-  const branchMode = modeName === "branch";
-  const switchId = useId();
-
+  const branchMode = mode.mode === "branch";
   const branches = useQuery({
     ...branchesQuery(agentId),
-    enabled: branchMode,
+    enabled: fetch && branchMode,
   });
   const base = mode.base ?? branches.data?.defaultBranch ?? undefined;
   const diff = useQuery({
@@ -334,13 +336,31 @@ export function ChangesView({ agentId, onAdded }: { agentId: string; onAdded?():
         branchMode ? { base, uncommitted: mode.uncommitted } : {},
         client.getQueryData(queryKey),
       ),
-    enabled: !branchMode || base !== undefined,
+    enabled: fetch && (!branchMode || base !== undefined),
     staleTime: 0,
     refetchOnWindowFocus: false,
     retry: retryServerErrors,
   });
 
-  const entries = useMemo(() => diff.data && fileEntries(diff.data), [diff.data]);
+  const entries = diff.data && fileEntries(diff.data);
+  return { mode, branchMode, branches, base, diff, entries };
+}
+
+/** The total `+n −m` of a diff's entries. */
+export function sumCounts(entries: readonly FileEntry[]) {
+  let additions = 0;
+  let deletions = 0;
+  for (const { counts } of entries) {
+    additions += counts?.additions ?? 0;
+    deletions += counts?.deletions ?? 0;
+  }
+  return { additions, deletions };
+}
+
+export function ChangesView({ agentId, onAdded }: { agentId: string; onAdded?(): void }) {
+  const { mode, branchMode, branches, base, diff, entries } = useChangesDiff(agentId);
+  const modeName = mode.mode;
+  const switchId = useId();
 
   const queryClient = useQueryClient();
   const fetching = useMutation({

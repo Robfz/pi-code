@@ -9,7 +9,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-/** The desktop pane's element id, which the conversation header's side-pane toggle controls. */
+/** The desktop pane's element id, which the conversation header's Review toggle controls. */
 export const REVIEW_PANE_ID = "review-pane";
 
 /** The tabs every review panel has, before its PRs' (`pr:<number>`). */
@@ -215,6 +215,13 @@ export const useReviewStore = create<ReviewStore>()(
 /** The conversation's review state, with defaults. */
 export function useReview(agentId: string): ReviewState {
   return useReviewStore((state) => state.reviews[agentId] ?? DEFAULT_REVIEW);
+}
+
+/** Whether the conversation's review pane is open (desktop); false without a conversation. */
+export function usePaneOpen(agentId: string | undefined): boolean {
+  return useReviewStore((state) =>
+    agentId === undefined ? false : (state.reviews[agentId]?.paneOpen ?? false),
+  );
 }
 
 /** The PRs being opened in the conversation (`opening`). */

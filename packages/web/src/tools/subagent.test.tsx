@@ -22,7 +22,7 @@ describe("subagent (subagent fixture)", () => {
   it("shows the task before any details arrive", async () => {
     render(<ToolCallView {...propsAt(call, "start")} />);
     expect(label()).toMatchObject({
-      icon: "bot",
+      icon: "working-dots",
       verb: "Running",
       shimmer: true,
       target: "1 agent",
@@ -52,7 +52,7 @@ describe("subagent (subagent fixture)", () => {
     expect(nested).toHaveLength(1);
     // Running until the agent's messages hold its result.
     expect(rowParts(nested[0] as HTMLElement)).toMatchObject({
-      icon: "file-text",
+      icon: "working-dots",
       verb: "Reading",
       shimmer: true,
       target: "a.txt",
@@ -127,7 +127,7 @@ describe("subagent modes", () => {
     );
     await expand();
     const nested = () => rowParts(screen.getByTestId("nested-tool-call"));
-    expect(nested()).toMatchObject({ icon: "square-terminal", verb: "Running", shimmer: true });
+    expect(nested()).toMatchObject({ icon: "working-dots", verb: "Running", shimmer: true });
     rerender(
       <ToolCallView
         {...props}

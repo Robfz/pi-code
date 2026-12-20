@@ -89,9 +89,10 @@ describe("TurnView in Compact", () => {
     const worked = within(lastTurn()).getByTestId("worked");
     await userEvent.setup().click(trigger(worked));
     const body = rowBody(worked);
-    const rows = within(body).getAllByTestId("tool-call");
-    expect(rows.map((row) => rowParts(row).verb)).toEqual(["Read", "Edited"]);
-    expect(rows.map(expanded)).toEqual(["false", "false"]);
+    const [read, edit] = within(body).getAllByTestId("tool-call") as [HTMLElement, HTMLElement];
+    expect(rowParts(read).verb).toBe("Read");
+    expect(expanded(read)).toBe("false");
+    expect(edit).toHaveAttribute("data-slot", "diff-card");
     expect(within(body).getAllByTestId("thinking")).toHaveLength(3);
     expect(within(body).queryAllByTestId("assistant-text")).toHaveLength(0);
 
@@ -168,11 +169,14 @@ describe("TurnView in Detailed", () => {
 
     await renderFixture("tool-calls", "detailed");
     const turn = lastTurn();
+    // The edit is a diff card; every row is open.
     const rows = [
-      ...within(turn).getAllByTestId("tool-call"),
+      ...within(turn)
+        .getAllByTestId("tool-call")
+        .filter((el) => el.dataset.slot !== "diff-card"),
       ...within(turn).getAllByTestId("thinking"),
     ];
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(4);
     for (const row of rows) expect(expanded(row)).toBe("true");
   });
 });
@@ -184,27 +188,24 @@ describe("local overrides", () => {
       within(lastTurn())
         .getAllByTestId("tool-call")
         .find((el) => el.dataset.tool === "read") as HTMLElement;
-    const edit = () =>
-      within(lastTurn())
-        .getAllByTestId("tool-call")
-        .find((el) => el.dataset.tool === "edit") as HTMLElement;
+    const thinking = () => within(lastTurn()).getAllByTestId("thinking")[0] as HTMLElement;
     await userEvent.setup().click(trigger(read()));
     expect(expanded(read())).toBe("true");
-    expect(expanded(edit())).toBe("false");
+    expect(expanded(thinking())).toBe("false");
 
     act(() => useUiPrefs.getState().setDensity("detailed"));
     expect(expanded(read())).toBe("true");
-    expect(expanded(edit())).toBe("true");
+    expect(expanded(thinking())).toBe("true");
     await userEvent.setup().click(trigger(read()));
     expect(expanded(read())).toBe("false");
 
     act(() => useUiPrefs.getState().setDensity("balanced"));
     expect(expanded(read())).toBe("false");
-    expect(expanded(edit())).toBe("false");
-    await userEvent.setup().click(trigger(edit()));
+    expect(expanded(thinking())).toBe("false");
+    await userEvent.setup().click(trigger(thinking()));
     act(() => useUiPrefs.getState().setDensity("detailed"));
     act(() => useUiPrefs.getState().setDensity("balanced"));
-    expect(expanded(edit())).toBe("false");
+    expect(expanded(thinking())).toBe("false");
   });
 });
 
@@ -243,6 +244,18 @@ describe("TurnView's live steps", () => {
     ],
     leafId: "t1",
   };
+
+  it("fades in what a live turn adds, with motion allowed, and not once it's finished", async () => {
+    const enter = "motion-safe:[&>:not([data-prompt-id])]:enter-on-mount";
+    const store = hydratedStore({
+      transcript,
+      live: { ...initialLiveState(), run: { active: true } },
+    });
+    await renderWithStore(<Transcript />, store);
+    expect(screen.getByTestId("live-turn")).toHaveClass(enter);
+    act(() => store.setState({ live: initialLiveState() }));
+    expect(screen.getByTestId("turn")).not.toHaveClass(enter);
+  });
 
   it("shows an entry committed in the same update as its live step once", async () => {
     const store = hydratedStore({

@@ -154,6 +154,7 @@ function NestedToolRow({ call, agentRunning }: { call: NestedToolCall; agentRunn
   };
   return (
     <ToolRow
+      nested
       data-testid="nested-tool-call"
       data-tool={call.name}
       data-status={status}
@@ -196,10 +197,8 @@ function AgentCard({
     <div
       data-testid="subagent-card"
       data-status={status}
-      className={cn(
-        "flex min-w-0 flex-col gap-1.5 rounded-md border bg-background/50 p-2",
-        status === "failed" && "border-destructive/50",
-      )}
+      // Inside the tool's filled body: agents are divided by a hairline, not boxed.
+      className="flex min-w-0 flex-col gap-1.5 [[data-testid=subagent-card]+&]:border-t [[data-testid=subagent-card]+&]:pt-2"
     >
       <div className="flex min-w-0 items-center gap-1.5 text-xs">
         <StatusIcon status={status} />
@@ -218,6 +217,7 @@ function AgentCard({
       </div>
       {result.task && (
         <CollapsibleRow
+          nested
           label={
             <span className="truncate text-xs text-muted-foreground">
               {truncate(result.task.replace(/\{previous\}/g, "").trim(), 120)}
@@ -510,6 +510,7 @@ function UltraspawnBody({
           </ul>
           {hiddenAgents.length > 0 && (
             <CollapsibleRow
+              nested
               label={<Muted>{plural(hiddenAgents.length, "more agent", "more agents")}</Muted>}
             >
               <ul className="flex flex-col gap-0.5">
@@ -528,6 +529,7 @@ function UltraspawnBody({
         >
           {earlierLogs.length > 0 && (
             <CollapsibleRow
+              nested
               label={
                 <Muted>{plural(earlierLogs.length, "earlier log line", "earlier log lines")}</Muted>
               }

@@ -5,7 +5,7 @@
  * right after the library's stylesheet, so equal selectors win by order.
  *
  * Line numbers sit on their row's own background, so a change reads as one band across the
- * gutter and the code, marked by a 2px `diff-add` / `diff-del` bar at the gutter's left edge; the
+ * gutter and the code, marked by a 3px `diff-add` / `diff-del` bar at the gutter's left edge; the
  * library dims context line numbers to half opacity. Hunk headers are an inset rounded strip with
  * muted text, and selected lines use the `link` colour of references.
  */
@@ -38,15 +38,15 @@
  * cell holding the `+` / `-` operator.
  */
 .diff-tailwindcss-wrapper[data-theme] td:has(+ td [data-operator="+"]) {
-  box-shadow: inset 2px 0 0 var(--diff-add);
+  box-shadow: inset 3px 0 0 var(--diff-add);
 }
 .diff-tailwindcss-wrapper[data-theme] td:has(+ td [data-operator="-"]) {
-  box-shadow: inset 2px 0 0 var(--diff-del);
+  box-shadow: inset 3px 0 0 var(--diff-del);
 }
 
 /*
  * Hunk rows: the cells keep the row's base and each paints its part of one strip, 4px in from
- * the row's top and bottom and 8px from its sides, with a 6px radius (cells can't take margins or,
+ * the row's top and bottom and 8px from its sides, with an 8px radius (cells can't take margins or,
  * in a collapsed table, a radius). The gutter cell holds the left end and its expand buttons. The
  * cells are stacking contexts, so the strip paints over their background and under their
  * content, and the sticky gutter cell stays above the content cell scrolling under it.
@@ -81,7 +81,7 @@
   position: absolute;
   z-index: -1;
   inset: 4px 8px;
-  border-radius: 6px;
+  border-radius: var(--r-8);
   background-color: var(--diff-hunk-strip);
   pointer-events: none;
 }
@@ -99,10 +99,10 @@
   border-radius: 0;
 }
 .diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-action .diff-widget-tooltip:first-child {
-  border-start-start-radius: 6px;
+  border-start-start-radius: var(--r-8);
 }
 .diff-tailwindcss-wrapper[data-theme] .diff-line-hunk-action .diff-widget-tooltip:last-child {
-  border-end-start-radius: 6px;
+  border-end-start-radius: var(--r-8);
 }
 
 .diff-tailwindcss-wrapper[data-theme] [data-state="diff"],
@@ -174,11 +174,39 @@
   color: var(--syntax-punctuation);
 }
 
-/* Wrapped lines break between words where they can (the library sets `break-all` inline). */
+/*
+ * Wrapped lines break between words where they can (the library sets `break-all` inline) and
+ * hang: a line's continuation rows start 2ch past where its code starts, so a wrap never reads
+ * as a line of its own.
+ */
 .diff-tailwindcss-wrapper .diff-line-content-item {
   /* biome-ignore lint/complexity/noImportantStyles: only !important beats the inline style */
   word-break: normal !important;
   overflow-wrap: anywhere;
+  padding-left: calc(2em + 2ch);
+  text-indent: -2ch;
+}
+
+/*
+ * Diff cards in the transcript (`tools/file-edits.tsx`): rows on the card's `--fill`, changed
+ * lines tinted over it.
+ */
+[data-slot="diff-card"] {
+  --diff-add-bg: color-mix(in oklab, var(--diff-add) 12%, var(--fill));
+  --diff-add-highlight: color-mix(in oklab, var(--diff-add) 28%, var(--fill));
+  --diff-del-bg: color-mix(in oklab, var(--diff-del) 12%, var(--fill));
+  --diff-del-highlight: color-mix(in oklab, var(--diff-del) 28%, var(--fill));
+}
+[data-slot="diff-card"] .diff-tailwindcss-wrapper[data-theme] .diff-style-root {
+  --diff-plain-content--: var(--fill);
+  --diff-plain-lineNumber--: var(--fill);
+  --diff-expand-content--: var(--fill);
+  --diff-expand-lineNumber--: var(--fill);
+  --diff-empty-content--: color-mix(in oklab, var(--foreground) 2%, var(--fill));
+  --diff-hunk-content--: var(--fill);
+  --diff-hunk-lineNumber--: var(--fill);
+  --diff-hunk-strip: color-mix(in oklab, var(--foreground) 5%, var(--fill));
+  --diff-hunk-lineNumber-hover--: color-mix(in oklab, var(--foreground) 14%, var(--fill));
 }
 
 /* The app's mono font instead of the library's inline Menlo stack. */

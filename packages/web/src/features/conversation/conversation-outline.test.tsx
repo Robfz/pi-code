@@ -105,6 +105,7 @@ describe("ConversationOutline", () => {
     let resize: () => void;
     beforeEach(() => {
       stubMatchMedia((query) => query === DESKTOP_QUERY);
+      // Content resizes: the composer dock keeps its height.
       const observers = new Set<() => void>();
       resize = () => {
         for (const notify of observers) notify();
@@ -116,8 +117,10 @@ describe("ConversationOutline", () => {
           constructor(callback: ResizeObserverCallback) {
             this.notify = () => callback([], this as unknown as ResizeObserver);
           }
-          observe() {
-            observers.add(this.notify);
+          observe(target: Element) {
+            if ((target as HTMLElement).dataset.testid !== "composer-column") {
+              observers.add(this.notify);
+            }
           }
           disconnect() {
             observers.delete(this.notify);

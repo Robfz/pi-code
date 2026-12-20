@@ -34,11 +34,6 @@ interface RowBase {
   missing?: true;
   /** The session's last prompt, else its creation (an agent's start before its file exists). */
   recency: Recency;
-  /**
-   * The conversation's creation (epoch ms): its session's, else, before an agent's session file
-   * is listed, the agent's start. The tabs' order.
-   */
-  createdAt: number;
 }
 
 /** An agent's row, exited agents included. */
@@ -109,7 +104,7 @@ export function allRows(group: SidebarGroup): SidebarRow[] {
   return groupFolders(group).flatMap(({ rows }) => rows);
 }
 
-/** An agent's row outside its group (the Active section), with that group's label. */
+/** An agent's row outside its group (the collapsed strip's list), with that group's label. */
 export interface ActiveRow extends AgentRow {
   /** The group label, `repo/checkout` for a checkout's rows. */
   project: string;
@@ -127,8 +122,8 @@ function agentRows(groups: readonly SidebarGroup[]): ActiveRow[] {
 }
 
 /**
- * The Active section: every live agent row of `groups` (so search filters it as it does them),
- * in row order (`compareRecency`).
+ * The live conversations, the collapsed strip's numbered list and ⌘K 1–9's positions: every live
+ * agent row of `groups`, in row order (`compareRecency`).
  */
 export function activeRows(groups: readonly SidebarGroup[]): ActiveRow[] {
   return agentRows(groups)
@@ -218,19 +213,9 @@ export function folderOf(groups: readonly SidebarGroup[], cwd: string): SidebarF
   return undefined;
 }
 
-/**
- * Rows as tabs: by creation, oldest first, then by key, so a new one comes last and neither
- * prompting nor restarting moves any.
- */
-export function tabOrder(rows: readonly SidebarRow[]): SidebarRow[] {
-  return [...rows].sort(
-    (a, b) => a.createdAt - b.createdAt || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
-  );
-}
-
-/** The tabs of the folder at `cwd`: its conversations in `tabOrder`. */
-export function folderTabs(groups: readonly SidebarGroup[], cwd: string): SidebarRow[] {
-  return tabOrder(folderOf(groups, cwd)?.rows ?? []);
+/** Whether a conversation can start in `folder`: one on disk that isn't a container. */
+export function canStartIn(folder: SidebarFolder | undefined): folder is SidebarFolder {
+  return folder !== undefined && folder.kind !== "container" && !folder.missing;
 }
 
 /**
@@ -247,7 +232,7 @@ type OverviewInput = Pick<LiveOverview, "agents" | "sessions" | "sidebar">;
 let lastOverview: { input: OverviewInput; groups: SidebarGroup[] } | undefined;
 
 /**
- * The overview's groups without a search: the sidebar's, and the source of the tabs' and the
+ * The overview's groups without a search: the sidebar's, the inbox's, and the source of the
  * conversation commands' rows. The last result is reused while `agents`, `sessions` and
  * `sidebar` stay the same objects, so every surface of one overview shares one grouping (and
  * `useLive` can select it directly). Treat the result as read-only.
@@ -270,11 +255,6 @@ export function overviewGroups({ agents, sessions, sidebar }: OverviewInput): Si
   });
   lastOverview = { input: { agents, sessions, sidebar }, groups };
   return groups;
-}
-
-function epochMs(iso: string): number {
-  const ms = Date.parse(iso);
-  return Number.isNaN(ms) ? 0 : ms;
 }
 
 const byLabel = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
@@ -320,7 +300,6 @@ export function buildSidebarGroups({
       ...(layout ? { layout } : {}),
       ...(session?.missing ? { missing: true } : {}),
       recency: agentRecency(agent, session),
-      createdAt: epochMs(session?.createdAt ?? agent.startedAt),
       agent,
       ...(agent.sessionFile ? { sessionFile: agent.sessionFile } : {}),
     };
@@ -336,7 +315,6 @@ export function buildSidebarGroups({
       ...(session.layout ? { layout: session.layout } : {}),
       ...(session.missing ? { missing: true } : {}),
       recency: recencyOf(session),
-      createdAt: epochMs(session.createdAt),
       sessionFile: session.file,
     });
   }

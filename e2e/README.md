@@ -82,6 +82,7 @@ Page helpers are functions of the page in `harness/ui.ts`:
 | `sendPrompt(page, text)` | Fills the composer and clicks Send (never Enter: on touch it's a newline) |
 | `isPinned(page)` | Whether the transcript is scrolled to its bottom |
 | `openReviewPane(page)` / `sidebarRow(page, project)` | Desktop: opens the review pane and returns it; a project's sidebar row |
+| `inboxRow(page, title)` / `connectionIndicator(page)` | Phone: an inbox row; the connection indicator (the sidebar's on desktop, the session sheet's on phones, which it opens) |
 | `replyBlocks(scope)` | The text of each top-level markdown block of a reply, live (`live-turn`) or committed |
 | `transcriptDigest(page)` | User and assistant texts, code block languages, references and tool rows, once every code block is highlighted, for comparing two renderings |
 
@@ -103,10 +104,10 @@ Rules:
 | `streamed-reply` | A long streamed reply renders fully, stays pinned to the bottom, ends with highlighted code blocks and reference chips | Same |
 | `tool-storm` | 200 tool calls show in order; exploration groups collapse and expand | Same |
 | `stream-drop` | Dropping and restoring the stream mid-run ends with the same transcript as an uninterrupted run | Same |
-| `conversations` | Opening and switching conversations; the sidebar follows new, finished, added and deleted sessions | The same through Home and the sessions list |
+| `conversations` | Opening and switching conversations; the sidebar follows new, finished, added and deleted sessions | The same through the inbox, the sessions list and the session sheet; back walks the history; system back closes the sheet |
 | `cold-load` | Lazy chunks load, assets come precompressed, the service worker installs without the lazy assets and caches them on use, the shell works offline | Same |
 | `multi-agent` | Two agents streaming at once in one tab end correct, with the right sidebar statuses | — |
-| `review` | The review pane updates after a turn; selecting lines adds `@path:N` to the composer; the Files tab's viewer has one line-number column | The Diff page from the conversation menu |
+| `review` | The review pane updates after a turn; selecting lines adds `@path:N` to the composer; the Files tab's viewer has one line-number column | The review page from the session sheet's Review changes |
 
 ## Perf
 

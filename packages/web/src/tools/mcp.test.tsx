@@ -33,7 +33,7 @@ describe("mcp renderers", () => {
       />,
     );
     expect(rowParts(row())).toMatchObject({
-      icon: "plug",
+      icon: "working-dots",
       verb: "Calling",
       shimmer: true,
       target: "linear · list_issues",

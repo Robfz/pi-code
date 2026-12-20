@@ -13,6 +13,7 @@ import {
 import { countPatchLines } from "@/components/diff/parse-patch";
 import { entryView } from "@/features/conversation/transcript/entry-view";
 import { lineCount } from "@/lib/content";
+import { cwdRelative } from "@/lib/paths";
 import { argPath, asRecord, str } from "@/lib/record";
 import { SPAWN_TOOL_NAME, subagentCost } from "@/lib/subagent-details";
 import type { ConversationState } from "./conversation-store";
@@ -170,13 +171,23 @@ export const selectEmpty = (s: ConversationState): boolean =>
   Object.keys(s.live.bash).length === 0 &&
   selectTurns(s).every((turn) => !turn.user && turn.steps.length === 0);
 
+/** A file a turn changed, in the order it was first changed. */
+export interface TurnFile {
+  /** As the tool was given it, relative to the conversation's cwd when inside it. */
+  path: string;
+  additions: number;
+  deletions: number;
+  /** Only `write` touched it (a new file or a replaced one: pi doesn't say which). */
+  written: boolean;
+}
+
 export interface TurnStats {
   /** From the user message to the end of the last assistant message. */
   durationMs?: number;
   /** Assistant usage plus `spawn` results' subagent usage. */
   cost: number;
   /** Distinct paths of successful `edit` and `write` calls, with their line counts. */
-  files?: { count: number; additions: number; deletions: number };
+  files?: { additions: number; deletions: number; list: TurnFile[] };
   /** The text steps after the last thinking or tool step, joined by a blank line. */
   finalText?: string;
 }
@@ -194,13 +205,15 @@ export function finalText(steps: readonly Step[]): string | undefined {
   return texts.length > 0 ? texts.join("\n\n") : undefined;
 }
 
-export function turnStats(turn: Turn): TurnStats {
+const sum = <T>(items: T[], value: (item: T) => number) =>
+  items.reduce((total, item) => total + value(item), 0);
+
+/** `cwd` makes paths relative, so a file edited by absolute and by relative path counts once. */
+export function turnStats(turn: Turn, cwd = ""): TurnStats {
   let cost = 0;
   let lastAssistant: AssistantMessage | undefined;
   const calls = new Map<string, unknown>();
-  const paths = new Set<string>();
-  let additions = 0;
-  let deletions = 0;
+  const files = new Map<string, TurnFile>();
 
   for (const entry of turn.entries) {
     if (entry.type !== "message") continue;
@@ -217,17 +230,20 @@ export function turnStats(turn: Turn): TurnStats {
         continue;
       }
       const args = calls.get(message.toolCallId);
-      const path = argPath(args);
-      if (!path) continue;
-      paths.add(path);
+      const arg = argPath(args);
+      if (!arg) continue;
+      const path = cwdRelative(arg, cwd);
+      const file = files.get(path) ?? { path, additions: 0, deletions: 0, written: true };
+      files.set(path, file);
       if (message.toolName === "write") {
-        additions += lineCount(str(args, "content") ?? "");
+        file.additions += lineCount(str(args, "content") ?? "");
       } else {
+        file.written = false;
         const patch = str(asRecord(message.details), "patch");
         if (patch) {
           const counts = countPatchLines(patch);
-          additions += counts.additions;
-          deletions += counts.deletions;
+          file.additions += counts.additions;
+          file.deletions += counts.deletions;
         }
       }
     }
@@ -239,7 +255,14 @@ export function turnStats(turn: Turn): TurnStats {
         ? lastAssistant.timestamp + (lastAssistant.durationMs ?? 0) - turn.user.timestamp
         : undefined,
     cost,
-    files: paths.size > 0 ? { count: paths.size, additions, deletions } : undefined,
+    files:
+      files.size > 0
+        ? {
+            additions: sum([...files.values()], (file) => file.additions),
+            deletions: sum([...files.values()], (file) => file.deletions),
+            list: [...files.values()],
+          }
+        : undefined,
     finalText: finalText(turn.steps),
   };
 }

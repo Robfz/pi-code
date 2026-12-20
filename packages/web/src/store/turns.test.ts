@@ -236,7 +236,7 @@ describe("turnStats", () => {
 
   it("files: the edits of tool-calls", () => {
     const [turn] = userTurns(fixtureTurns("tool-calls"));
-    expect(turnStats(turn as Turn).files).toEqual({ count: 1, additions: 1, deletions: 1 });
+    expect(turnStats(turn as Turn).files).toMatchObject({ additions: 1, deletions: 1 });
   });
 
   it("files: distinct paths of successful edits and writes", () => {
@@ -258,8 +258,50 @@ describe("turnStats", () => {
         result("r1", "read"),
       ]),
     );
-    expect(turnStats(turn as Turn).files).toEqual({ count: 2, additions: 5, deletions: 2 });
+    expect(turnStats(turn as Turn).files).toEqual({
+      additions: 5,
+      deletions: 2,
+      // In the order first changed; written then edited counts as edited.
+      list: [
+        { path: "new.txt", additions: 4, deletions: 1, written: false },
+        { path: "other.txt", additions: 1, deletions: 1, written: false },
+      ],
+    });
     const [none] = userTurns(fixtureTurns("plain-answer"));
     expect(turnStats(none as Turn).files).toBeUndefined();
+  });
+
+  it("files: a file only written is marked written", () => {
+    const [turn] = turnsOf(
+      chain([
+        user("go"),
+        assistant([call("w1", "write", { path: "new.txt", content: "1\n2\n" })]),
+        result("w1", "write"),
+      ]),
+    );
+    expect(turnStats(turn as Turn).files?.list).toEqual([
+      { path: "new.txt", additions: 2, deletions: 0, written: true },
+    ]);
+  });
+
+  it("files: paths relative to the cwd, so an absolute and a relative path count once", () => {
+    const patch = "@@ -1 +1 @@\n-a\n+b\n";
+    const [turn] = turnsOf(
+      chain([
+        user("go"),
+        assistant([
+          call("e1", "edit", { path: "/repo/src/a.ts" }),
+          call("e2", "edit", { path: "src/a.ts" }),
+          call("e3", "edit", { path: "/elsewhere/b.ts" }),
+        ]),
+        result("e1", "edit", { details: { patch } }),
+        result("e2", "edit", { details: { patch } }),
+        result("e3", "edit", { details: { patch } }),
+      ]),
+    );
+    expect(turnStats(turn as Turn, "/repo").files?.list).toEqual([
+      { path: "src/a.ts", additions: 2, deletions: 2, written: false },
+      { path: "/elsewhere/b.ts", additions: 1, deletions: 1, written: false },
+    ]);
   });
 });

@@ -1,41 +1,45 @@
 /**
- * The desktop review pane (`docs/design/07-code-review.md`, "Desktop pane"): the review panel with
- * every tab, Tree and the PRs' included, beside the conversation, with a Close button. The
- * conversation header's side-pane toggle opens and closes it. A side region (`surface-side`);
- * `data-region` lets the Changes tab's sticky file headers match it, as on the phone page they
- * match the page.
+ * The desktop review pane (`docs/design/07-code-review.md`, "Desktop pane"; mockup screen E): a
+ * panel beside the main one, `--pane-width` wide (half of the room right of the sidebar, at most
+ * 640px: `shellStyle`), with the review panel's every tab (Tree and the PRs' included) as a segmented control in
+ * its 60px header, level with the conversation header, then the text size, Refresh and Close. The
+ * conversation header's Review toggle opens and closes it.
  */
 
 import { XIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { RoundButton } from "@/components/round-button";
+import { DesktopPanel, PanelHeader } from "@/features/desktop/desktop-panel";
 import { useConversationPrs } from "./pr";
-import { ReviewPanel } from "./review-panel";
+import { ReviewPanel, SEGMENTED_TABS } from "./review-panel";
 import { paneTabs, REVIEW_PANE_ID, useOpeningPrs, useReviewStore } from "./review-state";
 
 export function ReviewPane({ agentId }: { agentId: string }) {
   const tabs = paneTabs(useConversationPrs(), useOpeningPrs(agentId));
   const close = () => {
     useReviewStore.getState().togglePane(agentId);
-    // The Close button unmounts; focus moves to the header's side-pane toggle, which reopens it.
+    // The Close button unmounts; focus moves to the header's Review toggle, which reopens it.
     document.querySelector<HTMLElement>(`[aria-controls="${REVIEW_PANE_ID}"]`)?.focus();
   };
   return (
-    <aside
+    <DesktopPanel
       id={REVIEW_PANE_ID}
       aria-label="Review"
-      data-region="side"
-      className="flex h-dvh min-w-0 flex-1 flex-col border-l bg-surface-side"
+      role="complementary"
+      // Under Window Controls Overlay, the pane's distance from the window's edges.
+      className="w-(--pane-width) flex-none [--titlebar-left:calc(100vw-var(--pane-width)-var(--panel-gap))] [--titlebar-right:var(--panel-gap)]"
     >
       <ReviewPanel
         agentId={agentId}
         tabs={tabs}
         className="min-h-0 flex-1"
+        header={(controls) => <PanelHeader className="gap-1">{controls}</PanelHeader>}
+        classNames={SEGMENTED_TABS}
         trailing={
-          <Button variant="ghost" size="icon" aria-label="Close pane" onClick={close}>
+          <RoundButton quiet aria-label="Close pane" title="Close" onClick={close}>
             <XIcon />
-          </Button>
+          </RoundButton>
         }
       />
-    </aside>
+    </DesktopPanel>
   );
 }

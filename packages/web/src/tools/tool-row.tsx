@@ -1,6 +1,7 @@
 import { CircleAlertIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { CollapsibleRow } from "@/components/collapsible-row";
+import { WorkingDots } from "@/components/working-dots";
 import { toolResultText } from "@/lib/content";
 import { cwdRelative, splitPath } from "@/lib/paths";
 import { formatDuration, formatSeconds } from "@/lib/time";
@@ -21,6 +22,8 @@ export interface ToolRowProps extends Omit<ComponentProps<"div">, "children"> {
   curatorUrl?: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Inside a card (a subagent's calls): see `CollapsibleRow`. */
+  nested?: boolean;
   /** The renderer's body; a row without one doesn't toggle. */
   children?: ReactNode;
 }
@@ -38,7 +41,7 @@ function PathTarget({ path }: { path: string }) {
   const { base, dir } = splitPath(cwdRelative(path, useConversationCwd()));
   return (
     <span data-slot="row-target" className="flex min-w-0 items-baseline gap-1.5 overflow-hidden">
-      <span className="shrink-0 text-foreground">{base}</span>
+      <span className="shrink-0 text-subtle-foreground">{base}</span>
       {dir && (
         <span className="hidden min-w-0 truncate text-faint-foreground lg:inline">{dir}</span>
       )}
@@ -57,7 +60,7 @@ function CodeTarget({ text, dir, className }: { text: string; dir?: string; clas
   const code = (
     <span
       data-slot={shownDir ? undefined : "row-target"}
-      className={cn("min-w-0 truncate font-mono text-[12.5px] text-subtle-foreground", className)}
+      className={cn("min-w-0 truncate font-mono text-mono text-muted-foreground", className)}
     >
       {text}
     </span>
@@ -83,13 +86,19 @@ function Target({
     return <CodeTarget text={target.text} dir={target.dir} className={className} />;
   }
   return (
-    <span data-slot="row-target" className={cn("min-w-0 truncate text-foreground", className)}>
+    <span
+      data-slot="row-target"
+      className={cn("min-w-0 truncate text-subtle-foreground", className)}
+    >
       {target.text}
     </span>
   );
 }
 
-/** One tool call: `[icon] Verb target meta … duration ›` over the renderer's body. */
+/**
+ * One tool call as a step line, `[icon] Verb target meta … duration ›`, over the renderer's body
+ * in a card. While it runs the icon gives way to the working dots.
+ */
 export function ToolRow({
   label,
   status,
@@ -99,6 +108,7 @@ export function ToolRow({
   curatorUrl,
   open,
   onOpenChange,
+  nested,
   children,
   className,
   ...rest
@@ -123,7 +133,14 @@ export function ToolRow({
       className={className}
       open={open}
       onOpenChange={onOpenChange}
-      icon={<Icon className={cn(failed ? "text-status-error" : ultraspawn && "text-ultraspawn")} />}
+      nested={nested}
+      icon={
+        active && !ultraspawn ? (
+          <WorkingDots />
+        ) : (
+          <Icon className={cn(failed ? "text-status-error" : ultraspawn && "text-ultraspawn")} />
+        )
+      }
       label={
         <>
           <span
@@ -133,10 +150,10 @@ export function ToolRow({
               active
                 ? cn("shimmer", ultraspawn && "shimmer-ultraspawn")
                 : failed
-                  ? "text-status-error"
+                  ? "text-status-error-text"
                   : ultraspawn
                     ? "text-ultraspawn"
-                    : "text-foreground",
+                    : "text-subtle-foreground",
             )}
           >
             {label.verb}
@@ -162,7 +179,7 @@ export function ToolRow({
       tail={duration}
       collapsed={
         curatorUrl && (
-          <div className="flex py-1 lg:pl-[22px]">
+          <div className="flex py-1 pl-(--label-col)">
             <CuratorButton url={curatorUrl} />
           </div>
         )
@@ -171,7 +188,7 @@ export function ToolRow({
       {children !== undefined && children !== null && (
         <div
           data-slot="tool-body"
-          className="mt-0.5 mb-2 min-w-0 overflow-hidden rounded-lg bg-card px-3 py-2.5"
+          className="mb-2 min-w-0 overflow-hidden rounded-16 bg-fill px-(--inset) py-3 text-sm"
         >
           {children}
         </div>

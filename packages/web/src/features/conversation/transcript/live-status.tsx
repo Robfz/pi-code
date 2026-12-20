@@ -1,5 +1,6 @@
 import { CircleAlertIcon } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
+import { WorkingDots } from "@/components/working-dots";
 import { formatSeconds } from "@/lib/time";
 import { useElapsed } from "@/lib/use-elapsed";
 import { useConversation } from "@/store/context";
@@ -30,8 +31,12 @@ function phrase(activity: LiveActivity): string {
 function RunTimer({ startedAt }: { startedAt: number }) {
   const elapsed = useElapsed(startedAt) ?? 0;
   return (
-    <span data-testid="live-timer" className="text-faint-foreground tabular-nums">
-      · {formatSeconds(elapsed)}
+    // The chevron's slot stays empty, so the time ends where the rows' durations do.
+    <span
+      data-testid="live-timer"
+      className="ml-auto shrink-0 pr-[calc(var(--ic-row)+0.5rem)] text-meta text-faint-foreground tabular-nums"
+    >
+      {formatSeconds(elapsed)}
     </span>
   );
 }
@@ -53,18 +58,19 @@ function RunError() {
   return (
     <div
       role="alert"
-      className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+      className="flex items-start gap-3 rounded-12 bg-status-error-soft px-(--inset) py-3 text-sm text-status-error-text"
     >
-      <CircleAlertIcon className="mt-0.5 size-4 shrink-0" />
+      <CircleAlertIcon className="mt-0.5 size-(--ic-row) shrink-0" />
       <span className="break-words">{run.lastError}</span>
     </div>
   );
 }
 
 /**
- * The live turn's last line (`docs/design/09-ui-overhaul.md`, "Live-status row"): what the agent
- * is doing and for how long, "Running pnpm test · 42s". Outside Compact it only shows when no
- * row above shimmers, so it never repeats a running row. Then the run's error, if any.
+ * The live turn's last line (`docs/design/09-ui-overhaul.md`, "Live-status row"): the working
+ * dots, what the agent is doing and, on the right, for how long: "Running pnpm test … 42s".
+ * Outside Compact it only shows when no row above shimmers, so it never repeats a running row.
+ * Then the run's error, if any.
  */
 export function LiveStatusRow() {
   const activity = useConversation(
@@ -81,8 +87,11 @@ export function LiveStatusRow() {
       {shown && (
         <div
           data-testid="live-status"
-          className="flex h-7 min-w-0 items-center gap-1.5 text-sm whitespace-nowrap"
+          className="flex min-h-(--row-1) min-w-0 items-center gap-3 px-(--inset) text-step whitespace-nowrap"
         >
+          <span className="flex w-(--ic-row) shrink-0 justify-center">
+            <WorkingDots />
+          </span>
           <span className="shimmer min-w-0 truncate">{activity.phrase}</span>
           {startedAt !== undefined && <RunTimer startedAt={startedAt} />}
         </div>

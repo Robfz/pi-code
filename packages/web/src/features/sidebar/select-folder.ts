@@ -1,6 +1,6 @@
 import { useMatch, useNavigate, useParams } from "@tanstack/react-router";
+import { useOpenConversation } from "@/features/catalog/open-conversation";
 import { useOpenAgent } from "@/features/catalog/use-open-agent";
-import { useOpenConversation } from "@/features/conversation/conversation-tabs";
 import { isLive } from "@/lib/agents";
 import { useLive } from "@/store/context";
 import type { SidebarFolder } from "./sidebar-model";

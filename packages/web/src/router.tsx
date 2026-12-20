@@ -4,9 +4,9 @@
  * `/agents/$agentId` is a layout providing the agent's store from the live registry; the
  * conversation, tree and diff screens are its children.
  *
- * Home and the conversation, the screens a cold start opens, and the folder screen a deleted
- * conversation leaves for are in the entry chunk; the other screens load on first visit (or on
- * hovering a link to them, `defaultPreload: "intent"`).
+ * `/` (the inbox on phones) and the conversation, the screens a cold start opens, and the folder
+ * screen a deleted conversation leaves for are in the entry chunk; the other screens load on first
+ * visit (or on hovering a link to them, `defaultPreload: "intent"`).
  */
 
 import {
@@ -22,6 +22,7 @@ import { LoaderIcon } from "lucide-react";
 import { ConversationRoot } from "@/features/conversation/conversation-root";
 import { ConversationScreen } from "@/features/conversation/conversation-screen";
 import { FolderScreen } from "@/features/folder/folder-screen";
+import { scrollRestorationKey } from "@/features/phone/use-sheet-back";
 import { AppShell } from "@/features/pwa/app-shell";
 import type { FolderInfo } from "@/features/sidebar/sidebar-model";
 import { IndexScreen } from "@/routes/index";
@@ -30,7 +31,7 @@ import { PlaceholderScreen } from "@/routes/placeholder";
 /** Shown in place of a screen whose chunk takes longer than the router's `pendingMs` to load. */
 function ScreenLoading() {
   return (
-    <div className="flex min-h-dvh w-full items-center justify-center">
+    <div className="flex min-h-dvh w-full flex-1 items-center justify-center lg:min-h-0">
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <LoaderIcon className="size-4 animate-spin" /> Loading…
       </p>
@@ -71,7 +72,7 @@ const sessionsRoute = createRoute({
   }),
 });
 
-/** A folder with no conversation selected; without a `cwd`, Home. */
+/** A folder with no conversation selected; without a `cwd`, `/`. */
 const folderRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/folder",
@@ -149,6 +150,7 @@ export function createAppRouter(options: { history?: RouterHistory } = {}) {
     defaultPreload: "intent",
     defaultPendingComponent: ScreenLoading,
     scrollRestoration: true,
+    getScrollRestorationKey: scrollRestorationKey,
     ...(options.history ? { history: options.history } : {}),
   });
 }
@@ -160,5 +162,11 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     /** On `/folder`: the folder a deleted conversation left, as the overview held it before. */
     folder?: FolderInfo;
+    /** The phone bottom sheet that owns this entry (`useSheetBack`). */
+    sheet?: string;
+    /** On a sheet's entry: its page's scroll-restoration key (`scrollRestorationKey`). */
+    scrollKey?: string;
+    /** On the phone tree page: opened from the review page's session sheet, which lies below. */
+    aboveReview?: true;
   }
 }

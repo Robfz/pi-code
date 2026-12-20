@@ -17,6 +17,7 @@ describe("Thinking", () => {
   it("live: 'Thinking' with shimmer and the latest line as a preview while collapsed", async () => {
     await view(<Thinking live text={"First I'll read the file.\n\nThen run the tests…\n"} />);
     expect(within(row()).getByText("Thinking")).toHaveClass("shimmer");
+    expect(row().querySelector('[data-slot="working-dots"]')).not.toBeNull();
     expect(screen.getByTestId("thinking-preview")).toHaveTextContent("Then run the tests…");
     expect(screen.getByTestId("thinking-preview")).toHaveClass("truncate");
     await userEvent.setup().click(trigger());
@@ -72,11 +73,11 @@ describe("Thinking", () => {
     expect(screen.queryByTestId("thinking")).toBeNull();
   });
 
-  it("the expanded body is muted, not italic, behind a hairline", async () => {
+  it("the expanded body is muted, not italic, on the row's label column", async () => {
     await view(<Thinking text="pondering deeply" />);
     await userEvent.setup().click(trigger());
     const body = within(row()).getByText("pondering deeply");
     expect(body).not.toHaveClass("italic");
-    expect(body).toHaveClass("text-muted-foreground", "border-l", "border-input", "text-sm");
+    expect(body).toHaveClass("text-muted-foreground", "text-sm", "pl-(--label-col)");
   });
 });

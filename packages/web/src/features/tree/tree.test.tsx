@@ -145,6 +145,8 @@ function pendingNavigate() {
 async function renderTree(running = false) {
   const store = sampleStore(running);
   const result = await renderWithStore(<TreeScreen />, store);
+  // Opened from the conversation, as the session sheet does.
+  await result.router.navigate({ to: "/agents/$agentId", params: { agentId: "a1" } });
   await result.router.navigate({ to: "/agents/$agentId/tree", params: { agentId: "a1" } });
   await screen.findAllByTestId("tree-row");
   return { ...result, store };
@@ -605,6 +607,37 @@ describe("TreeScreen", () => {
       }),
     );
     await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1"));
+    // Back to the conversation's entry, so the tree isn't left between it and a new one.
+    expect(router.history.location.state.__TSR_index).toBe(1);
+  });
+
+  it("opened above the review page, back and Go here return to the conversation", async () => {
+    stubFetch(handler());
+    const store = sampleStore();
+    const { router } = await renderWithStore(<TreeScreen />, store);
+    const aboveReview = async () => {
+      await router.navigate({ to: "/agents/$agentId", params: { agentId: "a1" } });
+      await router.navigate({ to: "/agents/$agentId/diff", params: { agentId: "a1" } });
+      await router.navigate({
+        to: "/agents/$agentId/tree",
+        params: { agentId: "a1" },
+        state: { aboveReview: true },
+      });
+      return router.history.location.state.__TSR_index;
+    };
+    const tree = await aboveReview();
+    const u = userEvent.setup();
+    await u.click(await screen.findByRole("button", { name: "Back to conversation" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1"));
+    expect(router.history.location.state.__TSR_index).toBe(tree - 2);
+
+    await aboveReview();
+    await u.click(within(row("u3")).getByText("Try plan B instead"));
+    await u.click(within(row("u3")).getByRole("button", { name: /Go here/ }));
+    const sheet = await screen.findByTestId("navigate-sheet");
+    await u.click(within(sheet).getByRole("button", { name: /Go here/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/agents/a1"));
+    expect(router.history.location.state.aboveReview).toBeUndefined();
   });
 
   it("Go here without a summary, and a toast when cancelled", async () => {

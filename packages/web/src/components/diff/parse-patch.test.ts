@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { fixtureEditPatch } from "@/tools/testing";
-import { allAddedPatch, countPatchLines, fileAsPatch, parsePatch } from "./parse-patch";
+import {
+  allAddedPatch,
+  countPatchLines,
+  fileAsPatch,
+  parsePatch,
+  previewPatch,
+} from "./parse-patch";
 
 const fixturePatch = fixtureEditPatch;
 
@@ -120,5 +126,44 @@ describe("fileAsPatch", () => {
 
   it("is empty for empty content", () => {
     expect(fileAsPatch("e.txt", "")).toBe("");
+  });
+});
+
+describe("previewPatch", () => {
+  const patch = [
+    "--- a.ts",
+    "+++ a.ts",
+    "@@ -1,3 +1,3 @@ function a()",
+    " one",
+    "-two",
+    "+TWO",
+    " three",
+    "@@ -10,2 +10,3 @@",
+    " ten",
+    "+eleven",
+    " twelve",
+    "",
+  ].join("\n");
+
+  it("keeps a patch within the limit as it is", () => {
+    expect(previewPatch(patch, 20)).toBe(patch);
+  });
+
+  it("cuts the hunk at the limit, recounts its header and drops later hunks", () => {
+    expect(previewPatch(patch, 3)).toBe(
+      ["--- a.ts", "+++ a.ts", "@@ -1,2 +1,2 @@ function a()", " one", "-two", "+TWO", ""].join(
+        "\n",
+      ),
+    );
+    const cut = parsePatch(previewPatch(patch, 5));
+    expect(cut).toMatchObject({ hunkCount: 2, lineCount: 5, additions: 1, deletions: 1 });
+  });
+
+  it("keeps a 'No newline' marker only after a kept line", () => {
+    const noNewline = ["@@ -1,1 +1,1 @@", "-a", "+b", "\\ No newline at end of file", ""].join(
+      "\n",
+    );
+    expect(previewPatch(noNewline, 2)).toBe(noNewline);
+    expect(previewPatch(noNewline, 1)).toBe(["@@ -1,1 +1,0 @@", "-a", ""].join("\n"));
   });
 });

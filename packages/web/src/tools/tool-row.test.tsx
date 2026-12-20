@@ -26,9 +26,10 @@ describe("ToolRow", () => {
     ["running", true],
     ["done", false],
     ["error", false],
-  ])("status %s: shimmer %s", (status, shimmer) => {
+  ])("status %s: shimmer and working dots %s", (status, active) => {
     render(<ToolRow data-testid="row" label={label} status={status} />);
-    expect(rowParts(row()).shimmer).toBe(shimmer);
+    expect(rowParts(row()).shimmer).toBe(active);
+    expect(rowParts(row()).icon === "working-dots").toBe(active);
   });
 
   it("shows the label's icon, verb, target with its directory, and meta", () => {
@@ -78,7 +79,8 @@ describe("ToolRow", () => {
       verb: "Read failed",
       meta: ":1-10 · ENOENT: no such file",
     });
-    expect(screen.getByText("Read failed")).toHaveClass("text-status-error");
+    // The verb in the error's text shade; the icon, a mark, in its fill.
+    expect(screen.getByText("Read failed")).toHaveClass("text-status-error-text");
     expect(row().querySelector("svg")).toHaveClass("text-status-error");
   });
 

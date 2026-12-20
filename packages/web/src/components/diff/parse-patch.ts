@@ -165,3 +165,54 @@ export function fileAsPatch(path: string, content: string): string {
     "",
   ].join("\n");
 }
+
+/**
+ * The first `max` body lines of a single-file `patch` as a patch of their own: hunks past them
+ * are dropped and the last one kept is cut, its header recounted.
+ */
+export function previewPatch(patch: string, max: number): string {
+  const out: string[] = [];
+  let kept = 0;
+  /** Whether the line before was kept, for a `\ No newline at end of file` after it. */
+  let keptLast = true;
+  let hunk: { index: number; old: string; new: string; rest: string } | undefined;
+  let oldCount = 0;
+  let newCount = 0;
+  const closeHunk = () => {
+    if (!hunk) return;
+    out[hunk.index] = `@@ -${hunk.old},${oldCount} +${hunk.new},${newCount} @@${hunk.rest}`;
+  };
+  for (const line of splitLines(patch)) {
+    const header = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/.exec(line);
+    if (header) {
+      if (kept >= max) break;
+      closeHunk();
+      hunk = {
+        index: out.length,
+        old: header[1] ?? "",
+        new: header[2] ?? "",
+        rest: header[3] ?? "",
+      };
+      oldCount = 0;
+      newCount = 0;
+      out.push(line);
+      continue;
+    }
+    if (line.startsWith("\\") || !hunk) {
+      if (keptLast) out.push(line);
+      continue;
+    }
+    keptLast = kept < max;
+    if (!keptLast) continue;
+    if (line.startsWith("+")) newCount++;
+    else if (line.startsWith("-")) oldCount++;
+    else {
+      oldCount++;
+      newCount++;
+    }
+    kept++;
+    out.push(line);
+  }
+  closeHunk();
+  return `${out.join("\n")}\n`;
+}

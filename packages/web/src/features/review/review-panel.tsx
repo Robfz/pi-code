@@ -2,8 +2,9 @@
  * The review panel (`docs/design/07-code-review.md`, "Review panel"): one strip of tabs (Changes
  * and Files, plus Tree in the desktop pane, then a tab per open or opening PR,
  * `docs/design/10-pr-review.md`), diff text size buttons, Refresh for the Changes, Files and PR
- * tabs (a PR's re-fetches and re-pins it), and the active tab's view. The desktop pane and the phone page host it, each adding its
- * own controls to the header.
+ * tabs (a PR's re-fetches and re-pins it), and the active tab's view. The desktop pane and the
+ * phone page host it, each laying out the header and adding its own controls to it (`header`,
+ * `trailing`); both show the tabs as a segmented control (`SEGMENTED_TABS`).
  */
 
 import type { PrAttachment } from "@pi-code/protocol";
@@ -18,7 +19,6 @@ import { TreeView } from "@/features/tree/tree-view";
 import { closePr, errorMessage, refreshPr } from "@/lib/api";
 import { queryKeys } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
-import { ScreenHeader } from "@/routes/placeholder";
 import { ChangesView, Loading } from "./changes-view";
 import { FilesView } from "./files-view";
 import { PR_STATE, useConversationPrs } from "./pr";
@@ -51,18 +51,21 @@ function tabQueries(agentId: string, tab: StaticTab): QueryKey[] {
 
 /**
  * A PR's tab: `#N` in its state's colour, its title as the tooltip, and a close button that closes
- * the PR. `pr` is undefined while the PR is being opened, which a spinner shows.
+ * the PR. `pr` is undefined while the PR is being opened, which a spinner shows. `className`
+ * replaces its own look, styling the selected tab through `data-selected`.
  */
 function PrTabButton({
   agentId,
   number,
   pr,
   selected,
+  className,
 }: {
   agentId: string;
   number: number;
   pr: PrAttachment | undefined;
   selected: boolean;
+  className?: string | undefined;
 }) {
   const close = useMutation({
     mutationFn: () => closePr(agentId, number),
@@ -71,9 +74,10 @@ function PrTabButton({
   });
   return (
     <div
+      data-selected={selected}
       className={cn(
-        "flex shrink-0 items-center rounded-md",
-        selected ? "bg-secondary text-secondary-foreground" : "hover:bg-muted",
+        "flex h-7 shrink-0 items-center rounded-md",
+        className ?? (selected ? "bg-secondary text-secondary-foreground" : "hover:bg-muted"),
       )}
     >
       <button
@@ -83,7 +87,7 @@ function PrTabButton({
         title={pr?.title}
         onClick={() => useReviewStore.getState().setTab(agentId, prTab(number))}
         className={cn(
-          "h-7 rounded-md pr-1 pl-2.5 font-mono text-[0.8rem] outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+          "h-full rounded-[inherit] pr-1 pl-2.5 font-mono text-[0.8rem] outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
           pr && PR_STATE[pr.state].text,
         )}
       >
@@ -118,21 +122,35 @@ function PrOpening() {
   );
 }
 
+/**
+ * The tabs as a segmented control (mockup `.seg`, the phone review page's and the desktop pane's):
+ * a tinted track with the selected tab raised.
+ */
+export const SEGMENTED_TABS = {
+  tabList: "no-scrollbar mr-auto gap-0.5 rounded-full bg-chip p-1",
+  tab: "h-8 rounded-full px-3 text-meta font-normal text-muted-foreground hover:bg-transparent hover:text-foreground aria-selected:bg-popover aria-selected:text-foreground aria-selected:shadow-[0_1px_3px_oklch(0_0_0/0.18)]",
+  prTab:
+    "h-8 rounded-full text-muted-foreground data-[selected=true]:bg-popover data-[selected=true]:shadow-[0_1px_3px_oklch(0_0_0/0.18)]",
+};
+
 export function ReviewPanel({
   agentId,
   tabs,
-  leading,
   trailing,
+  header,
+  classNames,
   onAdded,
   className,
 }: {
   agentId: string;
   /** The tabs offered, in order (`paneTabs`, `pageTabs`); the one shown is `tabOf`'s. */
   tabs: readonly ReviewTab[];
-  /** Header controls before the tabs. */
-  leading?: ReactNode;
   /** Header controls after Refresh. */
   trailing?: ReactNode;
+  /** Lays out the header around the tabs and their controls. */
+  header(controls: ReactNode): ReactNode;
+  /** A host's own look for the tab list, its static and PR tabs, and the tab panel. */
+  classNames?: { tabList?: string; tab?: string; prTab?: string; panel?: string };
   /** After a reference is inserted. */
   onAdded?(): void;
   className?: string;
@@ -158,60 +176,70 @@ export function ReviewPanel({
     for (const queryKey of queries) void queryClient.refetchQueries({ queryKey, type: "active" });
   };
 
+  const controls = (
+    <>
+      <div
+        role="tablist"
+        aria-label="Review"
+        className={cn(
+          "flex min-w-0 items-center overflow-x-auto",
+          classNames?.tabList ?? "flex-1 gap-1",
+        )}
+      >
+        {tabs.map((value) => {
+          const number = prNumberOf(value);
+          if (number !== undefined) {
+            return (
+              <PrTabButton
+                key={value}
+                agentId={agentId}
+                number={number}
+                pr={prs.find((p) => p.number === number)}
+                selected={tab === value}
+                className={classNames?.prTab}
+              />
+            );
+          }
+          return (
+            <Button
+              key={value}
+              role="tab"
+              aria-selected={tab === value}
+              variant={tab === value ? "secondary" : "ghost"}
+              size="sm"
+              className={cn("shrink-0", classNames?.tab)}
+              onClick={() => useReviewStore.getState().setTab(agentId, value)}
+            >
+              {TAB_LABEL[value as StaticTab]}
+            </Button>
+          );
+        })}
+      </div>
+      {tab !== "tree" && <DiffFontSizeControl />}
+      {(queries.length > 0 || prNumber !== undefined) && (
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Refresh"
+          disabled={busy || agentId === "" || (prNumber !== undefined && pr === undefined)}
+          onClick={refresh}
+        >
+          <RefreshCwIcon className={cn(busy && "animate-spin")} />
+        </Button>
+      )}
+      {trailing}
+    </>
+  );
+
   return (
     <div className={cn("flex flex-col", className)}>
-      <ScreenHeader>
-        {leading}
-        <div
-          role="tablist"
-          aria-label="Review"
-          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-        >
-          {tabs.map((value) => {
-            const number = prNumberOf(value);
-            if (number !== undefined) {
-              return (
-                <PrTabButton
-                  key={value}
-                  agentId={agentId}
-                  number={number}
-                  pr={prs.find((p) => p.number === number)}
-                  selected={tab === value}
-                />
-              );
-            }
-            return (
-              <Button
-                key={value}
-                role="tab"
-                aria-selected={tab === value}
-                variant={tab === value ? "secondary" : "ghost"}
-                size="sm"
-                className="shrink-0"
-                onClick={() => useReviewStore.getState().setTab(agentId, value)}
-              >
-                {TAB_LABEL[value as StaticTab]}
-              </Button>
-            );
-          })}
-        </div>
-        {tab !== "tree" && <DiffFontSizeControl />}
-        {(queries.length > 0 || prNumber !== undefined) && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Refresh"
-            disabled={busy || agentId === "" || (prNumber !== undefined && pr === undefined)}
-            onClick={refresh}
-          >
-            <RefreshCwIcon className={cn(busy && "animate-spin")} />
-          </Button>
-        )}
-        {trailing}
-      </ScreenHeader>
+      {header(controls)}
       {/* `relative` so absolutely positioned descendants (`sr-only` labels) are clipped here
           instead of overflowing the document. */}
-      <div role="tabpanel" className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div
+        role="tabpanel"
+        className={cn("relative flex min-h-0 flex-1 flex-col overflow-y-auto", classNames?.panel)}
+      >
         {tab === "changes" && (
           <div className="pb-6">
             <ChangesView agentId={agentId} {...(onAdded && { onAdded })} />

@@ -1,13 +1,15 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadedDiff, stubCanvas } from "@/components/diff/testing";
+import { useLineSelection } from "@/features/review/line-selection";
 import { ConversationStoreProvider } from "@/store/context";
 import { useUiPrefs } from "@/store/ui-prefs";
 import { stubMatchMedia } from "@/test/dom-stubs";
 import { hydratedStore } from "@/test/render";
 import { bashOutcome, listResult, readRange, splitCd } from "./builtin";
 import { langFromPath, splitNotice } from "./common";
+import { PREVIEW_LINES, PREVIEW_MAX_LINES } from "./file-edits";
 import { fixtureToolCall, propsAt, rowBody, rowParts } from "./testing";
 import { ToolCallView, type ToolCallViewProps } from "./tool-call-view";
 
@@ -15,6 +17,7 @@ beforeAll(stubCanvas);
 afterEach(() => {
   useUiPrefs.setState({ density: "balanced" });
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const expand = () => userEvent.setup().click(screen.getByRole("button", { expanded: false }));
@@ -36,7 +39,7 @@ describe("read", () => {
     const call = fixtureToolCall("tool-calls", "read");
     const { rerender } = view(propsAt(call, "start"));
     expect(label()).toMatchObject({
-      icon: "file-text",
+      icon: "working-dots",
       verb: "Reading",
       shimmer: true,
       target: "notes.txt",
@@ -129,7 +132,7 @@ describe("bash", () => {
     // First update is `{ content: [] }`.
     const { rerender } = view(propsAt(call, { update: 0 }));
     expect(label()).toMatchObject({
-      icon: "square-terminal",
+      icon: "working-dots",
       verb: "Running",
       shimmer: true,
       target: "sleep 2 && echo tick",
@@ -182,7 +185,7 @@ describe("bash", () => {
     });
     await expand();
     expect(within(body()).getByText("oops")).not.toHaveClass("text-destructive");
-    expect(within(body()).getByText("exit 2")).toHaveClass("text-status-error");
+    expect(within(body()).getByText("exit 2")).toHaveClass("text-status-error-text");
   });
 
   it("bashOutcome", () => {
@@ -265,20 +268,23 @@ describe("bash", () => {
 });
 
 describe("edit", () => {
-  it("row: running, done with +n −m, failed (tool-calls fixture)", () => {
+  it("row while running, diff card once done, row again when failed (tool-calls fixture)", () => {
     const call = fixtureToolCall("tool-calls", "edit");
     const { rerender } = view(propsAt(call, "start"));
     expect(label()).toMatchObject({
-      icon: "file-pen",
+      icon: "working-dots",
       verb: "Editing",
       shimmer: true,
       target: "notes.txt",
       meta: undefined,
     });
     rerender(<ToolCallView {...propsAt(call, "end")} />);
-    expect(label()).toMatchObject({ verb: "Edited", meta: "+1−1" });
-    expect(within(row()).getByText("+1")).toHaveClass("text-diff-add");
-    expect(within(row()).getByText("−1")).toHaveClass("text-diff-del");
+    expect(row()).toHaveAttribute("data-slot", "diff-card");
+    expect(row()).toHaveAttribute("data-status", "done");
+    expect(label().target).toBe("notes.txt");
+    // Counts in diff colours, inside the card.
+    expect(within(row()).getByText("+1")).toHaveClass("text-diff-add-text");
+    expect(within(row()).getByText("−1")).toHaveClass("text-diff-del-text");
     rerender(
       <ToolCallView
         {...call}
@@ -292,16 +298,177 @@ describe("edit", () => {
       verb: "Edit failed",
       meta: "Could not find the exact text.",
     });
-    expect(screen.getByText("Edit failed")).toHaveClass("text-status-error");
+    expect(row()).not.toHaveAttribute("data-slot", "diff-card");
+    expect(screen.getByText("Edit failed")).toHaveClass("text-status-error-text");
   });
 
-  it("expanded: the patch in the diff viewer (tool-calls fixture)", async () => {
+  it("done: the card shows the patch without a click (tool-calls fixture)", async () => {
     stubMatchMedia(() => false);
     const call = fixtureToolCall("tool-calls", "edit");
     view(propsAt(call, "end"));
-    await expand();
     const diff = await loadedDiff();
     expect(diff).toHaveTextContent("I like banana bread.");
+    expect(screen.queryByRole("button", { name: /Show full diff/ })).toBeNull();
+  });
+
+  describe("a long patch", () => {
+    const patchOf = (n: number) => {
+      const lines = Array.from({ length: n }, (_, i) => `+line ${i + 1}`);
+      return ["--- a.ts", "+++ a.ts", `@@ -0,0 +1,${n} @@`, ...lines, ""].join("\n");
+    };
+    const propsOf = (patch: string): ToolCallViewProps => ({
+      toolCallId: "e1",
+      toolName: "edit",
+      args: { path: "a.ts", edits: [] },
+      status: "done",
+      isError: false,
+      result: { content: [], details: { patch } },
+    });
+    const props = propsOf(patchOf(20));
+
+    it(`shows ${PREVIEW_MAX_LINES} lines whole`, async () => {
+      stubMatchMedia(() => false);
+      view(propsOf(patchOf(PREVIEW_MAX_LINES)));
+      expect(await loadedDiff()).toHaveTextContent(`line ${PREVIEW_MAX_LINES}`);
+      expect(screen.queryByRole("button", { name: /Show full diff/ })).toBeNull();
+    });
+
+    it(`previews one more line's patch: its first ${PREVIEW_LINES}`, async () => {
+      stubMatchMedia(() => false);
+      view(propsOf(patchOf(PREVIEW_MAX_LINES + 1)));
+      const diff = await loadedDiff();
+      expect(diff).toHaveTextContent(`line ${PREVIEW_LINES}`);
+      expect(diff).not.toHaveTextContent(`line ${PREVIEW_LINES + 1}`);
+      expect(screen.getByRole("button", { name: /Show full diff/ })).toHaveTextContent(
+        `${PREVIEW_MAX_LINES + 1} lines`,
+      );
+    });
+
+    it("previews its first lines; Show full diff opens the rest in place", async () => {
+      stubMatchMedia(() => false);
+      view(props);
+      const diff = await loadedDiff();
+      expect(diff).toHaveTextContent(`line ${PREVIEW_LINES}`);
+      expect(diff).not.toHaveTextContent(`line ${PREVIEW_LINES + 1}`);
+      const more = screen.getByRole("button", { name: /Show full diff/ });
+      expect(more).toHaveTextContent("20 lines");
+      expect(more).toHaveAttribute("aria-expanded", "false");
+      await userEvent.setup().click(more);
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("diff-viewer")).toHaveTextContent("line 20"),
+      );
+      expect(screen.getByRole("button", { name: /Show less/ })).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+    });
+
+    it("shows whole in Detailed", async () => {
+      stubMatchMedia(() => false);
+      useUiPrefs.setState({ density: "detailed" });
+      view(props);
+      expect(await loadedDiff()).toHaveTextContent("line 20");
+    });
+  });
+
+  describe("mounting", () => {
+    let observers: { callback: IntersectionObserverCallback; targets: Element[] }[];
+    beforeEach(() => {
+      stubMatchMedia(() => false);
+      observers = [];
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          entry: (typeof observers)[number];
+          constructor(callback: IntersectionObserverCallback) {
+            this.entry = { callback, targets: [] };
+            observers.push(this.entry);
+          }
+          observe(target: Element) {
+            this.entry.targets.push(target);
+          }
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+    });
+    afterEach(() => useLineSelection.setState({ pending: null }));
+    const placeholder = () => row().querySelector<HTMLElement>('[data-slot="diff-placeholder"]');
+    const near = (isIntersecting: boolean) => {
+      const target: Element = row();
+      act(() =>
+        observers[0]?.callback(
+          [{ target, isIntersecting } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        ),
+      );
+    };
+
+    it("mounts the patch while the card is near the view", async () => {
+      vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(321);
+      view(propsAt(fixtureToolCall("tool-calls", "edit"), "end"));
+      expect(placeholder()).not.toBeNull();
+      expect(screen.queryByTestId("diff-viewer")).toBeNull();
+      expect(observers[0]?.targets).toEqual([row()]);
+      near(true);
+      expect(await loadedDiff()).toHaveTextContent("I like banana bread.");
+      expect(placeholder()).toBeNull();
+
+      near(false);
+      expect(screen.queryByTestId("diff-viewer")).toBeNull();
+      expect(placeholder()).toHaveStyle({ height: "321px" });
+    });
+
+    it("stands in a row per line and per hunk header before it mounts", () => {
+      const patch = [
+        "--- a.ts",
+        "+++ a.ts",
+        "@@ -1,1 +1,1 @@",
+        "-one",
+        "+uno",
+        "@@ -10,1 +10,1 @@",
+        "-ten",
+        "+diez",
+        "",
+      ].join("\n");
+      view({
+        toolCallId: "e1",
+        toolName: "edit",
+        args: { path: "a.ts", edits: [] },
+        status: "done",
+        isError: false,
+        result: { content: [], details: { patch } },
+      });
+      const rows = 4 + 2;
+      expect(placeholder()).toHaveStyle({
+        height: `${rows * useUiPrefs.getState().diffFontSize * 1.5}px`,
+      });
+    });
+
+    it("keeps the patch mounted out of range while a line selection is pending", async () => {
+      view(propsAt(fixtureToolCall("tool-calls", "edit"), "end"));
+      near(true);
+      await loadedDiff();
+      act(() => useLineSelection.setState({ pending: { owner: "x", side: "new", anchor: 1 } }));
+      near(false);
+      expect(screen.getByTestId("diff-viewer")).toBeInTheDocument();
+      act(() => useLineSelection.setState({ pending: null }));
+      expect(screen.queryByTestId("diff-viewer")).toBeNull();
+      expect(placeholder()).not.toBeNull();
+    });
+  });
+
+  it("a row, not a card, without a patch in the result", () => {
+    view({
+      toolCallId: "e1",
+      toolName: "edit",
+      args: { path: "a.ts", edits: [] },
+      status: "done",
+      isError: false,
+      result: { content: [{ type: "text", text: "Edited a.ts" }], details: {} },
+    });
+    expect(row()).not.toHaveAttribute("data-slot", "diff-card");
+    expect(label()).toMatchObject({ verb: "Edited", target: "a.ts" });
   });
 
   it("running and error bodies", async () => {
@@ -328,7 +495,7 @@ describe("edit", () => {
 describe("write", () => {
   const args = { path: "src/hello.py", content: "print('hi')\nprint('bye')\n" };
 
-  it("row: running, done and failed", () => {
+  it("row while running, diff card once done, row again when failed", () => {
     const { rerender } = view({
       toolCallId: "w1",
       toolName: "write",
@@ -337,7 +504,7 @@ describe("write", () => {
       isError: false,
     });
     expect(label()).toMatchObject({
-      icon: "file-plus",
+      icon: "working-dots",
       verb: "Writing",
       shimmer: true,
       target: "hello.pysrc",
@@ -353,7 +520,9 @@ describe("write", () => {
         result={{ content: [{ type: "text", text: "Successfully wrote to hello.py" }] }}
       />,
     );
-    expect(label()).toMatchObject({ verb: "Wrote", meta: "· 2 lines" });
+    expect(row()).toHaveAttribute("data-slot", "diff-card");
+    expect(label().target).toBe("hello.py");
+    expect(within(row()).getByText("+2")).toBeInTheDocument();
     rerender(
       <ToolCallView
         toolCallId="w1"
@@ -371,7 +540,7 @@ describe("write", () => {
     });
   });
 
-  it("expanded: content as an all-added diff", async () => {
+  it("done: content as an all-added diff", async () => {
     stubMatchMedia(() => false);
     view({
       toolCallId: "w1",
@@ -381,10 +550,24 @@ describe("write", () => {
       isError: false,
       result: { content: [{ type: "text", text: "Successfully wrote to hello.py" }] },
     });
-    await expand();
     const diff = await loadedDiff();
     expect(diff).toHaveTextContent("print('bye')");
     expect(diff.querySelectorAll('[data-operator="+"]')).toHaveLength(2);
+  });
+
+  it("a row, not a card, for an empty file", async () => {
+    view({
+      toolCallId: "w1",
+      toolName: "write",
+      args: { path: "empty.txt", content: "" },
+      status: "done",
+      isError: false,
+      result: { content: [{ type: "text", text: "Successfully wrote to empty.txt" }] },
+    });
+    expect(row()).not.toHaveAttribute("data-slot", "diff-card");
+    expect(label()).toMatchObject({ verb: "Wrote", target: "empty.txt" });
+    await expand();
+    expect(within(body()).getByText("Empty file")).toBeInTheDocument();
   });
 });
 
@@ -403,7 +586,7 @@ describe("grep / find / ls", () => {
       isError: false,
     });
     expect(label()).toMatchObject({
-      icon: "text-search",
+      icon: "working-dots",
       verb: "Searching",
       shimmer: true,
       target: "/apple/",
@@ -449,7 +632,7 @@ describe("grep / find / ls", () => {
       status: "running",
       isError: false,
     });
-    expect(label()).toMatchObject({ icon: "file-search", verb: "Finding", target: "*.rs" });
+    expect(label()).toMatchObject({ icon: "working-dots", verb: "Finding", target: "*.rs" });
     rerender(
       <ToolCallView
         toolCallId="f1"
@@ -485,7 +668,7 @@ describe("grep / find / ls", () => {
       isError: false,
     });
     expect(label()).toMatchObject({
-      icon: "folder-open",
+      icon: "working-dots",
       verb: "Listing",
       target: "srcpackages/web",
     });

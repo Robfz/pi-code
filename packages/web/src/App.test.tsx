@@ -21,34 +21,38 @@ afterEach(() => {
 });
 
 describe("App", () => {
-  it("home lists open agents from the live stream", async () => {
+  it("the inbox lists open agents from the live stream", async () => {
     const { calls } = stubFetch();
     renderApp();
-    expect(await screen.findByRole("heading", { name: "Pi Code" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Inbox", level: 1 })).toBeInTheDocument();
     sendBaseline([
       makeAgent({ id: "a1", cwd: "/home/me/alpha", attention: "finished" }),
       makeAgent({ id: "a2", cwd: "/home/me/beta", sessionName: "Refactor", isStreaming: true }),
     ]);
-    // The folder's header and its agent's row (titled by the folder until it has a name).
-    expect(await screen.findAllByText("alpha")).toHaveLength(2);
-    expect(screen.getByText("Refactor")).toBeInTheDocument();
-    expect(screen.getByText("Finished")).toBeInTheDocument();
-    expect(screen.getByText("Working")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /alpha/ })).toHaveAttribute("href", "/agents/a1");
+    const alpha = await screen.findByRole("region", { name: "alpha" });
+    const row = within(alpha).getByRole("link", { name: /New conversation/ });
+    expect(row).toHaveAttribute("href", "/agents/a1");
+    expect(within(row).getByRole("img", { name: "Finished" })).toBeInTheDocument();
+    const beta = screen.getByRole("region", { name: "beta" });
+    expect(within(beta).getByRole("link", { name: /Refactor/ })).toHaveAttribute(
+      "href",
+      "/agents/a2",
+    );
+    expect(within(beta).getByRole("img", { name: "Working" })).toBeInTheDocument();
+    expect(screen.getByText("1 working")).toBeInTheDocument();
     expect(calls.some((c) => c.url === "/api/agents")).toBe(false);
-    expect(calls.some((c) => c.url === "/api/sessions")).toBe(true);
   });
 
-  it("doesn't show an empty home before the first baseline", async () => {
+  it("doesn't show an empty inbox before the first baseline", async () => {
     stubFetch();
     renderApp();
-    expect(await screen.findByRole("heading", { name: "Pi Code" })).toBeInTheDocument();
-    expect(screen.queryByText("No open conversations.")).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Inbox", level: 1 })).toBeInTheDocument();
+    expect(screen.queryByText(/No conversations yet/)).toBeNull();
     act(() => FakeEventSource.latest().drop());
     expect(screen.getByText("Reconnecting…")).toBeInTheDocument();
-    expect(screen.queryByText("No open conversations.")).toBeNull();
+    expect(screen.queryByText(/No conversations yet/)).toBeNull();
     sendBaseline([]);
-    expect(await screen.findByText("No open conversations.")).toBeInTheDocument();
+    expect(await screen.findByText(/No conversations yet/)).toBeInTheDocument();
   });
 
   it("starts a new conversation from a folder path and opens it", async () => {
@@ -67,7 +71,7 @@ describe("App", () => {
     const router = renderApp();
     const user = userEvent.setup();
     sendBaseline([]);
-    expect(await screen.findByText("No open conversations.")).toBeInTheDocument();
+    expect(await screen.findByText(/No conversations yet/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "New conversation" }));
     await user.type(await screen.findByLabelText("Folder path"), "/home/me/gamma");
     await user.click(screen.getByRole("button", { name: "Start" }));

@@ -64,18 +64,36 @@ describe("CollapsibleRow", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "true");
   });
 
-  it("shows the tail while open, else only on hover or focus", async () => {
+  it("always shows the tail and the chevron, not only on hover", () => {
     const { container } = render(
       <CollapsibleRow label="Row" tail="1.2s">
         <p>the body</p>
       </CollapsibleRow>,
     );
     expect(tail(container)).toHaveTextContent("1.2s");
-    expect(tail(container)).toHaveClass("opacity-0", "group-hover/row:opacity-100");
-    await userEvent.setup().click(screen.getByRole("button", { name: /Row/ }));
-    expect(tail(container)).toHaveClass("opacity-100");
-    expect(tail(container)).not.toHaveClass("opacity-0");
+    expect(tail(container).className).not.toMatch(/opacity/);
     expect(tail(container).querySelector("svg")).not.toBeNull(); // the chevron
+  });
+
+  it("is a 44px step line on phones, inset like the cards' contents; nested rows aren't", () => {
+    const { rerender } = render(
+      <CollapsibleRow label="Row">
+        <p>the body</p>
+      </CollapsibleRow>,
+    );
+    expect(screen.getByRole("button", { name: "Row" })).toHaveClass(
+      "min-h-(--row-1)",
+      "px-(--inset)",
+      "text-step",
+    );
+    rerender(
+      <CollapsibleRow nested label="Row">
+        <p>the body</p>
+      </CollapsibleRow>,
+    );
+    const nested = screen.getByRole("button", { name: "Row" });
+    expect(nested).toHaveClass("min-h-8", "max-lg:after:-inset-y-1.5");
+    expect(nested).not.toHaveClass("px-(--inset)");
   });
 
   it("a row without a body has no chevron and doesn't toggle", async () => {

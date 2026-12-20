@@ -1,15 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { LoaderIcon } from "lucide-react";
-import { HomeBackButton } from "@/components/home-back-button";
 import { Button } from "@/components/ui/button";
 import { errorMessage, listProjects, listSessions } from "@/lib/api";
 import { baseName } from "@/lib/content";
 import { queryKeys } from "@/lib/query-client";
-import { ScreenHeader } from "@/routes/placeholder";
+import { ScreenShell } from "@/routes/placeholder";
 import { GroupedSessionList } from "./session-list";
 
-/** `/sessions`: all sessions, filterable by project (`?cwd=`), in listing groups. */
+/**
+ * `/sessions`: all sessions, filterable by project (`?cwd=`), in listing groups; the phone
+ * inbox's Search.
+ */
 export function SessionsScreen({ cwd }: { cwd?: string }) {
   const navigate = useNavigate();
   const projects = useQuery({ queryKey: queryKeys.projects, queryFn: listProjects });
@@ -21,11 +23,7 @@ export function SessionsScreen({ cwd }: { cwd?: string }) {
   if (cwd && !projectOptions.includes(cwd)) projectOptions.unshift(cwd);
 
   return (
-    <div className="flex min-h-dvh w-full flex-col">
-      <ScreenHeader>
-        <HomeBackButton />
-        <h1 className="truncate text-sm font-medium">Sessions</h1>
-      </ScreenHeader>
+    <ScreenShell title="Sessions">
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pt-4 pb-8">
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
           Project
@@ -63,13 +61,13 @@ export function SessionsScreen({ cwd }: { cwd?: string }) {
           <p className="text-sm text-muted-foreground">
             {cwd
               ? "No sessions in this project yet."
-              : "No sessions yet — start a new conversation from Home."}
+              : "No sessions yet — start a new conversation."}
           </p>
         )}
         {sessions.data && sessions.data.length > 0 && (
           <GroupedSessionList sessions={sessions.data} />
         )}
       </div>
-    </div>
+    </ScreenShell>
   );
 }

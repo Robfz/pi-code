@@ -1,6 +1,7 @@
 import { formatFileBlock, initialLiveState, type LiveState } from "@pi-code/protocol";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useReviewStore } from "@/features/review/review-state";
@@ -9,7 +10,7 @@ import { useDrafts } from "@/store/drafts";
 import { stubMatchMedia } from "@/test/dom-stubs";
 import { formatPrBlock, makeAgent, makePr } from "@/test/fixtures";
 import { hydratedStore, renderWithStore, stubFetch } from "@/test/render";
-import { Composer } from "./composer";
+import { Composer, type ComposerVariant } from "./composer";
 import { QueueDisplay } from "./queue-display";
 
 vi.mock("sonner", async (importOriginal) => {
@@ -32,15 +33,77 @@ describe("Composer", () => {
   it("has a round Attach file button and a Send button enabled by a draft", async () => {
     stubFetch();
     await renderWithStore(<Composer />, hydratedStore());
-    expect(screen.getByRole("button", { name: "Attach file" })).toHaveClass("rounded-full");
+    expect(screen.getByRole("button", { name: "Attach file" })).toHaveClass(
+      "rounded-full",
+      "size-(--btn)",
+    );
     expect(screen.getByTitle("Model and thinking")).toBeInTheDocument();
     const send = screen.getByRole("button", { name: "Send" });
-    expect(send).toHaveClass("rounded-full", "disabled:bg-chip");
+    expect(send).toHaveClass("rounded-full");
     expect(send).toBeDisabled();
     await userEvent.setup().type(screen.getByRole("textbox", { name: "Message" }), "hi");
     expect(send).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Queue" })).toBeNull();
+  });
+
+  it("puts `status` between attach and the model chip in a box that keeps its width and grows", async () => {
+    stubFetch();
+    await renderWithStore(<Composer status={<span>42%</span>} />, hydratedStore());
+    const box = screen.getByText("42%").parentElement as HTMLElement;
+    expect(box).toHaveClass("flex-[1_0_auto]");
+    expect(box.previousElementSibling).toBe(screen.getByRole("button", { name: "Attach file" }));
+    expect(box.nextElementSibling).toBe(screen.getByTitle("Model and thinking"));
+  });
+
+  it("keeps Send quiet until there's something to send, then fills it with the accent", async () => {
+    stubFetch();
+    await renderWithStore(<Composer />, hydratedStore());
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(send).toHaveAttribute("data-tone", "quiet");
+    expect(send).toHaveClass("bg-chip", "text-muted-foreground");
+    expect(send).not.toHaveClass("bg-brand");
+    const box = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.setup().type(box, "hi");
+    expect(send).toHaveAttribute("data-tone", "accent");
+    expect(send).toHaveClass("bg-brand", "text-brand-foreground");
+    await userEvent.setup().clear(box);
+    expect(send).toHaveAttribute("data-tone", "quiet");
+  });
+
+  it("is a raised, floating card", async () => {
+    stubFetch();
+    await renderWithStore(<Composer />, hydratedStore());
+    const shell = screen.getByTestId("composer");
+    expect(shell).toHaveAttribute("data-variant", "card");
+    expect(shell).toHaveClass("bg-popover", "shadow-float", "rounded-(--composer-radius)");
+    expect(shell.className).not.toMatch(/(^|\s)border(\s|$)/);
+  });
+
+  it("rests as a pill: one row of attach, the textarea and Send, without the model chip", async () => {
+    stubFetch();
+    let expand: () => void = () => {};
+    function Dock() {
+      const [variant, setVariant] = useState<ComposerVariant>("pill");
+      expand = () => setVariant("card");
+      return <Composer variant={variant} />;
+    }
+    await renderWithStore(<Dock />, hydratedStore());
+    const shell = screen.getByTestId("composer");
+    expect(shell).toHaveAttribute("data-variant", "pill");
+    expect(shell).toHaveClass("rounded-full", "flex", "items-center");
+    expect(screen.getByRole("button", { name: "Attach file" })).toHaveClass("order-first");
+    expect(screen.getByRole("button", { name: "Send" })).toHaveAttribute("data-tone", "quiet");
+    expect(screen.queryByTitle("Model and thinking")).toBeNull();
+    const box = screen.getByRole("textbox", { name: "Message" });
+    expect(box).toHaveClass("h-6", "field-sizing-fixed");
+    act(() => box.focus());
+    // The card keeps the same textarea, so focus and the caret stay.
+    act(() => expand());
+    expect(screen.getByTestId("composer")).toHaveAttribute("data-variant", "card");
+    expect(screen.getByRole("textbox", { name: "Message" })).toBe(box);
+    expect(box).toHaveFocus();
+    expect(screen.getByTitle("Model and thinking")).toBeInTheDocument();
   });
 
   it("sends a prompt when idle and clears the text", async () => {
@@ -93,6 +156,15 @@ describe("Composer", () => {
     expect(rpcBodies(calls)).toEqual([]);
   });
 
+  it("Escape when idle sends nothing and keeps the draft", async () => {
+    const { calls } = stubFetch();
+    await renderWithStore(<Composer />, hydratedStore());
+    const box = screen.getByRole("textbox", { name: "Message" });
+    await userEvent.setup().type(box, "draft{Escape}");
+    expect(box).toHaveValue("draft");
+    expect(rpcBodies(calls)).toEqual([]);
+  });
+
   it("restores the text when sending fails", async () => {
     stubFetch(() => [409, { error: { code: "agent_exited", message: "agent exited" } }]);
     await renderWithStore(<Composer />, hydratedStore());
@@ -122,15 +194,20 @@ describe("Composer", () => {
       expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
     });
 
-    it("shows Queue, Stop and Steer, in that order, once the draft has text", async () => {
+    it("swaps Stop for Queue and an accent Steer once the draft has text, and back", async () => {
       stubFetch();
       await renderWithStore(<Composer />, running());
-      await userEvent.setup().type(screen.getByRole("textbox", { name: "Message" }), "x");
+      const box = screen.getByRole("textbox", { name: "Message" });
+      await userEvent.setup().type(box, "x");
       const queue = screen.getByRole("button", { name: "Queue" });
-      const stop = screen.getByRole("button", { name: "Stop" });
       const steer = screen.getByRole("button", { name: "Steer" });
-      expect(queue.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(stop.compareDocumentPosition(steer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(queue.compareDocumentPosition(steer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(steer).toHaveAttribute("data-tone", "accent");
+      // Never a Stop beside a loud Steer.
+      expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+      await userEvent.setup().clear(box);
+      expect(screen.getByRole("button", { name: "Stop" })).toHaveClass("bg-chip");
+      expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();
     });
 
     it("shows Queue and Steer for an attachment alone and sends it with each", async () => {
@@ -193,6 +270,46 @@ describe("Composer", () => {
       await userEvent.setup().click(screen.getByRole("button", { name: "Stop" }));
       await waitFor(() => expect(rpcBodies(calls)).toEqual([{ type: "abort" }]));
       expect(screen.queryByRole("button", { name: /Stop & edit/ })).toBeNull();
+    });
+
+    it("Escape stops, also while a draft has taken Stop's place, and keeps the draft", async () => {
+      const { calls } = stubFetch();
+      await renderWithStore(<Composer />, running());
+      const box = screen.getByRole("textbox", { name: "Message" });
+      await userEvent.setup().type(box, "next{Escape}");
+      await waitFor(() => expect(rpcBodies(calls)).toEqual([{ type: "abort" }]));
+      expect(box).toHaveValue("next");
+    });
+
+    it("Escape in the slash menu only closes the menu", async () => {
+      const { calls } = stubFetch();
+      await renderWithStore(<Composer />, running());
+      const user = userEvent.setup();
+      await user.type(screen.getByRole("textbox", { name: "Message" }), "/co");
+      await screen.findByRole("listbox", { name: "Commands" });
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("listbox", { name: "Commands" })).toBeNull();
+      expect(rpcBodies(calls)).not.toContainEqual({ type: "abort" });
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(rpcBodies(calls)).toContainEqual({ type: "abort" }));
+    });
+
+    it("Escape aborts once while a stop is in flight", async () => {
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { calls } = stubFetch(async (call) => {
+        if ((call.body as { type?: string } | undefined)?.type === "abort") await released;
+        return undefined;
+      });
+      await renderWithStore(<Composer />, running());
+      const user = userEvent.setup();
+      await user.type(screen.getByRole("textbox", { name: "Message" }), "{Escape}");
+      await waitFor(() => expect(rpcBodies(calls)).toEqual([{ type: "abort" }]));
+      await user.keyboard("{Escape}");
+      expect(rpcBodies(calls)).toEqual([{ type: "abort" }]);
+      release();
     });
 
     it("Stop & edit, at the end of the queue display, clears the queue, aborts, and restores the queued texts", async () => {

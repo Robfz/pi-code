@@ -1,32 +1,24 @@
 import { Link, useParams } from "@tanstack/react-router";
-import { FolderPlusIcon, LoaderCircleIcon, SettingsIcon } from "lucide-react";
+import { SlidersHorizontalIcon, SquarePenIcon } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
-import { StatusMark } from "@/components/agent-status";
-import { Button } from "@/components/ui/button";
+import { StatusDot } from "@/components/agent-status";
+import { RoundButton } from "@/components/round-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ProjectPicker } from "@/features/catalog/project-picker";
-import { type AgentStatusKind, agentStatus, STATUS_LABEL } from "@/lib/agent-status";
+import { agentStatus, STATUS_LABEL } from "@/lib/agent-status";
 import { cn } from "@/lib/utils";
 import { ConnectionIndicator } from "./connection-indicator";
 import { activeRows } from "./sidebar-model";
 import { useOverviewGroups } from "./use-overview";
 
-/** The colour of an Active entry's number, by status. */
-const TINT: Partial<Record<AgentStatusKind, string>> = {
-  input: "text-status-input",
-  failed: "text-status-error",
-  finished: "text-status-done",
-  idle: "text-status-idle",
-};
-
 /** Positions with a number: the ⌘K 1–9 slots. */
 const NUMBERED = 9;
 
 /**
- * The collapsed docked sidebar's contents: `toggle` at the top; the Active list
- * (`activeRows`) as square links, the first nine numbered by their ⌘K slot and tinted by status
- * (Working: the number inside the spinner), later ones their status mark alone; then the
- * connection, Open folder (the project picker) and Settings.
+ * The collapsed sidebar (52px, on the shell's backdrop): `toggle` at the top; the live
+ * conversations (`activeRows`) as round links, the first nine numbered by their ⌘K slot with the status dot
+ * (`StatusDot`) on their corner, later ones the dot alone, the current one in the accent tint;
+ * then the connection, New conversation (the project picker) and Settings.
  */
 export function SidebarStrip({ toggle }: { toggle: ReactNode }) {
   const groups = useOverviewGroups();
@@ -35,7 +27,9 @@ export function SidebarStrip({ toggle }: { toggle: ReactNode }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   return (
     <>
-      {toggle}
+      <div className="titlebar flex shrink-0 justify-center pt-[max(0.5rem,env(titlebar-area-height,0px))] pb-1">
+        {toggle}
+      </div>
       <nav
         aria-label="Active conversations"
         className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto py-2"
@@ -53,19 +47,21 @@ export function SidebarStrip({ toggle }: { toggle: ReactNode }) {
                   aria-label={`${position} ${row.title} (${row.project}), ${STATUS_LABEL[status]}`}
                   aria-current={current ? "page" : undefined}
                   className={cn(
-                    "flex size-8 shrink-0 items-center justify-center rounded-md text-xs font-medium tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50",
-                    current && "bg-sidebar-accent hover:bg-sidebar-accent",
+                    "relative flex size-(--btn) shrink-0 items-center justify-center rounded-full text-meta font-medium text-subtle-foreground tabular-nums outline-none transition-colors duration-(--t-fast) focus-visible:ring-2 focus-visible:ring-ring/50",
+                    current
+                      ? "bg-[color-mix(in_oklab,var(--brand)_14%,var(--fill))] text-foreground"
+                      : "hover:bg-chip",
                   )}
                 >
                   {position > NUMBERED ? (
-                    <StatusMark status={status} />
-                  ) : status === "working" ? (
-                    <span className="relative flex size-6 items-center justify-center text-muted-foreground">
-                      <LoaderCircleIcon aria-hidden className="absolute size-6 animate-spin" />
-                      {position}
-                    </span>
+                    <StatusDot status={status} />
                   ) : (
-                    <span className={TINT[status]}>{position}</span>
+                    <>
+                      {position}
+                      <span className="absolute -top-0.5 -right-0.5">
+                        <StatusDot status={status} />
+                      </span>
+                    </>
                   )}
                 </Link>
               </TooltipTrigger>
@@ -76,26 +72,25 @@ export function SidebarStrip({ toggle }: { toggle: ReactNode }) {
           );
         })}
       </nav>
-      <div className="flex flex-col items-center gap-1 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <span className="flex size-8 items-center justify-center">
+      <div className="flex flex-col items-center gap-1 pb-2">
+        <span className="flex size-(--btn) items-center justify-center">
           <ConnectionIndicator compact />
         </span>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Open folder"
-          title="Open folder"
+        <RoundButton
+          quiet
+          aria-label="New conversation"
+          title="New conversation"
           onClick={() => setPickerOpen(true)}
         >
-          <FolderPlusIcon />
-        </Button>
-        <Button variant="ghost" size="icon" asChild>
+          <SquarePenIcon />
+        </RoundButton>
+        <RoundButton quiet asChild>
           <Link to="/settings" aria-label="Settings" title="Settings">
-            <SettingsIcon />
+            <SlidersHorizontalIcon />
           </Link>
-        </Button>
+        </RoundButton>
       </div>
-      <ProjectPicker open={pickerOpen} onOpenChange={setPickerOpen} title="Open folder" />
+      <ProjectPicker open={pickerOpen} onOpenChange={setPickerOpen} />
     </>
   );
 }

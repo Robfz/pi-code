@@ -131,7 +131,7 @@ export function Images({ images }: { images: ImageContent[] }) {
           key={i}
           src={imageSrc(image)}
           alt=""
-          className="max-h-64 max-w-full rounded-md border object-contain"
+          className="max-h-64 max-w-full rounded-12 object-contain"
         />
       ))}
     </div>

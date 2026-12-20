@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 function PrCard({ pr }: { pr: PrBlock }) {
   return (
     <CollapsibleRow
+      nested
       data-testid="pr-card"
       icon={<GitPullRequestIcon />}
       label={
@@ -27,13 +28,13 @@ function PrCard({ pr }: { pr: PrBlock }) {
           <span title={pr.title} className="truncate">
             {pr.title}
           </span>
-          <span className="shrink-0 text-xs text-muted-foreground">
+          <span className="shrink-0 text-meta text-muted-foreground">
             {pr.update ? `updated · ${pr.state}` : pr.state}
           </span>
         </>
       }
     >
-      <pre className="mt-0.5 mb-1 max-h-64 overflow-auto rounded-lg border bg-card px-3 py-2 font-mono text-xs whitespace-pre-wrap">
+      <pre className="mb-1 max-h-64 overflow-auto rounded-12 bg-card px-3 py-2 font-mono text-mono whitespace-pre-wrap">
         {pr.text}
       </pre>
     </CollapsibleRow>
@@ -49,6 +50,7 @@ function SkillCard({ skill }: { skill: SkillBlock }) {
   const Icon = ultraspawn ? BotIcon : SparklesIcon;
   return (
     <CollapsibleRow
+      nested
       data-testid="skill-invocation"
       icon={<Icon className={cn(ultraspawn && "text-ultraspawn")} />}
       label={
@@ -57,7 +59,7 @@ function SkillCard({ skill }: { skill: SkillBlock }) {
         </span>
       }
     >
-      <div className="mt-0.5 mb-1 max-h-64 overflow-auto rounded-lg border bg-card px-3 py-2">
+      <div className="mb-1 max-h-64 overflow-auto rounded-12 bg-card px-3 py-2">
         <Markdown text={skill.content} />
       </div>
     </CollapsibleRow>
@@ -65,7 +67,8 @@ function SkillCard({ skill }: { skill: SkillBlock }) {
 }
 
 /**
- * A full-width box: image thumbnails, then a leading `<skill>` block (an expanded `/skill:name`)
+ * A bubble on the column's right edge (`docs/design/09-ui-overhaul.md`, "User message"), as wide
+ * as its text up to `--bubble-max`: image thumbnails, then a leading `<skill>` block (an expanded `/skill:name`)
  * as a skill card, then leading `<file>` blocks (attached text files) as collapsed rows that
  * expand to the file's content, then leading `<pr>` blocks (PR review's context) as PR cards,
  * then the text (content may be a string or a content array). Line and PR references in the text
@@ -85,8 +88,8 @@ export function UserMessageView({
     <div
       data-testid="user-message"
       className={cn(
-        "flex w-full min-w-0 flex-col gap-2 rounded-[10px] bg-user-message px-4 pt-3 pb-3 text-prose text-foreground",
-        pending && "opacity-70",
+        "ml-auto flex w-fit max-w-(--bubble-max) min-w-0 flex-col gap-2 rounded-24 rounded-tr-8 bg-user-message px-4 py-3 text-prose text-foreground",
+        pending && "opacity-70 motion-safe:animate-enter",
       )}
     >
       {images.length > 0 && (
@@ -103,7 +106,7 @@ export function UserMessageView({
                 src={imageSrc(image)}
                 alt={`Attachment ${index + 1}`}
                 className={cn(
-                  "rounded-md object-cover",
+                  "rounded-12 object-cover",
                   zoomed === index ? "max-h-96 w-full object-contain" : "size-20",
                 )}
               />
@@ -116,6 +119,7 @@ export function UserMessageView({
         <CollapsibleRow
           // biome-ignore lint/suspicious/noArrayIndexKey: file blocks have no id
           key={index}
+          nested
           data-testid="file-attachment"
           icon={<FileTextIcon />}
           label={
@@ -124,7 +128,7 @@ export function UserMessageView({
             </span>
           }
         >
-          <pre className="mt-0.5 mb-1 max-h-64 overflow-auto rounded-lg border bg-card px-3 py-2 font-mono text-xs">
+          <pre className="mb-1 max-h-64 overflow-auto rounded-12 bg-card px-3 py-2 font-mono text-mono">
             {file.text}
           </pre>
         </CollapsibleRow>

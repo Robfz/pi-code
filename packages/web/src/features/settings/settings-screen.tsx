@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useCanGoBack, useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { BellIcon, BellOffIcon, ChevronLeftIcon, LoaderIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useGoBack } from "@/features/phone/phone-header";
 import { errorMessage, getHealth } from "@/lib/api";
 import { PALETTE_LABEL, PALETTES } from "@/lib/palettes";
 import {
@@ -200,7 +201,7 @@ function ThemeSection() {
 }
 
 /** Colour roles a palette's swatch shows, read from its own `data-palette` scope. */
-const SWATCH = ["bg-primary", "bg-link", "bg-status-done", "bg-ultraspawn"];
+const SWATCH = ["bg-brand", "bg-link", "bg-status-done", "bg-ultraspawn"];
 
 function PaletteSection() {
   const palette = useUiPrefs((s) => s.palette);
@@ -252,15 +253,14 @@ function AboutSection() {
 }
 
 /**
- * Back to the page Settings was opened from, on desktop too (it has no place in the sidebar to
- * return to); Home when there is none, as when the app opens on Settings.
+ * Desktop's back: to the page Settings was opened from (it has no place in the sidebar to return
+ * to); `/` when there is none, as when the app opens on Settings. Phones have the phone header's.
  */
 function BackButton() {
-  const router = useRouter();
-  const canGoBack = useCanGoBack();
+  const { canGoBack, goBack } = useGoBack({ to: "/" });
   if (canGoBack) {
     return (
-      <Button variant="ghost" size="icon" aria-label="Back" onClick={() => router.history.back()}>
+      <Button variant="ghost" size="icon" aria-label="Back" onClick={goBack}>
         <ChevronLeftIcon />
       </Button>
     );

@@ -15,14 +15,63 @@
   /* SF Pro on Apple devices, whose optical sizes read better at prose sizes; Geist elsewhere. */
   --font-sans: -apple-system, BlinkMacSystemFont, "Geist Variable", ui-sans-serif, sans-serif;
   --font-mono: "JetBrains Mono Variable", "Geist Mono Variable", ui-monospace, monospace;
-  --text-sm: 0.8125rem;
-  --text-sm--line-height: 1.4;
-  --text-prose: 0.9375rem;
-  --text-prose--line-height: 1.6;
+  --animate-enter: enter var(--t-enter) var(--ease) both;
+  --animate-dot: dot 1.1s ease-in-out infinite;
+
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  @keyframes dot {
+    0%,
+    80%,
+    100% {
+      opacity: 0.5;
+      transform: none;
+    }
+    40% {
+      opacity: 1;
+      transform: translateY(-2px);
+    }
+  }
 }
 
 @theme inline {
   --font-heading: var(--font-sans);
+  --text-micro: var(--fs-micro);
+  --text-micro--line-height: var(--lh-micro);
+  --text-meta: var(--fs-meta);
+  --text-meta--line-height: var(--lh-meta);
+  --text-step: var(--fs-step);
+  --text-step--line-height: var(--lh-step);
+  --text-prose: var(--fs-body);
+  --text-prose--line-height: var(--lh-body);
+  --text-mono: var(--fs-mono);
+  --text-mono--line-height: var(--lh-mono);
+  --radius-8: var(--r-8);
+  --radius-12: var(--r-12);
+  --radius-16: var(--r-16);
+  --radius-24: var(--r-24);
+  --ease-standard: var(--ease);
+  --shadow-float: var(--float-shadow);
+  --color-fill: var(--fill);
+  --color-canvas: var(--canvas);
+  --color-panel: var(--panel);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-text: var(--brand-text);
+  --color-brand-soft: var(--brand-soft);
+  --color-status-input-text: var(--status-input-text);
+  --color-status-done-text: var(--status-done-text);
+  --color-status-error-text: var(--status-error-text);
+  --color-status-input-soft: var(--status-input-soft);
+  --color-status-done-soft: var(--status-done-soft);
+  --color-status-error-soft: var(--status-error-soft);
+  --color-diff-add-text: var(--diff-add-text);
+  --color-diff-del-text: var(--diff-del-text);
   --color-user-message: var(--user-message);
   --color-chip: var(--chip);
   --color-subtle-foreground: var(--subtle-foreground);
@@ -71,9 +120,6 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --color-chrome-main: var(--chrome-main);
-  --color-chrome-side: var(--chrome-side);
-  --color-chrome-sidebar: var(--chrome-sidebar);
   --color-surface-side: var(--surface-side);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
@@ -86,8 +132,75 @@
 
 :root {
   --radius: 0.625rem;
-  /* The desktop sidebar's width while open (`app-shell.tsx`). */
-  --sidebar-width: 280px;
+
+  /*
+   * The design tokens (`docs/design/09-ui-overhaul.md`, "Design tokens"). Phone values here; the
+   * desktop's from 64rem below, Tailwind's `lg` and `DESKTOP_QUERY`. Type is a size and a line
+   * box, every line box a multiple of 4.
+   */
+  --fs-micro: 12px;
+  --lh-micro: 16px;
+  --fs-meta: 13px;
+  --lh-meta: 16px;
+  --fs-step: 15px;
+  --lh-step: 20px;
+  --fs-body: 17px;
+  --lh-body: 24px;
+  --fs-mono: 12.5px;
+  --lh-mono: 20px;
+  /* The only radii: nested surfaces take the outer radius less the padding between them. */
+  --r-8: 8px;
+  --r-12: 12px;
+  --r-16: 16px;
+  --r-24: 24px;
+  /* Icons by context: round buttons, rows and cards, chips and meta. */
+  --ic-btn: 20px;
+  --ic-row: 16px;
+  --ic-meta: 14px;
+  /* Round buttons, one-line rows and chips: touch targets on phones. */
+  --btn: 44px;
+  --row-1: 44px;
+  --chip-h: 36px;
+  /* The composer card: its corner, and the padding around its buttons. */
+  --composer-radius: var(--r-24);
+  --composer-pad: 4px;
+  /* Content inset inside cards and step lines; a line's icon column and the gap after it. */
+  --inset: 16px;
+  /* A two-line list row's padding and type (`ConversationRowContent`). */
+  --row-pad-x: 16px;
+  --row-pad-y: 12px;
+  --fs-row-title: var(--fs-body);
+  --fs-row-meta: var(--fs-meta);
+  /* The phone shell's header: a round button with 12px above and below. */
+  --header-h: calc(var(--btn) + 24px);
+  --lead-span: 28px;
+  /* Where a step line's label starts. */
+  --label-col: calc(var(--inset) + var(--lead-span));
+  /* Transcript rhythm: block to block within a turn, beside a step line, between turns. */
+  --tx-gap: 20px;
+  --tx-step-gap: 12px;
+  --tx-turn-gap: 32px;
+  /* The longest user bubble starts on the step lines' label column. */
+  --bubble-max: calc(100% - var(--label-col));
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --t-fast: 150ms;
+  --t-enter: 220ms;
+}
+
+@media (min-width: 64rem) {
+  :root {
+    --fs-step: 14px;
+    --fs-body: 16px;
+    --btn: 36px;
+    --row-1: 36px;
+    --chip-h: 32px;
+    --composer-radius: var(--r-16);
+    --composer-pad: 8px;
+    --tx-gap: 12px;
+    --tx-step-gap: 4px;
+    --tx-turn-gap: 24px;
+    --bubble-max: min(100% - var(--label-col), 560px);
+  }
 }
 
 /* The neutral palette; `palettes.css` holds the others. */
@@ -125,13 +238,19 @@
   --sidebar-accent-foreground: oklch(0.21 0 0);
   --sidebar-border: oklch(0.3 0 0 / 0.11);
   --sidebar-ring: oklch(0.49 0 0);
-  --user-message: oklch(0.966 0 0);
+  --brand: oklch(0.52 0.085 255);
+  --brand-foreground: oklch(0.99 0.005 250);
+  --brand-text: oklch(0.52 0.085 255);
+  --user-message: oklch(0.947 0.02 255);
   --chip: oklch(0.3 0 0 / 0.065);
   --subtle-foreground: oklch(0.32 0 0);
   --faint-foreground: oklch(0.63 0 0);
   --link: oklch(0.55 0.15 250);
   --status-input: oklch(0.72 0.16 65);
+  --status-input-text: oklch(0.545 0.126 65);
   --status-done: oklch(0.62 0.14 160);
+  --status-done-text: oklch(0.52 0.122 160);
+  --status-error-text: oklch(0.56 0.21 25);
   --status-online: oklch(0.66 0.17 145);
   --ultraspawn: oklch(0.56 0.2 300);
   --scrollbar-thumb: oklch(0.3 0 0 / 0.18);
@@ -162,6 +281,31 @@
   --status-idle: var(--faint-foreground);
   --diff-add: var(--status-done);
   --diff-del: var(--status-error);
+  --diff-add-text: var(--status-done-text);
+  --diff-del-text: var(--status-error-text);
+  --brand-soft: color-mix(in oklab, var(--brand) 12%, transparent);
+  --status-input-soft: color-mix(in oklab, var(--status-input) 16%, transparent);
+  --status-done-soft: color-mix(in oklab, var(--status-done) 16%, transparent);
+  --status-error-soft: color-mix(in oklab, var(--status-error) 14%, transparent);
+  /* Floating surfaces (the composer): a soft drop shadow, and a hairline ring in light. */
+  --float-shadow:
+    0 12px 30px -12px oklch(0.3 0.02 270 / 0.28), 0 1px 4px oklch(0.3 0.02 270 / 0.1),
+    0 0 0 1px var(--border);
+  /*
+   * Filled cards on the page (tool bodies, diff and file cards) and quiet fills: the page stepped
+   * toward the foreground, opaque so sticky rows inside can paint over what scrolls under them.
+   */
+  --fill: color-mix(in oklab, var(--foreground) 4%, var(--background));
+  /* A palette's backdrop behind the page (Galaxy's glow). */
+  --page-glow: none;
+  /*
+   * The phone shell's backdrop, a step below the page: the inbox and the headers sit on it, the
+   * transcript panel and the inbox's cards on the page. Darker than the page in both themes, so
+   * the transcript's cards keep the contrast they have on the page.
+   */
+  --canvas: color-mix(in oklab, var(--foreground) 5%, var(--background));
+  /* Cards on the phone's backdrop (the inbox's tiles and groups): the page, a step up in dark. */
+  --panel: var(--background);
   /* A PR's state, as GitHub colours it: open green, merged purple, closed red. */
   --pr-open: var(--status-online);
   --pr-merged: var(--ultraspawn);
@@ -171,19 +315,22 @@
   --diff-del-bg: color-mix(in oklab, var(--diff-del) 10%, var(--card));
   --diff-del-highlight: color-mix(in oklab, var(--diff-del) 28%, var(--card));
   /*
-   * Each region's title bar takes its region's surface: the main column's the page, the review
-   * pane's the side surface, the docked sidebar's the sidebar. The window's shared chrome (the
-   * installed app's window controls, `lib/theme-color.ts`) is the sidebar's, beside which the
-   * controls sit; with the docked sidebar collapsed they sit beside the main title bar instead.
+   * The window's chrome (the installed app's title bar and window controls, `lib/theme-color.ts`):
+   * the backdrop both shells' chrome sits on.
    */
-  --chrome-main: var(--background);
-  --chrome-side: var(--surface-side);
-  --chrome-sidebar: var(--sidebar);
-  --surface-chrome: var(--sidebar);
+  --surface-chrome: var(--canvas);
 }
 
-:root[data-sidebar="collapsed"] {
-  --surface-chrome: var(--chrome-main);
+.dark,
+.dark [data-palette] {
+  --fill: color-mix(in oklab, var(--foreground) 7%, var(--background));
+  --canvas: color-mix(in oklab, black 30%, var(--background));
+  --panel: color-mix(in oklab, var(--foreground) 4%, var(--background));
+  --brand-soft: color-mix(in oklab, var(--brand) 20%, transparent);
+  --status-input-soft: color-mix(in oklab, var(--status-input) 20%, transparent);
+  --status-done-soft: color-mix(in oklab, var(--status-done) 20%, transparent);
+  --status-error-soft: color-mix(in oklab, var(--status-error) 18%, transparent);
+  --float-shadow: 0 14px 34px -10px oklch(0 0 0 / 0.65), 0 2px 6px oklch(0 0 0 / 0.3);
 }
 
 .dark,
@@ -215,13 +362,19 @@
   --sidebar-accent-foreground: oklch(0.93 0 0);
   --sidebar-border: oklch(0.96 0 0 / 0.085);
   --sidebar-ring: oklch(0.66 0 0);
-  --user-message: oklch(0.2 0 0);
+  --brand: oklch(0.62 0.085 255);
+  --brand-foreground: oklch(0.99 0.005 250);
+  --brand-text: oklch(0.7 0.085 255);
+  --user-message: oklch(0.25 0.022 255);
   --chip: oklch(0.96 0 0 / 0.075);
   --subtle-foreground: oklch(0.82 0 0);
   --faint-foreground: oklch(0.5 0 0);
   --link: oklch(0.7 0.1125 250);
   --status-input: oklch(0.8 0.15 75);
+  --status-input-text: oklch(0.8 0.15 75);
   --status-done: oklch(0.76 0.15 160);
+  --status-done-text: oklch(0.76 0.15 160);
+  --status-error-text: oklch(0.69 0.19 22);
   --status-online: oklch(0.74 0.17 145);
   --ultraspawn: oklch(0.72 0.16 300);
   --scrollbar-thumb: oklch(0.96 0 0 / 0.14);
@@ -295,6 +448,81 @@
   animation: shimmer 1.6s linear infinite;
 }
 
+/* The page: `--background` under the palette's backdrop (`--page-glow`, Galaxy's glow). */
+@utility bg-page {
+  background: var(--page-glow), var(--background);
+}
+
+/* The phone shell's backdrop (`--canvas`) under the palette's glow. */
+@utility bg-canvas-page {
+  background: var(--page-glow), var(--canvas);
+}
+
+/*
+ * `animate-enter`'s fade and rise as a transition from `@starting-style`, which applies only to an
+ * element's first style: adding the class to an element already shown doesn't replay it.
+ */
+@utility enter-on-mount {
+  transition:
+    opacity var(--t-enter) var(--ease),
+    translate var(--t-enter) var(--ease);
+  @starting-style {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+/*
+ * The working dot's halo: an accent disc behind the dot, growing 4px past it and fading. Scaled
+ * and faded rather than a growing shadow, so it animates on the compositor without repainting.
+ */
+@utility halo {
+  position: relative;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--brand);
+    animation: halo 1.6s var(--ease) infinite;
+  }
+}
+
+@keyframes halo {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: none;
+  }
+  60% {
+    opacity: 0.12;
+    transform: scale(2);
+  }
+}
+
+/*
+ * The floating composer (the phone inbox's pill, the conversation's dock on both shells):
+ * `--dock-bottom` above the bottom of its surface, and `--dock-space` from there to 32px above
+ * it, the scroller's bottom padding and the fade's height. `--dock-h` is the dock's measured
+ * height, until measured the phone's resting pill or the desktop's one-line card.
+ */
+@utility dock-space {
+  --dock-bottom: calc(env(safe-area-inset-bottom) + 0.75rem);
+  --dock-space: calc(
+    var(--dock-bottom) +
+    var(--dock-h, calc(var(--btn) + 2 * var(--composer-pad))) +
+    2rem
+  );
+  @media (min-width: 64rem) {
+    --dock-bottom: 1rem;
+    --dock-space: calc(
+      var(--dock-bottom) +
+      var(--dock-h, calc(var(--btn) + 2 * var(--composer-pad) + var(--lh-body) + 1.5rem)) +
+      2rem
+    );
+  }
+}
+
 @utility shimmer-ultraspawn {
   --shimmer-base: color-mix(in oklch, var(--ultraspawn) 55%, transparent);
   --shimmer-peak: var(--ultraspawn);
@@ -316,30 +544,39 @@
     color: var(--shimmer-peak, var(--foreground));
     -webkit-text-fill-color: currentColor;
   }
-  [data-slot="collapsible-content"] {
+  [data-slot="collapsible-content"],
+  .animate-enter {
     animation: none;
+  }
+  .animate-dot {
+    animation: none;
+    opacity: 1;
+  }
+  .halo::before {
+    animation: none;
+    opacity: 0.25;
+    transform: scale(2);
   }
 }
 
 /*
- * Window Controls Overlay (the installed app with its title bar hidden): each surface's top row,
- * marked `titlebar`, takes the title bar's height, drags the window, and pads clear of the window
- * controls where it reaches them. A row's distance from the window's left and right edges comes
- * from `--titlebar-left` / `--titlebar-right` (set beside the sidebar and the review pane; 0 by
- * default), its usual inline padding from `--titlebar-pad`. Unlayered, so it overrides utilities.
+ * Window Controls Overlay (the installed app with its title bar hidden): the rows at the top of
+ * the window, marked `titlebar` (the sidebar's search row, the panels' headers, the collapsed
+ * strip's top, the shell's top gap), drag the window and pad clear of the window controls where
+ * they reach them. A row's distance from the window's left and right edges comes from
+ * `--titlebar-left` / `--titlebar-right` (set by the shell beside the sidebar and the review pane;
+ * 0 by default), its usual padding from `--titlebar-pad-left` / `--titlebar-pad-right`. Unlayered,
+ * so it overrides utilities.
  */
 @media (display-mode: window-controls-overlay) {
   .titlebar {
-    box-sizing: border-box;
-    height: env(titlebar-area-height, 2.5rem);
-    padding-top: 0;
     padding-left: max(
-      var(--titlebar-pad, 0.75rem),
+      var(--titlebar-pad-left, 0px),
       env(titlebar-area-x, 0px) -
       var(--titlebar-left, 0px)
     );
     padding-right: max(
-      var(--titlebar-pad, 0.75rem),
+      var(--titlebar-pad-right, 0px),
       100vw -
       env(titlebar-area-x, 0px) -
       env(titlebar-area-width, 100vw) -
@@ -357,8 +594,7 @@
 /*
  * Markdown (`components/markdown.tsx`). Streamdown puts its own utilities on every element, so
  * these rules stay outside the cascade layers to take precedence over them. Heading sizes are
- * relative so tool bodies rendering markdown at `text-xs` scale with it; at `text-prose` they
- * come to 20, 17 and 15px.
+ * relative so tool bodies rendering markdown at `text-xs` scale with it.
  */
 .markdown h1 {
   margin: 1.2em 0 0.5em;
@@ -389,11 +625,16 @@
 .markdown li::marker {
   color: var(--faint-foreground);
 }
+/* Assistant prose: a top-level list's text on the step lines' label column. */
+.assistant-prose .markdown > :is(ul, ol) {
+  padding-left: var(--label-col);
+}
+/* Inline code: told apart by its face, on a faint tint rather than a bright box. */
 .markdown [data-streamdown="inline-code"] {
-  padding: 0.12em 0.38em;
-  border-radius: 5px;
+  padding: 0.1em 0.3em;
+  border-radius: var(--r-8);
   background: var(--chip);
-  font-size: 0.9em;
+  font-size: 0.82em;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
@@ -410,7 +651,7 @@
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-12);
   background: var(--card);
 }
 .markdown [data-streamdown="code-block-header"] {
@@ -440,7 +681,7 @@
   width: 24px;
   height: 24px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: var(--r-8);
 }
 .markdown [data-streamdown="code-block-copy-button"]:hover {
   background: var(--accent);
@@ -450,13 +691,13 @@
   height: 13px;
 }
 .markdown [data-streamdown="code-block-body"] {
-  padding: 12px 16px 13px;
+  padding: 12px var(--inset);
   border: 0;
   border-radius: 0;
   background: none;
   font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 1.6;
+  font-size: var(--fs-mono);
+  line-height: var(--lh-mono);
 }
 .markdown [data-streamdown="code-block-body"] > pre {
   background: none;
@@ -469,7 +710,7 @@
   background: none;
 }
 .markdown [data-streamdown="table-wrapper"] > div:has(> [data-streamdown="table"]) {
-  border-radius: 8px;
+  border-radius: var(--r-8);
 }
 /* Cells at the surrounding text's size rather than Streamdown's `text-sm`. */
 .markdown [data-streamdown="table-cell"],
@@ -521,5 +762,5 @@
   opacity: 1;
 }
 .tool-code [data-streamdown="code-block-body"] {
-  padding: 10px 14px;
+  padding: 12px var(--inset);
 }

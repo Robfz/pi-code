@@ -16,7 +16,7 @@ describe("web_search (web-search fixture)", () => {
   it("running: query, collapsed, progress text in the body", async () => {
     render(<ToolCallView {...propsAt(call, { update: 0 })} />);
     expect(label()).toMatchObject({
-      icon: "globe",
+      icon: "working-dots",
       verb: "Searching web",
       shimmer: true,
       target: '"Node.js current LTS codename"',
@@ -176,7 +176,7 @@ describe("source_check", () => {
       />,
     );
     expect(label()).toMatchObject({
-      icon: "globe",
+      icon: "working-dots",
       verb: "Checking",
       shimmer: true,
       target: "Node 24 is Krypton",
@@ -244,7 +244,7 @@ describe("fetch_content / get_search_content", () => {
       />,
     );
     expect(label()).toMatchObject({
-      icon: "link",
+      icon: "working-dots",
       verb: "Fetching",
       shimmer: true,
       target: "https://example.com/post",
@@ -311,7 +311,7 @@ describe("fetch_content / get_search_content", () => {
       />,
     );
     expect(label()).toMatchObject({
-      icon: "globe",
+      icon: "working-dots",
       verb: "Getting content",
       shimmer: true,
       target: "URL #0",

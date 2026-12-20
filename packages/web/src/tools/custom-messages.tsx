@@ -37,8 +37,8 @@ function Card({
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col gap-1 rounded-lg border bg-card/30 px-3 py-2 text-xs",
-        tone === "error" && "border-destructive/50 text-destructive",
+        "flex min-w-0 flex-col gap-1 rounded-12 bg-fill px-(--inset) py-3 text-xs",
+        tone === "error" && "bg-status-error-soft text-status-error-text",
       )}
     >
       <div className="flex min-w-0 items-center gap-1.5">
