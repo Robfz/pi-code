@@ -38,7 +38,7 @@ The index screen (the inbox on phones) and the conversation are in the entry chu
 | | Desktop (≥1024px, mockup screen E) | Phone (<1024px) |
 |---|---|---|
 | Shell | The sidebar on the backdrop, the screens' rounded panels (`DesktopPanel`) inset 8px, each with a 60px header (`PanelHeader`) | The phone shell (`features/phone`, below): round-button headers on a backdrop, no sidebar |
-| Sidebar | 280px, shown on load: search, filter chips, Needs you, the folder groups; collapses to a 52px strip (its toggle, ⌘B, or beside a crowding review pane); not persisted | None: the inbox lists the conversations |
+| Sidebar | 280px, shown on load: search, filter chips, Needs you, the folder groups; collapses to a 52px strip (its toggle, ⌘B); not persisted | None: the inbox lists the conversations |
 | `/` | A panel: "Pick a conversation or start a new one" and New conversation | The inbox |
 | Back | None on the conversation, sessions and placeholder screens (the sidebar is the way back); settings: back to the previous page (`useCanGoBack`), Home when settings is the first page | Every screen but the inbox: a round back button (`PhoneBackButton`) |
 | Settings | The sidebar's footer, the strip | The inbox header, the session sheet |

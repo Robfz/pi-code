@@ -55,7 +55,7 @@ export async function openReviewPane(page: Page): Promise<Locator> {
 
 /** The docked sidebar (desktop). */
 export function sidebar(page: Page): Locator {
-  return page.getByRole("navigation", { name: "Conversations" });
+  return page.getByRole("navigation", { name: "Conversations", exact: true });
 }
 
 /** The sidebar tree's row of a project's folder (each test project has a unique basename). */
