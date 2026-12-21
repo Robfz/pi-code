@@ -364,7 +364,7 @@ function GroupSection({
         </div>
         {/* The 2px bleed keeps the rows' focus rings clear of the clip the animation needs. */}
         <CollapsibleContent className="-m-0.5 overflow-hidden p-0.5 duration-150 data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down">
-          <ul className="flex flex-col pt-1">{children}</ul>
+          <ul className="flex flex-col pt-1 pl-3">{children}</ul>
         </CollapsibleContent>
       </li>
     </Collapsible>
@@ -625,7 +625,7 @@ export function Sidebar({ actions }: { actions?: ReactNode }) {
                       )}
                     </div>
                   </div>
-                  {rows.length > 0 && <ul className="flex flex-col">{items(rows, name)}</ul>}
+                  {rows.length > 0 && <ul className="flex flex-col pl-3">{items(rows, name)}</ul>}
                 </li>
               );
             })
