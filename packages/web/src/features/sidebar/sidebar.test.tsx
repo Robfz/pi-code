@@ -8,9 +8,9 @@ import {
   type SidebarView,
 } from "@pi-code/protocol";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "@/App";
 import { createQueryClient } from "@/lib/query-client";
 import { DESKTOP_QUERY } from "@/lib/use-media-query";
@@ -155,7 +155,14 @@ const chip = (name: RegExp) =>
 const patches = (calls: FetchCall[]) =>
   calls.filter((c) => c.url === "/api/sidebar" && c.method === "PATCH").map((c) => c.body);
 
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  // jsdom lacks it; the palette's cmdk list scrolls its selected item into view.
+  Element.prototype.scrollIntoView = () => {};
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
+});
 
 const R = "/home/me/Dev/pi-code";
 const layout = (role: RepoLayout["role"], missing = false): RepoLayout => ({
@@ -228,7 +235,7 @@ describe("Sidebar tree", () => {
     ).toBeInTheDocument();
   });
 
-  it("has the search field and New conversation; a plain folder has + and a × on each row", async () => {
+  it("has the search button and New conversation; a plain folder has + and a × on each row", async () => {
     await renderSidebar();
     baseline(
       [makeAgent({ id: "a1", sessionName: "Running" })],
@@ -236,11 +243,15 @@ describe("Sidebar tree", () => {
     );
     await waitFor(() => expect(titles("project")).toEqual(["Past"]));
     expect(activeTitles()).toEqual(["Running"]);
-    expect(within(nav()).getByRole("searchbox", { name: "Search conversations" })).toHaveAttribute(
-      "placeholder",
-      "Search or jump…",
-    );
+    const search = within(nav()).getByRole("button", { name: "Search or jump" });
+    // jsdom's user agent is neither Apple's nor Chrome's, and its window a tab.
+    expect(search).toHaveTextContent("Search or jump…Ctrl+Shift+P");
     const user = userEvent.setup();
+    await user.click(search);
+    const palette = await screen.findByRole("dialog", { name: "Search or jump" });
+    expect(within(palette).getByRole("combobox", { name: "Search or jump" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.click(within(nav()).getByRole("button", { name: "New conversation" }));
     const picker = await screen.findByTestId("project-picker");
     expect(within(picker).getByRole("heading", { name: "New conversation" })).toBeInTheDocument();
@@ -353,52 +364,17 @@ describe("Sidebar tree", () => {
     expect(labels()).toEqual(["alpha", "beta", "gamma"]);
   });
 
-  it("filters the conversations by title as you type; Escape clears", async () => {
+  it("says No matches. when the filter leaves no rows", async () => {
     await renderSidebar();
-    baseline(
-      [makeAgent({ id: "a", cwd: "/home/me/alpha", sessionName: "Fix the login" })],
-      [
-        session({ file: "b", cwd: "/home/me/beta", name: "Login page copy" }),
-        session({ file: "c", cwd: "/home/me/beta", name: "Release notes" }),
-      ],
-      {},
-      { collapsed: ["/home/me/beta"] },
-    );
-    await waitFor(() => expect(labels()).toEqual(["alpha", "beta"]));
-    const search = within(nav()).getByRole("searchbox", { name: "Search conversations" });
-    const user = userEvent.setup();
-    await user.type(search, "login");
-    // Matching rows show, collapsed groups open, groups left empty drop, the counts follow.
-    expect(activeTitles()).toEqual(["Fix the login"]);
-    expect(labels()).toEqual(["beta"]);
-    expect(titles("beta")).toEqual(["Login page copy"]);
-    expect(chip(/^All/)).toHaveAccessibleName("All, 2");
-    await user.type(search, "zzz");
+    baseline([], [session({ file: "f", name: "Past" })]);
+    await waitFor(() => expect(titles("project")).toEqual(["Past"]));
+    expect(within(nav()).queryByText("No matches.")).toBeNull();
+    await userEvent.setup().click(chip(/^Working/));
     expect(within(nav()).getByText("No matches.")).toBeInTheDocument();
-    fireEvent.keyDown(search, { key: "Escape" });
-    expect(search).toHaveValue("");
-    await waitFor(() => expect(labels()).toEqual(["alpha", "beta"]));
-    expect(rows("beta")).toEqual([]);
+    expect(within(nav()).queryByRole("list", { name: "Folders" })).toBeNull();
   });
 
-  it("clears the search from its ×, focus back in the field", async () => {
-    await renderSidebar();
-    baseline([makeAgent({ id: "a", cwd: "/home/me/alpha", sessionName: "Fix the login" })]);
-    await waitFor(() => expect(labels()).toEqual(["alpha"]));
-    const search = within(nav()).getByRole("searchbox", { name: "Search conversations" });
-    expect(within(nav()).queryByRole("button", { name: "Clear search" })).toBeNull();
-    const user = userEvent.setup();
-    await user.type(search, "zzz");
-    expect(within(nav()).getByText("No matches.")).toBeInTheDocument();
-    await user.click(within(nav()).getByRole("button", { name: "Clear search" }));
-    expect(search).toHaveValue("");
-    expect(search).toHaveFocus();
-    expect(activeTitles()).toEqual(["Fix the login"]);
-    expect(labels()).toEqual(["alpha"]);
-    expect(within(nav()).queryByRole("button", { name: "Clear search" })).toBeNull();
-  });
-
-  it("keeps group labels static while a search or filter applies, storing nothing", async () => {
+  it("keeps group labels static while a filter applies, storing nothing", async () => {
     const { calls } = await renderSidebar();
     baseline(
       [
@@ -416,22 +392,15 @@ describe("Sidebar tree", () => {
     );
     await waitFor(() => expect(labels()).toEqual(["alpha"]));
     const user = userEvent.setup();
-    const search = within(nav()).getByRole("searchbox", { name: "Search conversations" });
-    /** Open, its label no collapse toggle; a click on it stores nothing. */
-    const expectStatic = async () => {
-      expect(titles("alpha")).toEqual(["Fix the login"]);
-      expect(folder("alpha").querySelector("[aria-expanded]")).toBeNull();
-      await user.click(within(folder("alpha")).getByText("alpha"));
-      expect(patches(calls)).toEqual([]);
-    };
-    await user.type(search, "login");
-    await expectStatic();
-    await user.clear(search);
     await user.click(chip(/^Done/));
-    await expectStatic();
+    // Open, its label no collapse toggle; a click on it stores nothing.
+    expect(titles("alpha")).toEqual(["Fix the login"]);
+    expect(folder("alpha").querySelector("[aria-expanded]")).toBeNull();
+    await user.click(within(folder("alpha")).getByText("alpha"));
+    expect(patches(calls)).toEqual([]);
   });
 
-  it("re-renders only the rows whose time changes on the minute tick, none as a search keeps them", async () => {
+  it("re-renders only the rows whose time changes on the minute tick", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       await renderSidebar();
@@ -449,13 +418,6 @@ describe("Sidebar tree", () => {
         expect(within(row("project", "Fresh")).getByText("2m ago")).toBeInTheDocument(),
       );
       expect(rowRenders.count).toBe(1);
-
-      rowRenders.count = 0;
-      const search = within(nav()).getByRole("searchbox", { name: "Search conversations" });
-      fireEvent.change(search, { target: { value: "e" } });
-      fireEvent.change(search, { target: { value: "es" } });
-      expect(titles("project")).toEqual(["Fresh", "Old notes"]);
-      expect(rowRenders.count).toBe(0);
     } finally {
       vi.useRealTimers();
     }
@@ -881,13 +843,11 @@ describe("Sidebar with layout repos", () => {
     ).toBeVisible();
   });
 
-  it("keeps a repo's checkout rows while a search leaves only its main's conversations", async () => {
+  it("keeps a repo's checkout rows while a filter leaves only its main's conversations", async () => {
     await renderSidebar();
     layoutBaseline();
     await waitFor(() => expect(labels()).toContain("old-spike"));
-    await userEvent
-      .setup()
-      .type(within(nav()).getByRole("searchbox", { name: "Search conversations" }), "Release");
+    await userEvent.setup().click(chip(/^Done/));
     expect(labels()).toEqual(["pi-code", "main"]);
     expect(titles("main")).toEqual(["Release checklist"]);
     // The repo's label keeps its nested form: no branch or "+" of main's.

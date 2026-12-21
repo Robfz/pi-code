@@ -1,7 +1,7 @@
 /**
  * The desktop sidebar's list (`docs/design/05-desktop.md`, "Sidebar"): the overview's groups
  * under the phone inbox's four filters (`tileOf`), with the rows needing the user under "Needs
- * you" first, then the live agents' rows under "Active", and a search on titles.
+ * you" first, then the live agents' rows under "Active".
  */
 
 import { compareRecency } from "@pi-code/protocol";
@@ -34,9 +34,9 @@ export interface SidebarList {
   active: InboxRow[];
   /** The groups with the rows they show; see `buildSidebarList`. */
   groups: SidebarListGroup[];
-  /** Each filter's rows among those the search keeps, before the filter applies. */
+  /** Each filter's rows, before the filter applies. */
   counts: FilterCounts;
-  /** A filter or search applies. */
+  /** A filter other than All applies. */
   filtering: boolean;
 }
 
@@ -49,35 +49,30 @@ export function nestsCheckouts(group: RepoGroup<SidebarRow>): boolean {
 }
 
 /**
- * The sidebar's list of `groups` (`overviewGroups`): rows the search (`query`, on titles,
- * case-insensitively) and the filter keep, each in one place: a row needing the user (Needs
- * input or Failed) under Needs you, another live agent's under Active, every other one in its
- * group. Groups keep their order and structure, even left without rows; while a filter or search
- * applies, a folder, checkout or repo showing none drops out. `statusOf` is the row's status
- * (`agentStatus`, with its resume or restart pending).
+ * The sidebar's list of `groups` (`overviewGroups`): rows the filter keeps, each in one place: a
+ * row needing the user (Needs input or Failed) under Needs you, another live agent's under
+ * Active, every other one in its group. Groups keep their order and structure, even left without
+ * rows; while a filter applies, a folder, checkout or repo showing none drops out. `statusOf` is
+ * the row's status (`agentStatus`, with its resume or restart pending).
  */
 export function buildSidebarList(
   groups: readonly SidebarGroup[],
   {
     filter,
-    query,
     statusOf,
   }: {
     filter: InboxFilter;
-    query: string;
     statusOf: (row: SidebarRow) => AgentStatusKind;
   },
 ): SidebarList {
   const counts = emptyCounts();
   const needs: InboxRow[] = [];
   const active: InboxRow[] = [];
-  const needle = query.trim().toLowerCase();
-  const filtering = filter !== "all" || needle !== "";
+  const filtering = filter !== "all";
   /** The rows of `rows` shown in their group, counting and collecting Needs you and Active. */
   const keep = (rows: readonly SidebarRow[], folder: string) => {
     const kept: InboxRow[] = [];
     for (const row of rows) {
-      if (needle !== "" && !row.title.toLowerCase().includes(needle)) continue;
       const status = statusOf(row);
       const tile = countRow(counts, status);
       if (filter !== "all" && tile !== filter) continue;

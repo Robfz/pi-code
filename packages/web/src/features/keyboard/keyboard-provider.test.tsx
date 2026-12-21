@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -7,7 +7,7 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { stubMatchMedia } from "@/test/dom-stubs";
 import { stubUserAgent, USER_AGENTS } from "@/test/user-agents";
-import { KeyboardProvider, NOTICE_MS, useCommand } from "./keyboard-provider";
+import { KeyboardProvider, NOTICE_MS, useCommand, usePalette } from "./keyboard-provider";
 import { APP_QUERY } from "./keymap";
 
 const ran = vi.fn<(command: string) => void>();
@@ -22,10 +22,16 @@ function Commands() {
   return null;
 }
 
+/** The palette's open state, standing in for the palette. */
+function PaletteState() {
+  return <p data-testid="palette">{usePalette().open ? "open" : "closed"}</p>;
+}
+
 function renderKeyboard(overlay?: ReactNode) {
   render(
     <KeyboardProvider>
       <Commands />
+      <PaletteState />
       <textarea aria-label="Composer" onKeyDown={composerKeys} />
       {overlay}
     </KeyboardProvider>,
@@ -271,6 +277,26 @@ describe("useCommand", () => {
     expect(ran).not.toHaveBeenCalled();
   });
 
+  it("tells the palette which commands have a handler, as they change", () => {
+    function Registered() {
+      return (
+        <p data-testid="registered">{String(usePalette().registered.has("conversation.new"))}</p>
+      );
+    }
+    const app = (mounted: boolean) => (
+      <KeyboardProvider>
+        <Registered />
+        {mounted && <New name="first" />}
+      </KeyboardProvider>
+    );
+    const { rerender } = render(app(false));
+    expect(screen.getByTestId("registered")).toHaveTextContent("false");
+    rerender(app(true));
+    expect(screen.getByTestId("registered")).toHaveTextContent("true");
+    rerender(app(false));
+    expect(screen.getByTestId("registered")).toHaveTextContent("false");
+  });
+
   it("leaves a later handler for the same command in place when an earlier one unmounts", () => {
     const { rerender } = render(renderNew(true, true));
     rerender(renderNew(false, true));
@@ -332,6 +358,117 @@ describe("direct ⌘B", () => {
     expect(press({ ...cmdB, shiftKey: true })).toBe(true);
     expect(press({ key: "b", code: "KeyB" })).toBe(true);
     expect(ran).not.toHaveBeenCalled();
+  });
+});
+
+describe("the palette's key", () => {
+  const cmdP = { key: "p", code: "KeyP", metaKey: true };
+  const cmdShiftP = { key: "P", code: "KeyP", metaKey: true, shiftKey: true };
+  const palette = () => screen.getByTestId("palette");
+
+  it("is ⌘P in the app context, toggling the palette", () => {
+    stubMatchMedia((query) => query === APP_QUERY);
+    renderKeyboard();
+    expect(press(cmdP)).toBe(false);
+    expect(palette()).toHaveTextContent("open");
+    expect(press(cmdP)).toBe(false);
+    expect(palette()).toHaveTextContent("closed");
+    expect(press(cmdShiftP)).toBe(true);
+    expect(palette()).toHaveTextContent("closed");
+    expect(composerKeys).toHaveBeenCalledTimes(1);
+  });
+
+  it("is ⇧⌘P in a tab, leaving ⌘P to the browser's print", () => {
+    renderKeyboard();
+    expect(press(cmdP)).toBe(true);
+    expect(palette()).toHaveTextContent("closed");
+    expect(press(cmdShiftP)).toBe(false);
+    expect(palette()).toHaveTextContent("open");
+  });
+
+  it("is Ctrl+Shift+P in a tab on Windows and Linux", () => {
+    stubUserAgent(USER_AGENTS.windowsEdge);
+    renderKeyboard();
+    expect(press(cmdShiftP)).toBe(true);
+    expect(press({ ...cmdShiftP, metaKey: false, ctrlKey: true })).toBe(false);
+    expect(palette()).toHaveTextContent("open");
+  });
+
+  it("doesn't open the palette over another overlay", () => {
+    stubMatchMedia((query) => query === APP_QUERY);
+    renderKeyboard(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Settings</DialogTitle>
+          <DialogDescription>Some dialog.</DialogDescription>
+        </DialogContent>
+      </Dialog>,
+    );
+    // Unswallowed, but kept from printing.
+    expect(press(cmdP)).toBe(false);
+    expect(palette()).toHaveTextContent("closed");
+    expect(composerKeys).not.toHaveBeenCalled();
+  });
+
+  it("toggles once while held", () => {
+    stubMatchMedia((query) => query === APP_QUERY);
+    renderKeyboard();
+    press(cmdP);
+    expect(press({ ...cmdP, repeat: true })).toBe(false);
+    expect(press({ ...cmdP, repeat: true })).toBe(false);
+    expect(palette()).toHaveTextContent("open");
+    expect(press({ ...cmdB, repeat: true })).toBe(false);
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  /** The palette, open, as its dialog, with another overlay over it if `covered`. */
+  function OpenPalette({ covered }: { covered: boolean }) {
+    const { setOpen } = usePalette();
+    useEffect(() => setOpen(true), [setOpen]);
+    return (
+      <>
+        <div role="dialog" data-state="open" />
+        {covered && <div role="dialog" data-state="open" />}
+      </>
+    );
+  }
+
+  it("closes the palette, the one overlay open", () => {
+    stubMatchMedia((query) => query === APP_QUERY);
+    renderKeyboard(<OpenPalette covered={false} />);
+    expect(palette()).toHaveTextContent("open");
+    expect(press(cmdP)).toBe(false);
+    expect(palette()).toHaveTextContent("closed");
+  });
+
+  it("leaves the palette open under another overlay, on its key and a leader's Esc", () => {
+    stubMatchMedia((query) => query === APP_QUERY);
+    renderKeyboard(<OpenPalette covered />);
+    expect(press(cmdP)).toBe(false);
+    expect(palette()).toHaveTextContent("open");
+    press(leader);
+    expect(press({ key: "Escape", code: "Escape" })).toBe(false);
+    expect(pill()).toBeNull();
+    expect(palette()).toHaveTextContent("open");
+  });
+
+  it.each([false, true])(
+    "leaves a tab's ⌘P to print with the palette open (covered: %s)",
+    (covered) => {
+      renderKeyboard(<OpenPalette covered={covered} />);
+      expect(press(cmdP)).toBe(true);
+      expect(palette()).toHaveTextContent("open");
+    },
+  );
+
+  it("is closed by Esc cancelling a pending leader", () => {
+    stubMatchMedia((query) => query === APP_QUERY);
+    renderKeyboard();
+    press(cmdP);
+    press(leader);
+    expect(press({ key: "Escape", code: "Escape" })).toBe(false);
+    expect(pill()).toBeNull();
+    expect(palette()).toHaveTextContent("closed");
   });
 });
 
@@ -480,6 +617,7 @@ describe("help screen", () => {
         .getAllByRole("row")
         .map((row) => row.textContent),
     ).toEqual([
+      "Search or jump⌘P",
       "New conversation⌘K C",
       "Previous conversation⌘K P",
       "Next conversation⌘K N",
@@ -494,11 +632,12 @@ describe("help screen", () => {
     expect(dialog).not.toHaveTextContent("without ⌘:");
   });
 
-  it("leaves direct digits out of a tab, but not ⌘B", async () => {
+  it("leaves direct digits out of a tab, but not ⌘B, and takes the palette on ⇧⌘P", async () => {
     renderKeyboard();
     await openHelp();
     expect(keysOf("Go to conversation 1–9")).toBe("⌘K 1–9");
     expect(keysOf("Toggle sidebar")).toBe("⌘K B⌘B");
+    expect(keysOf("Search or jump")).toBe("⇧⌘P");
   });
 
   it("labels Ctrl on Windows and Linux", async () => {
@@ -512,6 +651,7 @@ describe("help screen", () => {
     expect(keysOf("New conversation")).toBe("Ctrl+K C");
     expect(keysOf("Go to conversation 1–9")).toBe("Ctrl+K 1–9Ctrl+1–9");
     expect(keysOf("Toggle sidebar")).toBe("Ctrl+K BCtrl+B");
+    expect(keysOf("Search or jump")).toBe("Ctrl+P");
   });
 
   it("has the digit note under Safari rules, even in the app context", async () => {

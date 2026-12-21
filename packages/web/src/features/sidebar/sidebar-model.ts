@@ -62,12 +62,6 @@ export function conversationTitle(
   return name ?? session?.name ?? session?.firstMessage ?? "New conversation";
 }
 
-/** Case-insensitive substring match on an agent row's displayed title and cwd path. */
-export function agentMatches(row: Pick<SidebarRow, "title" | "cwd">, query: string): boolean {
-  const q = query.toLowerCase();
-  return row.title.toLowerCase().includes(q) || row.cwd.toLowerCase().includes(q);
-}
-
 /** The folder's branch, while one of its rows is a live agent. */
 export function liveBranch(
   branches: Record<string, string>,
@@ -186,7 +180,7 @@ export function containerFolder(group: RepoGroup<SidebarRow>): SidebarFolder {
 }
 
 /** A group's folders: its own (a folder group, or a repo's container), then each checkout. */
-function groupFolders(group: SidebarGroup): SidebarFolder[] {
+export function groupFolders(group: SidebarGroup): SidebarFolder[] {
   return group.kind === "folder"
     ? [plainFolder(group)]
     : [
@@ -232,8 +226,8 @@ type OverviewInput = Pick<LiveOverview, "agents" | "sessions" | "sidebar">;
 let lastOverview: { input: OverviewInput; groups: SidebarGroup[] } | undefined;
 
 /**
- * The overview's groups without a search: the sidebar's, the inbox's, and the source of the
- * conversation commands' rows. The last result is reused while `agents`, `sessions` and
+ * The overview's groups: the sidebar's, the inbox's, the command palette's, and the source of
+ * the conversation commands' rows. The last result is reused while `agents`, `sessions` and
  * `sidebar` stay the same objects, so every surface of one overview shares one grouping (and
  * `useLive` can select it directly). Treat the result as read-only.
  */
@@ -262,35 +256,26 @@ const byLabel = new Intl.Collator(undefined, { sensitivity: "base", numeric: tru
 export function buildSidebarGroups({
   agents,
   sessions,
-  known = sessions,
-  query = "",
   pinned = [],
   mains = {},
 }: {
   /** Every agent in the registry. */
   agents: AgentInfo[];
-  /** Session rows' source (every session, or search results). */
+  /** Every session: the rows of those no agent holds, and the agents' titles, recency and layout. */
   sessions: StreamedSession[];
-  /** Sessions to take agent titles, recency, layout and `missing` from. */
-  known?: StreamedSession[];
-  /** When set, only agent rows that `agentMatches` it are shown. */
-  query?: string;
-  /**
-   * Pinned repos (`RepoLayout.repo` paths): listed first, by label. Without a query, a pinned
-   * repo with no rows still gets its group.
-   */
+  /** Pinned repos (`RepoLayout.repo` paths): listed first, by label, even without rows. */
   pinned?: readonly string[];
   /**
-   * Pinned repo → its main checkout. Without a query, every repo group gets its main checkout's
-   * sub-group, even empty; its main comes from its rows' layout, else from here.
+   * Pinned repo → its main checkout. Every repo group gets its main checkout's sub-group, even
+   * empty; its main comes from its rows' layout, else from here.
    */
   mains?: Readonly<Record<string, string>>;
 }): SidebarGroup[] {
-  const byFile = new Map(known.map((session) => [session.file, session]));
-  // Built from every agent, shown or not: a held session never gets its own row.
+  const byFile = new Map(sessions.map((session) => [session.file, session]));
+  // A held session never gets its own row.
   const held = new Set(agents.flatMap((agent) => (agent.sessionFile ? [agent.sessionFile] : [])));
 
-  const agentRows: AgentRow[] = agents.map((agent) => {
+  const rows: SidebarRow[] = agents.map((agent): AgentRow => {
     const session = agent.sessionFile ? byFile.get(agent.sessionFile) : undefined;
     const layout = agentLayout(agent, session);
     return {
@@ -304,8 +289,6 @@ export function buildSidebarGroups({
       ...(agent.sessionFile ? { sessionFile: agent.sessionFile } : {}),
     };
   });
-  const rows: SidebarRow[] =
-    query === "" ? agentRows : agentRows.filter((row) => agentMatches(row, query));
   for (const session of sessions) {
     if (held.has(session.file)) continue;
     rows.push({
@@ -327,7 +310,7 @@ export function buildSidebarGroups({
       recency: (row) => row.recency,
       missing: (row) => row.missing === true,
     },
-    query === "" ? { repos: pinned, mains } : {},
+    { repos: pinned, mains },
   );
   const isPinned = new Set(pinned);
   const top = groups

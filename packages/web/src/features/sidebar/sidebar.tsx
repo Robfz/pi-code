@@ -9,7 +9,6 @@ import {
   SearchIcon,
   SlidersHorizontalIcon,
   SquarePenIcon,
-  XIcon,
 } from "lucide-react";
 import { memo, type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -29,6 +28,7 @@ import { FILTER_ICON, RowMeta } from "@/features/catalog/inbox-filter-ui";
 import { ConversationOpener, useOpenConversation } from "@/features/catalog/open-conversation";
 import { ProjectPicker } from "@/features/catalog/project-picker";
 import { useOpenAgent } from "@/features/catalog/use-open-agent";
+import { CommandKeys, useKeyboard } from "@/features/keyboard/keyboard-provider";
 import { DeleteButton } from "@/features/sessions/delete-conversation";
 import {
   ListingGroupIcon,
@@ -111,41 +111,22 @@ function FilterChip({
 }
 
 /**
- * The search field (mockup `.jump`): its icon and text on the rows' status and title columns. It
- * filters the conversations by title as you type; Escape or × clears it.
+ * The search button (mockup `.jump`): a pill with its icon and text on the rows' status and title
+ * columns and the palette's keys at its end, opening the command palette.
  */
-function SearchField({ value, onChange }: { value: string; onChange(value: string): void }) {
+function SearchButton() {
+  const { openPalette } = useKeyboard();
   return (
-    <div className="relative flex h-(--btn) min-w-0 flex-1 items-center rounded-full bg-chip text-muted-foreground transition-colors focus-within:ring-2 focus-within:ring-ring/50 hover:bg-[color-mix(in_oklab,var(--chip),var(--foreground)_6%)]">
-      <SearchIcon aria-hidden className="pointer-events-none absolute left-2 size-(--ic-row)" />
-      <input
-        type="search"
-        aria-label="Search conversations"
-        placeholder="Search or jump…"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && value !== "") {
-            event.preventDefault();
-            onChange("");
-          }
-        }}
-        className="h-full min-w-0 flex-1 rounded-full bg-transparent pr-8 pl-9 text-sm text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
-      />
-      {value !== "" && (
-        <button
-          type="button"
-          aria-label="Clear search"
-          onClick={(event) => {
-            onChange("");
-            (event.currentTarget.previousElementSibling as HTMLElement | null)?.focus();
-          }}
-          className="absolute right-1.5 flex size-6 items-center justify-center rounded-full outline-none hover:bg-chip focus-visible:ring-2 focus-visible:ring-ring/50"
-        >
-          <XIcon aria-hidden className="size-3.5" />
-        </button>
-      )}
-    </div>
+    <button
+      type="button"
+      aria-label="Search or jump"
+      onClick={openPalette}
+      className="flex h-(--btn) min-w-0 flex-1 items-center gap-3 rounded-full bg-chip pr-3 pl-2 text-sm text-muted-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 hover:bg-[color-mix(in_oklab,var(--chip),var(--foreground)_6%)]"
+    >
+      <SearchIcon aria-hidden className="size-(--ic-row) shrink-0" />
+      <span className="min-w-0 flex-1 truncate text-left">Search or jump…</span>
+      <CommandKeys id="palette.toggle" />
+    </button>
   );
 }
 
@@ -155,7 +136,7 @@ function SearchField({ value, onChange }: { value: string; onChange(value: strin
  * time. The current one takes an accent tint, the hovered one a neutral one. Its `×` (Delete)
  * takes the time's place with a fine pointer on the current, hovered or focused row, and shows
  * beside it on touch. Memoised, its props kept stable: the minute tick re-renders only the rows
- * whose time changes, a search or filter only the rows it adds.
+ * whose time changes, a filter only the rows it adds.
  */
 const ConversationItem = memo(function ConversationItem({
   row,
@@ -373,7 +354,7 @@ function GroupSection({
 
 /**
  * The desktop sidebar (`docs/design/05-desktop.md`, "Sidebar"; mockup screen E), on the shell's
- * backdrop: the search field (titles, as you type) and New conversation (the project picker);
+ * backdrop: the search button (the command palette) and New conversation (the project picker);
  * the four filter chips with their counts, as the phone inbox's tiles (`buildSidebarList`); then
  * Needs you, the rows needing input or failed; Active, the other live agents' rows; and the
  * overview's groups in their order with the rest: a plain folder's conversations under its
@@ -397,7 +378,6 @@ export function Sidebar({ actions }: { actions?: ReactNode }) {
   const registry = useLiveRegistry();
   const currentId = useParams({ strict: false }).agentId;
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<InboxFilter>("all");
   const compact = useUiPrefs((s) => s.density === "compact");
   const now = useNow(RELATIVE_TIME_TICK_MS);
@@ -411,10 +391,9 @@ export function Sidebar({ actions }: { actions?: ReactNode }) {
     () =>
       buildSidebarList(groups, {
         filter,
-        query,
         statusOf: (row) => agentStatus(row.agent, row.key === pendingKey),
       }),
-    [groups, filter, query, pendingKey],
+    [groups, filter, pendingKey],
   );
 
   const setSidebar = (patch: SidebarPatch) => {
@@ -424,7 +403,7 @@ export function Sidebar({ actions }: { actions?: ReactNode }) {
   };
   const collapsed = new Set(sidebar.collapsed);
   const pinned = new Set(sidebar.pinned);
-  /** Collapsed, unless a search or filter shows every group open (the stored state untouched). */
+  /** Collapsed, unless a filter shows every group open (the stored state untouched). */
   const isCollapsed = (path: string) => !list.filtering && collapsed.has(path);
   const toggleOf = (path: string) =>
     list.filtering ? undefined : () => setSidebar({ collapsed: { [path]: !collapsed.has(path) } });
@@ -528,7 +507,7 @@ export function Sidebar({ actions }: { actions?: ReactNode }) {
   const repoItem = (group: Extract<SidebarGroup, { kind: "repo" }>, shown: SidebarListGroup) => {
     const shut = isCollapsed(group.repo);
     const main = group.worktrees.find((worktree) => worktree.role === "main");
-    // From the overview's group: a search or filter never changes the layout.
+    // From the overview's group: a filter never changes the layout.
     const nested = nestsCheckouts(group);
     const mainFolder = main && checkoutFolder(group, main);
     const pin = (
@@ -643,7 +622,7 @@ export function Sidebar({ actions }: { actions?: ReactNode }) {
       className="flex h-full min-h-0 flex-col pt-2 [--fs-row-meta:12px] [--fs-row-title:14px] [--row-pad-x:8px] [--row-pad-y:8px]"
     >
       <div className="titlebar flex h-15 shrink-0 items-center gap-3 pr-(--titlebar-pad-right) pl-(--titlebar-pad-left) [--titlebar-pad-left:0.5rem] [--titlebar-pad-right:1rem]">
-        <SearchField value={query} onChange={setQuery} />
+        <SearchButton />
         <RoundButton
           quiet
           aria-label="New conversation"

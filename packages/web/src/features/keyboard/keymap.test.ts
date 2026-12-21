@@ -3,9 +3,10 @@ import { stubMatchMedia } from "@/test/dom-stubs";
 import { USER_AGENTS } from "@/test/user-agents";
 import {
   APP_QUERY,
+  chordLabel,
   detectContext,
   detectPlatform,
-  hasModifierOnly,
+  hasChordModifiers,
   hasSafariRules,
   isComposing,
   isLeader,
@@ -121,8 +122,24 @@ describe("modifiers", () => {
 
   it("takes direct digits with the modifier alone", () => {
     const one = { key: "1", code: "Digit1" };
-    expect(hasModifierOnly(key({ ...one, metaKey: true }), "apple")).toBe(true);
-    expect(hasModifierOnly(key({ ...one, metaKey: true, shiftKey: true }), "apple")).toBe(false);
+    expect(hasChordModifiers(key({ ...one, metaKey: true }), "apple")).toBe(true);
+    expect(hasChordModifiers(key({ ...one, metaKey: true, shiftKey: true }), "apple")).toBe(false);
+  });
+
+  it("takes a Shift chord with Shift held, and no other", () => {
+    const p = { key: "P", code: "KeyP", shiftKey: true };
+    expect(keyOf(key(p))).toBe("p");
+    expect(hasChordModifiers(key({ ...p, metaKey: true }), "apple", true)).toBe(true);
+    expect(hasChordModifiers(key({ ...p, metaKey: true, shiftKey: false }), "apple", true)).toBe(
+      false,
+    );
+    expect(hasChordModifiers(key({ ...p, metaKey: true, altKey: true }), "apple", true)).toBe(
+      false,
+    );
+    expect(hasChordModifiers(key({ ...p, ctrlKey: true }), "other", true)).toBe(true);
+    expect(hasChordModifiers(key({ ...p, ctrlKey: true, metaKey: true }), "other", true)).toBe(
+      false,
+    );
   });
 
   it("spots IME keydowns", () => {
@@ -165,8 +182,8 @@ describe("keymapFor", () => {
       command: "conversation.goTo",
       position: 3,
     });
-    expect([...keymapFor("app", true).direct.keys()]).toEqual(["b"]);
-    expect([...keymapFor("tab", false).direct.keys()]).toEqual(["b"]);
+    expect([...keymapFor("app", true).direct.keys()]).toEqual(["b", "p"]);
+    expect([...keymapFor("tab", false).direct.keys()]).toEqual(["b", "p"]);
     for (const keymap of [keymapFor("app", false), keymapFor("tab", true)]) {
       expect(keymap.leader.get("c")?.command).toBe("conversation.new");
       expect(keymap.leader.get("r")).toBeUndefined();
@@ -176,6 +193,29 @@ describe("keymapFor", () => {
       expect(keymap.leader.get("h")?.command).toBe("help.toggle");
       expect(keymap.leader.get("9")).toEqual({ command: "conversation.goTo", position: 9 });
     }
+  });
+
+  it("takes the palette on ⌘P in the app context and ⇧⌘P in a tab, not on ⌘P there", () => {
+    for (const safariRules of [false, true]) {
+      expect(keymapFor("app", safariRules).direct.get("p")).toEqual({ command: "palette.toggle" });
+      // A tab's ⌘P stays the browser's print.
+      expect(keymapFor("tab", safariRules).direct.get("p")).toEqual({
+        command: "palette.toggle",
+        shift: true,
+      });
+    }
+    expect(shortcutsFor("palette.toggle", keymapFor("app", false), "apple")).toEqual([["⌘P"]]);
+    expect(shortcutsFor("palette.toggle", keymapFor("tab", false), "apple")).toEqual([["⇧⌘P"]]);
+    expect(shortcutsFor("palette.toggle", keymapFor("tab", false), "other")).toEqual([
+      ["Ctrl+Shift+P"],
+    ]);
+  });
+
+  it("labels chords with Shift in the platform's order", () => {
+    expect(chordLabel("apple", "P")).toBe("⌘P");
+    expect(chordLabel("apple", "P", true)).toBe("⇧⌘P");
+    expect(chordLabel("other", "P")).toBe("Ctrl+P");
+    expect(chordLabel("other", "P", true)).toBe("Ctrl+Shift+P");
   });
 
   it("takes ⌘B directly in every context", () => {

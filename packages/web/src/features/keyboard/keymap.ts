@@ -47,9 +47,13 @@ export function modifierLabel(platform: Platform): string {
 /** Between a modifier's label and what follows: nothing on Apple platforms, `+` elsewhere. */
 const separator = (platform: Platform) => (platform === "apple" ? "" : "+");
 
-/** `key` with the platform's modifier, as labelled: `⌘K`, `Ctrl+K`. */
-export function chordLabel(platform: Platform, key: string): string {
-  return modifierLabel(platform) + separator(platform) + key;
+/**
+ * `key` with the platform's modifier, and Shift with `shift`, as labelled: `⌘K`, `Ctrl+K`,
+ * `⇧⌘P` (⇧ before ⌘, as macOS menus order them), `Ctrl+Shift+P`.
+ */
+export function chordLabel(platform: Platform, key: string, shift = false): string {
+  if (platform === "apple") return `${shift ? "⇧" : ""}${COMMAND}${key}`;
+  return `${CTRL}+${shift ? "Shift+" : ""}${key}`;
 }
 
 /** The leader as labelled: `⌘K`, `Ctrl+K`. */
@@ -61,12 +65,14 @@ export function leaderLabel(platform: Platform): string {
 export interface Binding {
   command: CommandId;
   position?: number;
+  /** A direct key taken with Shift held as well as the platform's modifier. */
+  shift?: true;
 }
 
 export interface Keymap {
   /** Second keys after the leader. */
   leader: ReadonlyMap<string, Binding>;
-  /** Keys taken with the platform's modifier alone, without the leader. */
+  /** Keys taken with the platform's modifier (and Shift where bound so), without the leader. */
   direct: ReadonlyMap<string, Binding>;
 }
 
@@ -89,16 +95,24 @@ const LEADER = new Map<string, Binding>([
   ["h", { command: "help.toggle" }],
 ]);
 
-const WITHOUT_DIRECT_DIGITS: Keymap = { leader: LEADER, direct: new Map([toggleSidebar]) };
-const WITH_DIRECT_DIGITS: Keymap = { leader: LEADER, direct: new Map([...goTo, toggleSidebar]) };
+const appPalette: [string, Binding] = ["p", { command: "palette.toggle" }];
+const tabPalette: [string, Binding] = ["p", { command: "palette.toggle", shift: true }];
+
+const TAB: Keymap = { leader: LEADER, direct: new Map([toggleSidebar, tabPalette]) };
+const APP: Keymap = { leader: LEADER, direct: new Map([toggleSidebar, appPalette]) };
+const APP_WITH_DIGITS: Keymap = {
+  leader: LEADER,
+  direct: new Map([...goTo, toggleSidebar, appPalette]),
+};
 
 /**
- * The leader and direct ⌘B everywhere, plus direct ⌘1–9 in the app context outside Safari rules:
+ * The leader and direct ⌘B everywhere; the palette on ⌘P in the app context and ⇧⌘P in a tab,
+ * whose browser keeps ⌘P for printing; and direct ⌘1–9 in the app context outside Safari rules:
  * a tab's browser keeps ⌘1–9 for switching tabs, and Safari never delivers them to the page.
  */
 export function keymapFor(context: Context, safariRules: boolean): Keymap {
-  const directDigits = context === "app" && !safariRules;
-  return directDigits ? WITH_DIRECT_DIGITS : WITHOUT_DIRECT_DIGITS;
+  if (context === "tab") return TAB;
+  return safariRules ? APP : APP_WITH_DIGITS;
 }
 
 /**
@@ -139,22 +153,26 @@ export function keyLabel(event: KeyboardEvent, platform: Platform): string {
 }
 
 /**
- * The platform's modifier and no other: no Shift, no Alt (Windows reports AltGr as Ctrl+Alt),
- * and not both ⌘ and Ctrl.
+ * The platform's modifier and no other, Shift only with `shift`, which requires it: no Alt
+ * (Windows reports AltGr as Ctrl+Alt), and not both ⌘ and Ctrl.
  */
-export function hasModifierOnly(event: KeyboardEvent, platform: Platform): boolean {
-  if (event.shiftKey || event.altKey) return false;
+export function hasChordModifiers(
+  event: KeyboardEvent,
+  platform: Platform,
+  shift = false,
+): boolean {
+  if (event.shiftKey !== shift || event.altKey) return false;
   return platform === "apple" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
 }
 
 /** A second key counts with the platform's modifier or with none. */
 export function isPlainOrModified(event: KeyboardEvent, platform: Platform): boolean {
   const none = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
-  return none || hasModifierOnly(event, platform);
+  return none || hasChordModifiers(event, platform);
 }
 
 export function isLeader(event: KeyboardEvent, platform: Platform): boolean {
-  return hasModifierOnly(event, platform) && keyOf(event) === LEADER_KEY;
+  return hasChordModifiers(event, platform) && keyOf(event) === LEADER_KEY;
 }
 
 /** `keyCode` 229 catches Safari's composition-commit key, which comes without `isComposing`. */
@@ -181,12 +199,14 @@ function keysLabel(keys: readonly string[]): string {
  * A command's shortcuts in `keymap`, each as the keys pressed in turn: `[["⌘K", "1–9"], ["⌘1–9"]]`.
  */
 export function shortcutsFor(id: CommandId, keymap: Keymap, platform: Platform): string[][] {
-  const keysOf = (map: ReadonlyMap<string, Binding>) =>
-    [...map].flatMap(([key, binding]) => (binding.command === id ? [key] : []));
-  const leader = keysOf(keymap.leader);
-  const direct = keysOf(keymap.direct);
+  const boundIn = (map: ReadonlyMap<string, Binding>) =>
+    [...map].filter(([, binding]) => binding.command === id);
+  const leader = boundIn(keymap.leader).map(([key]) => key);
+  const direct = boundIn(keymap.direct);
+  const shift = direct.some(([, binding]) => binding.shift === true);
+  const directKeys = keysLabel(direct.map(([key]) => key));
   return [
     ...(leader.length > 0 ? [[leaderLabel(platform), keysLabel(leader)]] : []),
-    ...(direct.length > 0 ? [[chordLabel(platform, keysLabel(direct))]] : []),
+    ...(direct.length > 0 ? [[chordLabel(platform, directKeys, shift)]] : []),
   ];
 }

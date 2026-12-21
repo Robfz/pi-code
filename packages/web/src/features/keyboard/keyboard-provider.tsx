@@ -27,7 +27,7 @@ import {
   chordLabel,
   detectContext,
   detectPlatform,
-  hasModifierOnly,
+  hasChordModifiers,
   hasSafariRules,
   isBareModifier,
   isComposing,
@@ -55,15 +55,35 @@ type AnyHandler = (position?: number) => void;
 
 interface Keyboard {
   register(id: CommandId, handler: AnyHandler): () => void;
+  /** Runs `id`'s handler as its key would, with no position, so not `conversation.goTo`'s. */
+  run(id: CommandId): void;
   openHelp(): void;
+  openPalette(): void;
 }
 
 const KeyboardContext = createContext<Keyboard | null>(null);
 
-function useKeyboard(): Keyboard {
+export function useKeyboard(): Keyboard {
   const keyboard = useContext(KeyboardContext);
   if (keyboard === null) throw new Error("useKeyboard outside KeyboardProvider");
   return keyboard;
+}
+
+interface Palette {
+  open: boolean;
+  setOpen(open: boolean): void;
+  /** The commands with a handler, which the palette lists. */
+  registered: ReadonlySet<CommandId>;
+}
+
+/** Apart from `KeyboardContext`, so opening the palette re-renders only the palette. */
+const PaletteContext = createContext<Palette | null>(null);
+
+/** The command palette's open state, which `palette.toggle` toggles. */
+export function usePalette(): Palette {
+  const palette = useContext(PaletteContext);
+  if (palette === null) throw new Error("usePalette outside KeyboardProvider");
+  return palette;
 }
 
 /** Runs `handler` for command `id` while the component is mounted. */
@@ -84,28 +104,56 @@ const OPEN_OVERLAY = '[role="dialog"][data-state="open"], [role="menu"][data-sta
 
 const overlayOpen = () => document.querySelector(OPEN_OVERLAY) !== null;
 
+/** At most one overlay is open: with the palette open, none opened over it. */
+const soleOverlay = () => document.querySelectorAll(OPEN_OVERLAY).length <= 1;
+
 type Pill = { kind: "pending" } | { kind: "unbound" | "off"; key: string };
 
 /**
  * The shortcut layer (`docs/design/10-keyboard.md`): the command handlers, the ⌘K leader, the
- * status pill and the help dialog. Its one `keydown` listener is on `window` in the capture phase,
- * ahead of Radix's document-level Escape listener and React's root listener, so a swallowed key
- * reaches neither the composer nor an open dialog.
+ * status pill, the help dialog and the command palette's open state (the palette itself,
+ * `CommandPalette`, renders under the provider). Its one `keydown` listener is on `window` in the
+ * capture phase, ahead of Radix's document-level Escape listener and React's root listener, so a
+ * swallowed key reaches neither the composer nor an open dialog.
  */
 export function KeyboardProvider({ children }: { children: ReactNode }) {
   const handlers = useRef(new Map<CommandId, AnyHandler>());
+  const [registered, setRegistered] = useState<ReadonlySet<CommandId>>(() => new Set());
   const [pill, setPill] = useState<Pill | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  /** `paletteOpen` for the keydown listener. */
+  const paletteShown = useRef(false);
+  useLayoutEffect(() => {
+    paletteShown.current = paletteOpen;
+  });
 
   const register = useCallback((id: CommandId, handler: AnyHandler) => {
+    const added = !handlers.current.has(id);
     handlers.current.set(id, handler);
+    if (added) setRegistered(new Set(handlers.current.keys()));
     return () => {
-      if (handlers.current.get(id) === handler) handlers.current.delete(id);
+      if (handlers.current.get(id) !== handler) return;
+      handlers.current.delete(id);
+      setRegistered(new Set(handlers.current.keys()));
     };
   }, []);
-  const keyboard = useMemo(() => ({ register, openHelp: () => setHelpOpen(true) }), [register]);
+  const keyboard = useMemo(
+    () => ({
+      register,
+      run: (id: CommandId) => handlers.current.get(id)?.(),
+      openHelp: () => setHelpOpen(true),
+      openPalette: () => setPaletteOpen(true),
+    }),
+    [register],
+  );
+  const palette = useMemo(
+    () => ({ open: paletteOpen, setOpen: setPaletteOpen, registered }),
+    [paletteOpen, registered],
+  );
 
   useEffect(() => register("help.toggle", () => setHelpOpen((open) => !open)), [register]);
+  useEffect(() => register("palette.toggle", () => setPaletteOpen((open) => !open)), [register]);
 
   useEffect(() => {
     if (pill === null || pill.kind === "pending") return;
@@ -151,12 +199,20 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
           setPill({ kind: "pending" });
           return;
         }
-        if (key === undefined || !hasModifierOnly(event, platform) || overlayOpen()) return;
-        const binding = keymap.direct.get(key);
-        const handler = binding && handlers.current.get(binding.command);
-        if (!binding || !handler) return;
+        const binding = key === undefined ? undefined : keymap.direct.get(key);
+        if (!binding || !hasChordModifiers(event, platform, binding.shift)) return;
+        const handler = handlers.current.get(binding.command);
+        if (!handler) return;
+        const paletteKey = binding.command === "palette.toggle";
+        // The palette's own key closes it while nothing is over it; it opens over no overlay.
+        if (overlayOpen() && !(paletteKey && paletteShown.current && soleOverlay())) {
+          // The app window's ⌘P would print.
+          if (paletteKey) event.preventDefault();
+          return;
+        }
         swallow();
-        handler(binding.position);
+        // A held chord acts once: the palette's repeats would toggle it on and off.
+        if (!event.repeat) handler(binding.position);
         return;
       }
       if (isBareModifier(event)) return;
@@ -167,6 +223,9 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
       taken = event.code;
       if (event.key === "Escape") {
         setPill(null);
+        // Escape always closes the palette, which this swallowed Escape can't reach, unless
+        // another overlay is over it.
+        if (soleOverlay()) setPaletteOpen(false);
         return;
       }
       const binding =
@@ -193,9 +252,11 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
 
   return (
     <KeyboardContext.Provider value={keyboard}>
-      {children}
-      {pill && createPortal(<StatusPill pill={pill} />, document.body)}
-      <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
+      <PaletteContext.Provider value={palette}>
+        {children}
+        {pill && createPortal(<StatusPill pill={pill} />, document.body)}
+        <HelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
+      </PaletteContext.Provider>
     </KeyboardContext.Provider>
   );
 }
@@ -316,5 +377,22 @@ export function ShortcutsButton({ className }: { className?: string }) {
     >
       <KeyboardIcon />
     </RoundButton>
+  );
+}
+
+/**
+ * A command's keys in the current context, as `Kbd`s: its direct chord where it has one (listed
+ * after the leader's keys), else its leader keys.
+ */
+export function CommandKeys({ id }: { id: CommandId }) {
+  const keymap = keymapFor(detectContext(), hasSafariRules());
+  const keys = shortcutsFor(id, keymap, detectPlatform()).at(-1);
+  if (keys === undefined) return null;
+  return (
+    <span className="flex shrink-0 items-center gap-1">
+      {keys.map((key) => (
+        <Kbd key={key}>{key}</Kbd>
+      ))}
+    </span>
   );
 }
