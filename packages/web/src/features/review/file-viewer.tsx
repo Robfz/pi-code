@@ -107,7 +107,7 @@ export function FileViewer({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex min-w-0 items-center gap-1">
+      <div className="sticky top-0 z-20 flex min-w-0 items-center gap-1 bg-background">
         <Button variant="ghost" size="icon" aria-label="Back to search" onClick={onBack}>
           <ChevronLeftIcon />
         </Button>
