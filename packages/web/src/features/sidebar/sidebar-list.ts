@@ -1,7 +1,7 @@
 /**
  * The desktop sidebar's list (`docs/design/05-desktop.md`, "Sidebar"): the overview's groups
  * under the phone inbox's four filters (`tileOf`), with the rows needing the user under "Needs
- * you" first, and a search on titles.
+ * you" first, then the live agents' rows under "Active", and a search on titles.
  */
 
 import { compareRecency } from "@pi-code/protocol";
@@ -14,6 +14,7 @@ import {
 } from "@/features/catalog/inbox-filter";
 import type { RepoGroup, WorktreeGroup } from "@/features/catalog/listing-groups";
 import type { AgentStatusKind } from "@/lib/agent-status";
+import { isLive } from "@/lib/agents";
 import type { SidebarGroup, SidebarRow } from "./sidebar-model";
 
 /** A group as the sidebar lists it: the overview's group and the rows it shows. */
@@ -29,6 +30,8 @@ export interface SidebarListGroup {
 export interface SidebarList {
   /** Rows needing input or failed, most recent first, each with its group's label. */
   needs: InboxRow[];
+  /** The other live agents' rows, most recent first, each with its group's label. */
+  active: InboxRow[];
   /** The groups with the rows they show; see `buildSidebarList`. */
   groups: SidebarListGroup[];
   /** Each filter's rows among those the search keeps, before the filter applies. */
@@ -47,11 +50,11 @@ export function nestsCheckouts(group: RepoGroup<SidebarRow>): boolean {
 
 /**
  * The sidebar's list of `groups` (`overviewGroups`): rows the search (`query`, on titles,
- * case-insensitively) and the filter keep, a row needing the user (Needs input or Failed) only
- * under Needs you while in that state, every other one in its group. Groups keep their order and
- * structure; a plain folder left without rows drops out, and while a filter or search applies so
- * does any checkout, repo or folder showing none. `statusOf` is the row's status (`agentStatus`,
- * with its resume or restart pending).
+ * case-insensitively) and the filter keep, each in one place: a row needing the user (Needs
+ * input or Failed) under Needs you, another live agent's under Active, every other one in its
+ * group. Groups keep their order and structure, even left without rows; while a filter or search
+ * applies, a folder, checkout or repo showing none drops out. `statusOf` is the row's status
+ * (`agentStatus`, with its resume or restart pending).
  */
 export function buildSidebarList(
   groups: readonly SidebarGroup[],
@@ -67,9 +70,10 @@ export function buildSidebarList(
 ): SidebarList {
   const counts = emptyCounts();
   const needs: InboxRow[] = [];
+  const active: InboxRow[] = [];
   const needle = query.trim().toLowerCase();
   const filtering = filter !== "all" || needle !== "";
-  /** The rows of `rows` shown in their group, counting and collecting Needs you on the way. */
+  /** The rows of `rows` shown in their group, counting and collecting Needs you and Active. */
   const keep = (rows: readonly SidebarRow[], folder: string) => {
     const kept: InboxRow[] = [];
     for (const row of rows) {
@@ -78,6 +82,7 @@ export function buildSidebarList(
       const tile = countRow(counts, status);
       if (filter !== "all" && tile !== filter) continue;
       if (tile === "input") needs.push({ row, status, folder });
+      else if (row.agent !== undefined && isLive(row.agent)) active.push({ row, status, folder });
       else kept.push({ row, status });
     }
     return kept;
@@ -87,7 +92,7 @@ export function buildSidebarList(
   for (const group of groups) {
     const items = keep(group.items, group.label);
     if (group.kind === "folder") {
-      if (items.length > 0) shown.push({ group, items, worktrees: [] });
+      if (!filtering || items.length > 0) shown.push({ group, items, worktrees: [] });
       continue;
     }
     const worktrees = group.worktrees
@@ -96,6 +101,12 @@ export function buildSidebarList(
     if (filtering && items.length === 0 && worktrees.length === 0) continue;
     shown.push({ group, items, worktrees });
   }
-  needs.sort((a, b) => compareRecency(a.row.recency, b.row.recency));
-  return { needs, groups: shown, counts, filtering };
+  const byRecency = (a: InboxRow, b: InboxRow) => compareRecency(a.row.recency, b.row.recency);
+  return {
+    needs: needs.sort(byRecency),
+    active: active.sort(byRecency),
+    groups: shown,
+    counts,
+    filtering,
+  };
 }

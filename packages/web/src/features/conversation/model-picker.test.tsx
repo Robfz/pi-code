@@ -1,4 +1,4 @@
-import type { RpcSessionState } from "@pi-code/protocol";
+import type { RpcSessionState, SessionStats } from "@pi-code/protocol";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -96,7 +96,7 @@ describe("label", () => {
   ])("renders the button's label", async (s, label) => {
     stubRpc();
     await renderWithStore(<ModelPicker />, hydratedStore({ state: s }));
-    const button = screen.getByRole("button", { name: label });
+    const button = screen.getByRole("button", { name: `${label}, context unknown` });
     expect(button).toHaveTextContent(label.replace(" · ", "·"));
     expect(button).toBeEnabled();
   });
@@ -107,7 +107,45 @@ describe("label", () => {
       <ModelPicker />,
       hydratedStore({ agent: makeAgent({ status: "starting" }), state: state() }),
     );
-    expect(screen.getByRole("button", { name: "Sonnet 4.5 · Medium" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^Sonnet 4\.5 · Medium/ })).toBeDisabled();
+  });
+});
+
+describe("context ring", () => {
+  const stats = (percent: number | null) =>
+    ({ contextUsage: { tokens: null, contextWindow: 200_000, percent } }) as SessionStats;
+  const arc = () => screen.queryByTestId("context-ring-arc");
+
+  it("on phone, fills to the context used and adds it to the label", async () => {
+    stubRpc();
+    await renderWithStore(<ModelPicker />, hydratedStore({ state: state(), stats: stats(42.4) }));
+    const button = screen.getByRole("button", { name: "Sonnet 4.5 · Medium, 42% context used" });
+    expect(within(button).getByTestId("context-ring")).toBeInTheDocument();
+    expect(arc()).toHaveAttribute("stroke-dashoffset", "57.6");
+    expect(arc()).toHaveClass("stroke-muted-foreground");
+  });
+
+  it("turns red from 80% and clamps at 100%", async () => {
+    stubRpc();
+    await renderWithStore(<ModelPicker />, hydratedStore({ state: state(), stats: stats(130) }));
+    expect(arc()).toHaveAttribute("stroke-dashoffset", "0");
+    expect(arc()).toHaveClass("stroke-status-error");
+  });
+
+  it("shows the track alone while the context is unknown", async () => {
+    stubRpc();
+    await renderWithStore(<ModelPicker />, hydratedStore({ state: state(), stats: stats(null) }));
+    expect(screen.getByTestId("context-ring")).toBeInTheDocument();
+    expect(arc()).toBeNull();
+    screen.getByRole("button", { name: "Sonnet 4.5 · Medium, context unknown" });
+  });
+
+  it("is not on desktop, whose label leaves out the context", async () => {
+    stubMatchMedia((query) => query === DESKTOP_QUERY);
+    stubRpc();
+    await renderWithStore(<ModelPicker />, hydratedStore({ state: state(), stats: stats(42) }));
+    expect(screen.getByRole("button", { name: "Sonnet 4.5 · Medium" })).toBeInTheDocument();
+    expect(screen.queryByTestId("context-ring")).toBeNull();
   });
 });
 
@@ -208,7 +246,7 @@ describe("phone", () => {
       hydratedStore({ state: state() }),
     );
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Sonnet 4.5 · Medium" }));
+    await user.click(screen.getByRole("button", { name: /^Sonnet 4\.5 · Medium/ }));
     expect(screen.queryByTestId("model-picker")).toBeNull();
     const sheet = await screen.findByTestId("model-sheet");
     const control = within(sheet).getByRole("group", { name: "Thinking level" });
@@ -228,7 +266,7 @@ describe("phone", () => {
       </>,
       hydratedStore({ state: state({ model: plain, thinkingLevel: "off" }) }),
     );
-    await userEvent.setup().click(screen.getByRole("button", { name: "GPT-4o" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: /^GPT-4o/ }));
     const sheet = await screen.findByTestId("model-sheet");
     await within(sheet).findByRole("option", { name: /gpt-5/ });
     expect(within(sheet).queryByRole("group", { name: "Thinking level" })).toBeNull();
@@ -244,7 +282,7 @@ describe("phone", () => {
       hydratedStore({ state: state() }),
     );
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Sonnet 4.5 · Medium" }));
+    await user.click(screen.getByRole("button", { name: /^Sonnet 4\.5 · Medium/ }));
     const sheet = await screen.findByTestId("model-sheet");
     const anthropic = await within(sheet).findByRole("region", { name: "anthropic" });
     expect(

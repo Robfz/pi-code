@@ -3,13 +3,13 @@ import type { Page } from "@playwright/test";
 import { HISTORY, SHORT_ANSWER } from "../harness/fixtures/generate.ts";
 import { expect, test } from "../harness/test.ts";
 import {
+  activeRow,
   composer,
   folderConversation,
   folderRow,
   inboxRow,
   sendPrompt,
   sidebar,
-  treeRow,
 } from "../harness/ui.ts";
 
 /** A conversation tab strip, which neither shell's header has. */
@@ -68,26 +68,31 @@ test("desktop: a folder's rows open, switch, follow and delete its conversations
   await search.press("Escape");
   await expect(row(second)).toBeVisible();
 
-  // A session's row resumes it, then marks it current.
+  /** A live agent's link, under Active. */
+  const link = (agentId: string) => activeRow(page, agentId).getByRole("link");
+  // A session's row resumes it; running, it moves to Active, marked current, and its folder
+  // stays in the tree.
   await opener(first).click();
   await expectTranscript(page, first.prompt, HISTORY_END);
   const firstId = agentIdOf(page);
   await expect(tabStrip(page)).toHaveCount(0);
-  await expect(opener(first)).toHaveAttribute("aria-current", "page");
+  await expect(link(firstId)).toHaveAttribute("aria-current", "page");
+  await expect(row(first)).toHaveCount(0);
+  await expect(folderRow(page, first)).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(first.prompt);
 
   await opener(second).click();
   await expectTranscript(page, second.prompt, HISTORY_END);
   const secondId = agentIdOf(page);
   expect(secondId).not.toBe(firstId);
-  await expect(opener(second)).toHaveAttribute("aria-current", "page");
-  await expect(opener(first)).not.toHaveAttribute("aria-current", "page");
+  await expect(link(secondId)).toHaveAttribute("aria-current", "page");
+  await expect(link(firstId)).not.toHaveAttribute("aria-current", "page");
 
   // Both run now: a row links to its conversation.
-  await treeRow(page, firstId).getByRole("link").click();
+  await link(firstId).click();
   await expect(page).toHaveURL(`/agents/${firstId}`);
   await expectTranscript(page, first.prompt, HISTORY_END);
-  await expect(opener(first)).toHaveAttribute("aria-current", "page");
+  await expect(link(firstId)).toHaveAttribute("aria-current", "page");
 
   // New conversation: the project picker starts a conversation there.
   await sidebar(page).getByRole("button", { name: "New conversation", exact: true }).click();
@@ -97,26 +102,26 @@ test("desktop: a folder's rows open, switch, follow and delete its conversations
   expect(freshId).not.toBe(firstId);
   await expect(composer(page)).toBeEnabled();
   await sendPrompt(page, fresh.prompt);
-  await expect(treeRow(page, freshId).getByRole("img", { name: "Working" })).toBeVisible();
+  await expect(activeRow(page, freshId).getByRole("img", { name: "Working" })).toBeVisible();
   // A filter chip keeps its rows; tapped again, it returns to All.
   const filters = sidebar(page).getByRole("group", { name: "Filter" });
   await filters.getByRole("button", { name: /^Working, / }).click();
-  await expect(treeRow(page, freshId)).toBeVisible();
-  await expect(row(first)).toHaveCount(0);
+  await expect(activeRow(page, freshId)).toBeVisible();
+  await expect(activeRow(page, firstId)).toHaveCount(0);
   await filters.getByRole("button", { name: /^Working, / }).click();
-  await expect(row(first)).toBeVisible();
+  await expect(activeRow(page, firstId)).toBeVisible();
   await expectTranscript(page, fresh.prompt, SHORT_ANSWER.text);
   // Seen while it finished: Idle, not Finished.
-  await expect(treeRow(page, freshId).getByRole("img", { name: "Idle" })).toBeVisible();
+  await expect(activeRow(page, freshId).getByRole("img", { name: "Idle" })).toBeVisible();
 
   // A session written by another pi shows up through the catalog watcher.
   const added = app.seedSession();
   await expect(row(added)).toBeVisible();
 
   // A row's × deletes after confirming; the folder stays on screen with no conversation open.
-  await treeRow(page, secondId).getByRole("link").click();
+  await link(secondId).click();
   await expect(page).toHaveURL(`/agents/${secondId}`);
-  await row(second)
+  await activeRow(page, secondId)
     .getByRole("button", { name: `Delete ${second.prompt} (${second.name})`, exact: true })
     .click();
   const confirm = page.getByRole("dialog", { name: `Delete ${second.prompt}?` });
@@ -125,7 +130,7 @@ test("desktop: a folder's rows open, switch, follow and delete its conversations
   await expect(page).toHaveURL(/\/folder\?cwd=/);
   await expect(page.getByText(`No conversation open in ${second.name}`)).toBeVisible();
   await expect(folderRow(page, second)).toHaveCount(0);
-  await expect(row(first)).toHaveCount(1);
+  await expect(activeRow(page, firstId)).toHaveCount(1);
 });
 
 test("mobile: the inbox, the sessions list and the session sheet open, switch and follow conversations", async ({

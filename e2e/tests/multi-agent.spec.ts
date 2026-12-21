@@ -1,5 +1,5 @@
 import { expect, test } from "../harness/test.ts";
-import { composer, sendPrompt, transcriptDigest, treeRow } from "../harness/ui.ts";
+import { activeRow, composer, sendPrompt, transcriptDigest } from "../harness/ui.ts";
 
 const prompt = "Walk me through the project";
 
@@ -16,8 +16,8 @@ test("two agents streaming at once in one tab both end correct, with the right s
 
   const a = await app.conversation({ kind: "long-stream", speed: 2, prompt });
   const b = await app.conversation({ kind: "long-stream", speed: 2, prompt });
-  /** The conversation's row under its folder in the sidebar tree. */
-  const row = (conversation: { id: string }) => treeRow(page, conversation.id);
+  /** The conversation's row under the sidebar's Active. */
+  const row = (conversation: { id: string }) => activeRow(page, conversation.id);
 
   await app.open(a);
   await sendPrompt(page, prompt);

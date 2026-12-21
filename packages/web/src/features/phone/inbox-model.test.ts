@@ -1,4 +1,4 @@
-import type { RepoLayout, SessionSummary } from "@pi-code/protocol";
+import type { AgentInfo, RepoLayout, SessionSummary } from "@pi-code/protocol";
 import { describe, expect, it } from "vitest";
 import { type InboxFilter, rowMeta, tileOf } from "@/features/catalog/inbox-filter";
 import { buildSidebarGroups, type SidebarRow } from "@/features/sidebar/sidebar-model";
@@ -30,13 +30,33 @@ const layout = (role: RepoLayout["role"]): RepoLayout => ({
 const groups = buildSidebarGroups({
   agents: [
     makeAgent({ id: "ask", cwd: "/home/me/alpha", sessionFile: "f-ask", attention: "input" }),
-    makeAgent({ id: "run", cwd: `${R}/main`, layout: layout("main"), isStreaming: true }),
-    makeAgent({ id: "done", cwd: "/home/me/beta", sessionFile: "f-done", attention: "finished" }),
+    makeAgent({
+      id: "run",
+      cwd: `${R}/main`,
+      layout: layout("main"),
+      isStreaming: true,
+      startedAt: at(3),
+    }),
+    makeAgent({
+      id: "quit",
+      cwd: `${R}/main`,
+      layout: layout("main"),
+      sessionFile: "f-quit",
+      status: "exited",
+    }),
+    makeAgent({
+      id: "done",
+      cwd: "/home/me/beta",
+      sessionFile: "f-done",
+      attention: "finished",
+      status: "exited",
+    }),
     makeAgent({ id: "fail", cwd: `${R}/wt`, layout: layout("worktree"), attention: "failed" }),
     makeAgent({ id: "idle", cwd: "/home/me/beta", sessionFile: "f-idle" }),
   ],
   sessions: [
     session({ file: "f-ask", lastPromptAt: at(5) }),
+    session({ file: "f-quit", cwd: `${R}/main`, lastPromptAt: at(2), layout: layout("main") }),
     session({ file: "f-done", cwd: "/home/me/beta", lastPromptAt: at(4) }),
     session({ file: "f-idle", cwd: "/home/me/beta", lastPromptAt: at(6) }),
     session({ file: "old", lastPromptAt: at(1), firstMessage: "Old one" }),
@@ -68,13 +88,28 @@ describe("tileOf", () => {
 });
 
 describe("buildInbox", () => {
-  it("lists Needs you first, then the groups in the overview's order, pinned repos first", () => {
+  it("lists Needs you, then Active, then the groups in the overview's order, pinned repos first", () => {
     expect(keys()).toEqual([
       ["needs", "Needs you", ["ask", "fail"]],
-      ["pinned", "pi-code", ["run"]],
-      ["group", "beta", ["idle", "done"]],
+      ["active", "Active", ["idle", "run"]],
+      ["pinned", "pi-code", ["quit"]],
+      ["group", "beta", ["done"]],
       ["group", "alpha", ["old"]],
     ]);
+  });
+
+  it("lists live agents' rows only under Active, most recent first, labelled with their group", () => {
+    const active = inbox().sections.find((section) => section.kind === "active");
+    expect(active?.group).toBeUndefined();
+    expect(active?.rows.map((item) => [item.row.key, item.status, item.folder])).toEqual([
+      ["idle", "idle", "beta"],
+      ["run", "working", "pi-code"],
+    ]);
+    const elsewhere = inbox()
+      .sections.filter((section) => section.kind !== "active")
+      .flatMap((section) => section.rows.map((item) => item.row.key));
+    expect(elsewhere).not.toContain("idle");
+    expect(elsewhere).not.toContain("run");
   });
 
   it("keeps a row needing the user only under Needs you, labelled with its group", () => {
@@ -88,27 +123,27 @@ describe("buildInbox", () => {
 
   it("counts every row's tile before filtering", () => {
     for (const filter of ["all", "working", "input", "done"] as const) {
-      expect(inbox(filter).counts).toEqual({ all: 6, working: 1, input: 2, done: 1 });
+      expect(inbox(filter).counts).toEqual({ all: 7, working: 1, input: 2, done: 1 });
     }
   });
 
   it("filters to one tile's rows, dropping sections left empty", () => {
-    expect(keys("working")).toEqual([["pinned", "pi-code", ["run"]]]);
+    expect(keys("working")).toEqual([["active", "Active", ["run"]]]);
     expect(keys("input")).toEqual([["needs", "Needs you", ["ask", "fail"]]]);
     expect(keys("done")).toEqual([["group", "beta", ["done"]]]);
   });
 
-  it("drops Needs you when nothing needs the user, and empty groups", () => {
-    const quiet = buildSidebarGroups({
-      agents: [makeAgent({ id: "a", cwd: "/home/me/alpha" })],
-      sessions: [],
-      pinned: ["/home/me/empty-repo"],
-    });
-    expect(
-      buildInbox(quiet, { pinned: ["/home/me/empty-repo"], filter: "all", statusOf }).sections.map(
-        (section) => section.label,
-      ),
-    ).toEqual(["alpha"]);
+  it("drops Needs you when nothing needs the user, Active when nothing is live, and empty groups", () => {
+    const sections = (agents: AgentInfo[]) =>
+      buildInbox(buildSidebarGroups({ agents, sessions: [], pinned: ["/home/me/empty-repo"] }), {
+        pinned: ["/home/me/empty-repo"],
+        filter: "all",
+        statusOf,
+      }).sections.map((section) => section.label);
+    expect(sections([makeAgent({ id: "a", cwd: "/home/me/alpha" })])).toEqual(["Active"]);
+    expect(sections([makeAgent({ id: "a", cwd: "/home/me/alpha", status: "exited" })])).toEqual([
+      "alpha",
+    ]);
   });
 
   it("takes the row's status from statusOf, a pending resume as Working", () => {
@@ -145,9 +180,15 @@ describe("rowMeta", () => {
   });
 
   it("shows the branch when known, else the checkout's name, without the group it's in", () => {
-    expect(rowMeta(item("run"), {})).toEqual({ rest: "main" });
-    expect(rowMeta(item("run"), { [`${R}/main`]: "feature/x" })).toEqual({ rest: "feature/x" });
-    expect(rowMeta(item("idle"), {})).toEqual({ rest: "" });
-    expect(rowMeta(item("idle"), { "/home/me/beta": "main" })).toEqual({ rest: "main" });
+    expect(rowMeta(item("quit"), {})).toEqual({ rest: "main" });
+    expect(rowMeta(item("quit"), { [`${R}/main`]: "feature/x" })).toEqual({ rest: "feature/x" });
+    expect(rowMeta(item("done"), {})).toEqual({ rest: "" });
+    expect(rowMeta(item("done"), { "/home/me/beta": "main" })).toEqual({ rest: "main" });
+  });
+
+  it("adds the group to the branch or checkout for rows under Active", () => {
+    expect(rowMeta(item("run"), {})).toEqual({ rest: "main · pi-code" });
+    expect(rowMeta(item("idle"), {})).toEqual({ rest: "beta" });
+    expect(rowMeta(item("idle"), { "/home/me/beta": "main" })).toEqual({ rest: "main · beta" });
   });
 });

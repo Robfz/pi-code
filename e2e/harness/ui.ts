@@ -87,10 +87,10 @@ export function folderConversation(page: Page, project: { name: string }, title:
     });
 }
 
-/** The sidebar tree's row of a live agent, under its folder. */
-export function treeRow(page: Page, agentId: string): Locator {
+/** The sidebar's row of a live agent not needing the user, under Active. */
+export function activeRow(page: Page, agentId: string): Locator {
   return sidebar(page)
-    .getByRole("list", { name: "Folders" })
+    .getByRole("region", { name: "Active", exact: true })
     .getByTestId("sidebar-row")
     .filter({ has: page.locator(`a[href="/agents/${agentId}"]`) });
 }

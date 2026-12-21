@@ -171,7 +171,7 @@ const ConversationItem = memo(function ConversationItem({
 }: {
   row: SidebarRow;
   status: AgentStatusKind;
-  /** The row's group label where it's listed outside its group (Needs you), in its meta line. */
+  /** The row's group label where it's listed outside its group, in its meta line. */
   outside?: string | undefined;
   branches: Record<string, string>;
   /** The row's folder label, in the `×`'s name. */
@@ -375,11 +375,12 @@ function GroupSection({
  * The desktop sidebar (`docs/design/05-desktop.md`, "Sidebar"; mockup screen E), on the shell's
  * backdrop: the search field (titles, as you type) and New conversation (the project picker);
  * the four filter chips with their counts, as the phone inbox's tiles (`buildSidebarList`); then
- * Needs you, the rows needing input or failed, and the overview's groups in their order: a plain
- * folder's conversations under its label ("+" starts one there); a repo's under its label (Pin,
- * New worktree, and "+" for a repo with only its main checkout), its legacy container
- * conversations first, then, with linked worktrees, each checkout's row (selecting it opens its
- * latest-active conversation, `useSelectFolder`; "+", Remove worktree) over its conversations.
+ * Needs you, the rows needing input or failed; Active, the other live agents' rows; and the
+ * overview's groups in their order with the rest: a plain folder's conversations under its
+ * label ("+" starts one there); a repo's under its label (Pin, New worktree, and "+" for a repo
+ * with only its main checkout), its legacy container conversations first, then, with linked
+ * worktrees, each checkout's row (selecting it opens its latest-active conversation,
+ * `useSelectFolder`; "+", Remove worktree) over its conversations.
  * Labels collapse their groups (server state). The list fades out above the footer: the
  * connection, `actions` (the shell's keyboard shortcuts and sidebar toggle) and Settings.
  */
@@ -445,6 +446,18 @@ export function Sidebar({ actions }: { actions?: ReactNode }) {
   );
   const items = (rows: readonly InboxRow[], folder: string) =>
     rows.map((item) => conversationItem(item, folder));
+  /** A flat section of rows from any group (Needs you, Active), each labelled with its group. */
+  const flatSection = (label: string, rows: readonly InboxRow[]) =>
+    rows.length > 0 && (
+      <section aria-label={label} className="mt-3 flex flex-col">
+        <h2 className="flex min-h-8 items-center px-(--row-pad-x) pl-[calc(var(--row-pad-x)+28px)] text-meta font-semibold text-muted-foreground">
+          {label}
+        </h2>
+        <ul className="flex flex-col pt-1">
+          {rows.map((item) => conversationItem(item, item.folder ?? ""))}
+        </ul>
+      </section>
+    );
 
   /** "+": a new conversation in `folder`, a spinner while it starts. */
   const newHere = (folder: SidebarFolder) => {
@@ -475,7 +488,7 @@ export function Sidebar({ actions }: { actions?: ReactNode }) {
       ? (["working", ...marks] as AgentStatusKind[])
       : marks;
   };
-  /** A listed group's rows outside Needs you, which its collapsed label stands for. */
+  /** A listed group's rows outside Needs you and Active, which its collapsed label stands for. */
   const listedRows = (shown: SidebarListGroup) =>
     [...shown.items, ...shown.worktrees.flatMap((worktree) => worktree.items)].map(
       (item) => item.row,
@@ -669,19 +682,12 @@ export function Sidebar({ actions }: { actions?: ReactNode }) {
           groups.length > 0 &&
           list.filtering &&
           list.needs.length === 0 &&
+          list.active.length === 0 &&
           list.groups.length === 0 && (
             <p className="p-3 text-sm text-muted-foreground">No matches.</p>
           )}
-        {list.needs.length > 0 && (
-          <section aria-label="Needs you" className="mt-3 flex flex-col">
-            <h2 className="flex min-h-8 items-center px-(--row-pad-x) pl-[calc(var(--row-pad-x)+28px)] text-meta font-semibold text-muted-foreground">
-              Needs you
-            </h2>
-            <ul className="flex flex-col pt-1">
-              {list.needs.map((item) => conversationItem(item, item.folder ?? ""))}
-            </ul>
-          </section>
-        )}
+        {flatSection("Needs you", list.needs)}
+        {flatSection("Active", list.active)}
         {list.groups.length > 0 && (
           <ul aria-label="Folders" className="flex flex-col">
             {list.groups.map((shown) =>
