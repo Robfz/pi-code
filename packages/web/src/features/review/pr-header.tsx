@@ -11,7 +11,7 @@ import { isOutdated, PR_STATE } from "./pr";
  * A PR tab's header line (`docs/design/10-pr-review.md`, "PR tab"): the state's icon, `#N title`,
  * the number linking to the PR, a state chip, both in the state's colour, "Outdated · Refresh" while the PR has
  * pushes newer than the pinned head, and a link to the PR on GitHub. Refresh re-pins the PR; the
- * agent is told nothing.
+ * agent is told nothing. It sticks to the top of the panel's scroll area, above the files' headers.
  */
 export function PrHeader({ agentId, pr }: { agentId: string; pr: PrAttachment }) {
   const refresh = useMutation({
@@ -20,7 +20,10 @@ export function PrHeader({ agentId, pr }: { agentId: string; pr: PrAttachment })
   });
   const state = PR_STATE[pr.state];
   return (
-    <div data-testid="pr-header" className="flex h-9 items-center gap-2 border-b px-3 text-xs">
+    <div
+      data-testid="pr-header"
+      className="sticky top-0 z-30 flex h-9 items-center gap-2 border-b bg-background px-3 text-xs"
+    >
       <state.icon aria-hidden className={cn("size-3.5 shrink-0", state.text)} />
       <p className="min-w-0 flex-1 truncate">
         <a
