@@ -8,6 +8,7 @@
  *   (purpose "any").
  * - `icons/maskable-{192,512}.png`: full-bleed background, glyph inside the safe zone.
  * - `icons/apple-touch-icon.png` (180): full bleed; iOS rounds it.
+ * - `icons/badge-96.png`: the notification badge, the glyph alone in white on transparent.
  * - `favicon.svg`: the same drawing as vector.
  */
 
@@ -75,9 +76,14 @@ function lineAt(x: number, y: number): number {
   );
 }
 
+/** How far the last line has faded at `x`: 0 at FADE_FROM, 1 from FADE_TO. */
+function fadeAt(x: number): number {
+  return Math.min(Math.max((x - FADE_FROM) / (FADE_TO - FADE_FROM), 0), 1);
+}
+
 function glyphColor(x: number, line: number, { fg, accent, bg }: Colors): Rgb {
   if (line !== LAST) return fg;
-  const t = Math.min(Math.max((x - FADE_FROM) / (FADE_TO - FADE_FROM), 0), 1);
+  const t = fadeAt(x);
   const channel = (i: 0 | 1 | 2) => accent[i] + (bg[i] - accent[i]) * t;
   return [channel(0), channel(1), channel(2)];
 }
@@ -151,6 +157,33 @@ function render(
         rgba[i + 2] = Math.round(b / a);
       }
       rgba[i + 3] = Math.round((a / (SS * SS)) * 255);
+    }
+  }
+  return rgba;
+}
+
+/**
+ * The notification badge: Android draws it from its alpha alone, so the glyph is white on
+ * transparent, the last line fading out in alpha, scaled up to read at status-bar size.
+ */
+const BADGE_SCALE = 1.3;
+
+function renderBadge(size: number): Uint8Array {
+  const SS = 4;
+  const rgba = new Uint8Array(size * size * 4).fill(255);
+  const unit = 100 / size;
+  for (let py = 0; py < size; py++) {
+    for (let px = 0; px < size; px++) {
+      let coverage = 0;
+      for (let sy = 0; sy < SS; sy++) {
+        for (let sx = 0; sx < SS; sx++) {
+          const gx = 50 + ((px + (sx + 0.5) / SS) * unit - 50) / BADGE_SCALE;
+          const gy = 50 + ((py + (sy + 0.5) / SS) * unit - 50) / BADGE_SCALE;
+          const line = lineAt(gx, gy);
+          if (line >= 0) coverage += line === LAST ? 1 - fadeAt(gx) : 1;
+        }
+      }
+      rgba[(py * size + px) * 4 + 3] = Math.round((coverage / (SS * SS)) * 255);
     }
   }
   return rgba;
@@ -234,6 +267,7 @@ export function renderAppIcons(variant: IconVariant): Map<string, Uint8Array | s
   for (const { fileName, size, rounded, scale } of PNGS) {
     files.set(fileName, encodePng(size, render(size, { rounded, scale }, colors)));
   }
+  files.set("icons/badge-96.png", encodePng(96, renderBadge(96)));
   files.set("favicon.svg", svg(colors));
   return files;
 }
