@@ -19,6 +19,7 @@ import { TreeView } from "@/features/tree/tree-view";
 import { closePr, errorMessage, refreshPr } from "@/lib/api";
 import { queryKeys } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
+import { useConversation } from "@/store/context";
 import { ChangesView, Loading } from "./changes-view";
 import { FilesView } from "./files-view";
 import { PR_STATE, useConversationPrs } from "./pr";
@@ -47,6 +48,14 @@ function tabQueries(agentId: string, tab: StaticTab): QueryKey[] {
     case "tree":
       return [];
   }
+}
+
+/**
+ * Whether the conversation's cwd is in a git work tree: only a git status read as null means
+ * it isn't, so a status not read yet (or whose reads failed) counts as a repository.
+ */
+function useInRepo(): boolean {
+  return useConversation((s) => s.gitStatus !== null);
 }
 
 /**
@@ -155,7 +164,8 @@ export function ReviewPanel({
   onAdded?(): void;
   className?: string;
 }) {
-  const tab = tabOf(useReview(agentId), tabs);
+  const inRepo = useInRepo();
+  const tab = tabOf(useReview(agentId), tabs, inRepo);
   const prs = useConversationPrs();
   const prNumber = prNumberOf(tab);
   const pr = prNumber === undefined ? undefined : prs.find((p) => p.number === prNumber);
@@ -200,15 +210,24 @@ export function ReviewPanel({
               />
             );
           }
+          // Disabled through `aria-disabled` rather than `disabled`, which would hide the title.
+          const disabled = value === "changes" && !inRepo;
           return (
             <Button
               key={value}
               role="tab"
               aria-selected={tab === value}
+              aria-disabled={disabled || undefined}
+              title={disabled ? "Not a git repository" : undefined}
               variant={tab === value ? "secondary" : "ghost"}
               size="sm"
-              className={cn("shrink-0", classNames?.tab)}
-              onClick={() => useReviewStore.getState().setTab(agentId, value)}
+              className={cn(
+                "shrink-0 aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:bg-transparent aria-disabled:hover:text-muted-foreground",
+                classNames?.tab,
+              )}
+              onClick={() => {
+                if (!disabled) useReviewStore.getState().setTab(agentId, value);
+              }}
             >
               {TAB_LABEL[value as StaticTab]}
             </Button>

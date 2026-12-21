@@ -236,13 +236,14 @@ describe("GET /api/agents/:id/files", () => {
     expect(res.body.error.code).toBe("invalid_body");
   });
 
-  it("answers 404 outside a work tree", async () => {
+  it("searches a folder outside a work tree", async () => {
     const h = await startHarness();
     harness = h;
+    writeFileSync(join(h.project, "a.txt"), "a\n");
     const agent = await h.open();
-    const res = await h.json<ErrorEnvelope>("GET", `/api/agents/${agent.id}/files?q=a`);
-    expect(res.status).toBe(404);
-    expect(res.body.error.code).toBe("not_a_git_repo");
+    const res = await h.json<FileSearchResponse>("GET", `/api/agents/${agent.id}/files?q=a`);
+    expect(res.status).toBe(200);
+    expect(res.body.files).toEqual(["a.txt"]);
   });
 });
 
@@ -293,16 +294,18 @@ describe("GET /api/agents/:id/files/content", () => {
     expect(noPath.body.error.code).toBe("invalid_body");
   });
 
-  it("answers 404 outside a work tree", async () => {
+  it("reads a file outside a work tree, but not at a rev", async () => {
     const h = await startHarness();
     harness = h;
     writeFileSync(join(h.project, "a.txt"), "a\n");
     const agent = await h.open();
-    const res = await h.json<ErrorEnvelope>(
-      "GET",
-      `/api/agents/${agent.id}/files/content?path=a.txt`,
-    );
-    expect(res.status).toBe(404);
-    expect(res.body.error.code).toBe("not_a_git_repo");
+    const path = `/api/agents/${agent.id}/files/content?path=a.txt`;
+    const res = await h.json<FileContentResponse>("GET", path);
+    expect(res.status).toBe(200);
+    expect(res.body.content).toBe("a\n");
+
+    const atRev = await h.json<ErrorEnvelope>("GET", `${path}&rev=${"0".repeat(40)}`);
+    expect(atRev.status).toBe(404);
+    expect(atRev.body.error.code).toBe("not_a_git_repo");
   });
 });

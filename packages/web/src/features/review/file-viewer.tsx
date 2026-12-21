@@ -58,7 +58,8 @@ export function FileViewer({
   }, [pastTheEnd, target, lines, file.data?.path, path]);
 
   let body: ReactNode;
-  if (isApiRequestError(file.error, "not_a_git_repo")) {
+  // Only a commit's content needs a repository.
+  if (rev !== undefined && isApiRequestError(file.error, "not_a_git_repo")) {
     body = <NotARepo />;
   } else if (isApiRequestError(file.error, "file_not_found")) {
     body = (

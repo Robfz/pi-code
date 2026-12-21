@@ -47,7 +47,11 @@ async function renderApp(
   stubMatchMedia((query) => desktop && query === DESKTOP_QUERY);
   const agent = makeAgent({ id: "a1", ...(attached && { sessionFile: SESSION_FILE }) });
   const { calls } = stubFetch((call) => {
-    if (call.url === "/api/agents/a1/snapshot") return [200, makeSnapshot({ agent, ...snapshot })];
+    if (call.url === "/api/agents/a1/snapshot")
+      return [
+        200,
+        makeSnapshot({ agent, gitStatus: { branch: "main", dirty: false }, ...snapshot }),
+      ];
     if (call.url === "/api/agents/a1/rpc")
       return [200, { data: { text: "Build the thing", cancelled: false } }];
     if (call.url === "/api/agents/a1/git/diff")
@@ -233,6 +237,51 @@ describe("review pane on desktop", () => {
     expect(pane()).toBe(shown);
   });
 
+  it("outside a git repository, the pane shows Files with Changes disabled", async () => {
+    await renderApp("/agents/a1", { desktop: true, snapshot: { gitStatus: null } });
+    await waitFor(() => expect(box()).toBeEnabled());
+    const user = userEvent.setup();
+    await user.click(toggle());
+    const shown = await screen.findByRole("complementary", { name: "Review" });
+    expect(selectedTab(shown)).toBe("Files");
+    const changes = within(shown).getByRole("tab", { name: "Changes" });
+    expect(changes).toHaveAttribute("aria-disabled", "true");
+    expect(changes).toHaveAttribute("title", "Not a git repository");
+
+    await user.click(within(shown).getByRole("tab", { name: "Tree" }));
+    await user.click(changes);
+    expect(selectedTab(shown)).toBe("Tree");
+    changes.focus();
+    await user.keyboard("{Enter}");
+    expect(selectedTab(shown)).toBe("Tree");
+  });
+
+  it("counts a folder whose git status isn't read yet as a repository", async () => {
+    useReviewStore.getState().openPane("a1");
+    const starting = makeAgent({ id: "a1", status: "starting" });
+    await renderApp("/agents/a1", {
+      desktop: true,
+      snapshot: { agent: starting, gitStatus: undefined },
+    });
+    const shown = await screen.findByRole("complementary", { name: "Review" });
+    expect(selectedTab(shown)).toBe("Changes");
+    expect(within(shown).getByRole("tab", { name: "Changes" })).not.toHaveAttribute(
+      "aria-disabled",
+    );
+  });
+
+  it("keeps Changes disabled once the agent outside a repository exits", async () => {
+    useReviewStore.getState().openPane("a1");
+    const exited = makeAgent({ id: "a1", status: "exited" });
+    await renderApp("/agents/a1", { desktop: true, snapshot: { agent: exited, gitStatus: null } });
+    const shown = await screen.findByRole("complementary", { name: "Review" });
+    expect(selectedTab(shown)).toBe("Files");
+    expect(within(shown).getByRole("tab", { name: "Changes" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+
   it("the open pane and its tab survive a reload", async () => {
     await renderApp("/agents/a1", { desktop: true });
     await waitFor(() => expect(box()).toBeEnabled());
@@ -350,6 +399,16 @@ describe("review page on phones", () => {
     expect(tabs.map((tab) => tab.textContent)).toEqual(["Changes", "Files"]);
     expect(screen.getByRole("tab", { name: "Changes" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByTestId("diff-file")).toHaveTextContent("notes.txt");
+  });
+
+  it("outside a git repository, the page shows Files with Changes disabled", async () => {
+    await renderApp("/agents/a1/diff", { desktop: false, snapshot: { gitStatus: null } });
+    expect(await screen.findByRole("tab", { name: "Changes" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("combobox", { name: "Search files" })).toBeInTheDocument();
   });
 
   it("Add to chat returns to the conversation with the reference in the draft", async () => {

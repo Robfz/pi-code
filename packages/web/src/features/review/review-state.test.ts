@@ -76,6 +76,12 @@ describe("review state", () => {
     expect(tabOf({ tab: "tree" }, pageTabs([], []))).toBe("changes");
   });
 
+  it("shows Files in place of Changes outside a git repository", () => {
+    expect(tabOf({ tab: "changes" }, paneTabs([], []), false)).toBe("files");
+    expect(tabOf({ tab: "tree" }, pageTabs([], []), false)).toBe("files");
+    expect(tabOf({ tab: "tree" }, paneTabs([], []), false)).toBe("tree");
+  });
+
   it("leaves a closed PR's tab for Changes, only when it's the conversation's tab", () => {
     const { openPane, leaveTab } = useReviewStore.getState();
     openPane("a1", prTab(7));

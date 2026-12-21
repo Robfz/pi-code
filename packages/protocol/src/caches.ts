@@ -10,7 +10,8 @@ export interface SessionCaches {
   state: RpcSessionState | null;
   transcript: Transcript;
   stats: SessionStats | null;
-  gitStatus: GitStatus | null;
+  /** As `Snapshot.gitStatus`: absent until first read. */
+  gitStatus?: GitStatus | null;
 }
 
 /**

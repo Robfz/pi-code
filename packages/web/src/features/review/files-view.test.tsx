@@ -139,11 +139,13 @@ describe("FilesView search", () => {
     expect(await screen.findByText("No matching files")).toBeInTheDocument();
   });
 
-  it("says when the project isn't a git repository", async () => {
-    stubFetch(() => [404, { error: { code: "not_a_git_repo", message: "Not a git repository" } }]);
+  it("searches and opens files outside a git repository", async () => {
+    serve({ results: ["notes.md"] });
     await renderView();
-    await userEvent.setup().type(screen.getByRole("combobox", { name: "Search files" }), "a");
-    expect(await screen.findByText("This project isn't a git repository.")).toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole("combobox", { name: "Search files" }), "notes");
+    await user.click(await screen.findByRole("option", { name: /notes\.md/ }));
+    expect(await lineNumber(5)).toBeInTheDocument();
   });
 });
 
@@ -248,16 +250,21 @@ describe("FilesView viewer", () => {
       "This file no longer exists.",
       [404, { error: { code: "file_not_found", message: "File not found" } }],
     ],
-    [
-      "This project isn't a git repository.",
-      [404, { error: { code: "not_a_git_repo", message: "Not a git repository" } }],
-    ],
   ])("says %s", async (message, response) => {
     serve({ content: () => response });
     useReviewStore.getState().openFile("a1", "a.ts");
     await renderView();
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back to search" })).toBeInTheDocument();
+  });
+
+  it("says when a file at a commit is outside a git repository", async () => {
+    serve({
+      content: () => [404, { error: { code: "not_a_git_repo", message: "Not a git repository" } }],
+    });
+    useReviewStore.getState().openFile("a1", "a.ts", undefined, "abc1234");
+    await renderView();
+    expect(await screen.findByText("This project isn't a git repository.")).toBeInTheDocument();
   });
 
   it("guards a long file behind Show anyway, then highlights the target", async () => {

@@ -60,7 +60,7 @@ export function reviewRoutes(manager: AgentManager, prs: PrStore) {
     .get("/:id/files", async (c) => {
       const agent = manager.require(c.req.param("id"));
       const body: FileSearchResponse = {
-        files: await searchFiles(agent.cwd, c.req.query("q") ?? ""),
+        files: await searchFiles(agent.cwd, c.req.query("q") ?? "", c.req.raw.signal),
       };
       return c.json(body, 200);
     })

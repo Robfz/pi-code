@@ -178,7 +178,6 @@ export class AgentPipeline {
       state: null,
       transcript: { entries: [], leafId: null },
       stats: null,
-      gitStatus: null,
     };
   }
 
@@ -668,6 +667,7 @@ export class AgentPipeline {
       status === null
         ? current === null
         : current !== null &&
+          current !== undefined &&
           current.branch === status.branch &&
           current.dirty === status.dirty &&
           current.repo === status.repo;

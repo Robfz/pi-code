@@ -204,7 +204,7 @@ interface Snapshot {
   transcript: Transcript;
   live: LiveState;               // see "Live state"
   stats: SessionStats | null;    // pi get_session_stats data; null while starting
-  gitStatus: GitStatus | null;
+  gitStatus?: GitStatus | null;  // null outside a git work tree; absent until first read (or while reads fail)
   seq: number;                   // last event included
 }
 ```
@@ -358,7 +358,7 @@ interface RemoveWorktreeBody {
 
 ## Git
 
-The review panel's routes; behavior, limits and rationale in [`07-code-review.md`](07-code-review.md). Each runs in the agent's cwd, with cwd-relative paths, and answers `404 not_a_git_repo` outside a git work tree.
+The review panel's routes; behavior, limits and rationale in [`07-code-review.md`](07-code-review.md). Each runs in the agent's cwd, with cwd-relative paths, and answers `404 not_a_git_repo` outside a git work tree, except the file search and a file read without `rev`.
 
 ### `GET /api/agents/:id/git/diff?base=<branch>&uncommitted=1` · `?pr=<number>`
 All optional. Without `base`: the working tree against `HEAD` (the empty tree without commits), untracked files included; `uncommitted` is ignored. With `base`, a branch name, resolved to `origin/<base>` if it exists, else the local branch: the changes since `merge-base(<base>, HEAD)`, up to `HEAD`, or with `uncommitted=1` up to the working tree, untracked files included. With `pr=<number>` (which wins over `base`): that open PR's pinned base to its pinned head, read from the object database, with the hunk options pinned rather than taken from the user's git config ([`10-pr-review.md`](10-pr-review.md)).
@@ -384,7 +384,7 @@ interface GitBranchesResponse {
 `git fetch origin`, never prompting for credentials. → `204`. `502 git_failed` with git's error: no `origin` remote, network or auth failure.
 
 ### `GET /api/agents/:id/files?q=<text>`
-Fuzzy search over the cwd's tracked and untracked, non-ignored files. `q` is trimmed; empty → no results; over 200 characters → `400 invalid_body`.
+Fuzzy search over the cwd's tracked and untracked, non-ignored files; outside a git work tree, over the files a walk of the cwd finds (heavy folders such as `node_modules` skipped, symlinked folders not followed, at most 20,000 files, no `.gitignore`). `q` is trimmed; empty → no results; over 200 characters → `400 invalid_body`.
 → `200 { files: string[] }` (`FileSearchResponse`), cwd-relative paths, best first (basename matches before path-only matches), at most 10.
 
 ### `GET /api/agents/:id/files/content?path=<path>&rev=<sha>`

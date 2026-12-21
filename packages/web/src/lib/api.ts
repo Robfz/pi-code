@@ -111,8 +111,13 @@ async function toError(res: Response): Promise<ApiRequestError> {
 }
 
 /** JSON request to an API path; every non-GET request carries a JSON content type. */
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const init: RequestInit = { method, headers: {} };
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  signal?: AbortSignal,
+): Promise<T> {
+  const init: RequestInit = { method, headers: {}, signal };
   if (body !== undefined) {
     init.headers = { "Content-Type": "application/json" };
     init.body = JSON.stringify(body);
@@ -237,16 +242,15 @@ export function fetchOrigin(id: AgentId): Promise<void> {
 }
 
 /** Fuzzy file search in the agent's cwd: at most 10 cwd-relative paths, best first. */
-export async function searchFiles(id: AgentId, q: string): Promise<string[]> {
-  return (
-    await request<FileSearchResponse>("GET", agentPath(id, `/files?q=${encodeURIComponent(q)}`))
-  ).files;
+export async function searchFiles(id: AgentId, q: string, signal?: AbortSignal): Promise<string[]> {
+  const path = agentPath(id, `/files?q=${encodeURIComponent(q)}`);
+  return (await request<FileSearchResponse>("GET", path, undefined, signal)).files;
 }
 
 /**
  * A project file's working-tree content, or with `rev` its content in that commit
- * (`file_not_found` when missing). `previous` (the cached content of the same path and rev) comes
- * back as is when unchanged.
+ * (`file_not_found` when missing; with `rev`, `not_a_git_repo` outside a repository).
+ * `previous` (the cached content of the same path and rev) comes back as is when unchanged.
  */
 export function getFileContent(
   id: AgentId,
