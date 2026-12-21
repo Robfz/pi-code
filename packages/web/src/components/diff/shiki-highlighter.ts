@@ -20,7 +20,7 @@ import { type LoadedLanguage, loadLanguage, tokenize } from "@/lib/code-highligh
  * thousand lines to tokenise a side ahead, and the library builds its rows from the tree in one
  * task.
  */
-const MAX_LINES = 2000;
+const MAX_LINES = 10_000;
 
 /** What the tree takes from Shiki's tokens. */
 type Token = Pick<ThemedToken, "content" | "htmlStyle">;
