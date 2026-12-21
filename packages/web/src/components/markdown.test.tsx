@@ -118,6 +118,28 @@ describe("Markdown refs", () => {
     ]);
     expect(prs[0]).toHaveClass("text-link", "bg-link/12", "font-mono", "rounded-[5px]");
     expect(prs[0]).toHaveAttribute("role", "button");
+    expect(container.querySelector("[data-pr-link]")).toBeNull();
+  });
+
+  it("follows PR references with a plain new-tab link to GitHub, given the repo", () => {
+    const { container } = render(<Markdown text={"Fixed in #12 and `#7`."} refs repo="o/r" />);
+    const links = Array.from(container.querySelectorAll("[data-pr-link]"));
+    expect(links.map((link) => link.previousElementSibling?.getAttribute("data-pr-ref"))).toEqual([
+      "12",
+      "7",
+    ]);
+    const link = screen.getByRole("link", { name: "Open #12 on GitHub" });
+    expect(link).toBe(links[0]);
+    expect(link.tagName).toBe("A");
+    expect(link).toHaveAttribute("href", "https://github.com/o/r/pull/12");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noreferrer");
+    expect(link).toHaveAttribute("title", "Open on GitHub");
+    expect(link).not.toHaveAttribute("data-streamdown");
+    expect(link).not.toHaveAttribute("data-pr-ref");
+    expect(link).toHaveClass("text-link", "bg-link/12", "rounded-[5px]");
+    expect(link.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(links[1]?.parentElement?.tagName).toBe("CODE");
   });
 
   it("marks nothing without the prop", () => {

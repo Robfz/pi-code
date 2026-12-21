@@ -356,4 +356,27 @@ describe("PR references in messages", () => {
     expect(await within(pane).findByTestId("pr-header")).toHaveTextContent("Speed up the parser");
     expect(opens().map((call) => call.body)).toEqual([{ number: 12 }]);
   });
+
+  it("a PR reference's GitHub link opens GitHub, not the pane", async () => {
+    const { opens, rpcs } = await renderPrApp({
+      desktop: true,
+      reply: "#12 and https://github.com/o/r/pull/7/files",
+    });
+    const assistant = await screen.findByTestId("assistant-text");
+    const twelve = await within(assistant).findByRole("link", { name: "Open #12 on GitHub" });
+    expect(twelve).toHaveAttribute("href", "https://github.com/o/r/pull/12");
+    expect(twelve).toHaveAttribute("target", "_blank");
+    expect(within(assistant).getByRole("link", { name: "Open #7 on GitHub" })).toHaveAttribute(
+      "href",
+      "https://github.com/o/r/pull/7",
+    );
+    // Not prevented, so the browser follows it.
+    expect(fireEvent.click(twelve)).toBe(true);
+    twelve.focus();
+    expect(fireEvent.keyDown(twelve, { key: "Enter" })).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("complementary", { name: "Review" })).toBeNull();
+    expect(opens()).toEqual([]);
+    expect(rpcs()).toEqual([]);
+  });
 });

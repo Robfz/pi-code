@@ -1,5 +1,5 @@
 import type { Element, Root } from "hast";
-import { ImageIcon, ImageOffIcon } from "lucide-react";
+import { ExternalLinkIcon, ImageIcon, ImageOffIcon } from "lucide-react";
 import {
   type ComponentProps,
   cloneElement,
@@ -20,7 +20,7 @@ import {
   useIsCodeFenceIncomplete,
 } from "streamdown";
 import { lazyCodePlugin, PLAIN_THEMES } from "@/lib/code-highlighter";
-import { rehypeRefs } from "@/lib/refs-rehype";
+import { PR_LINK_TAG, rehypeRefs } from "@/lib/refs-rehype";
 import { cn } from "@/lib/utils";
 
 /** How an image URL from untrusted markdown may be shown. */
@@ -113,9 +113,19 @@ function CodeBlockPre({ children }: ComponentProps<"pre">) {
   );
 }
 
+/** A PR's GitHub link chip (`PR_LINK_TAG`, with its attributes from `rehypeRefs`). */
+function PrLink({ node: _, ...props }: ComponentProps<"a"> & { node?: unknown }) {
+  return (
+    <a {...props}>
+      <ExternalLinkIcon aria-hidden className="inline size-[0.9em] align-[-0.1em]" />
+    </a>
+  );
+}
+
 const COMPONENTS: Components = {
   img: MarkdownImage as Components["img"],
   pre: CodeBlockPre as Components["pre"],
+  [PR_LINK_TAG]: PrLink as Components[string],
 };
 
 /**
@@ -194,7 +204,8 @@ const CONTROLS: ControlsConfig = { code: { copy: true, download: false } };
  * height (no inner vertical scroll) and scroll sideways when wide.
  * `refs` marks line references as `span[data-code-ref]` and PR references as
  * `span[data-pr-ref]` (`rehypeRefs`), links to `repo`'s PRs on GitHub included; the caller
- * handles their clicks.
+ * handles their clicks. With `repo`, each PR reference is followed by an icon chip linking to the
+ * PR on GitHub (`a[data-pr-link]`, a plain new-tab link).
  *
  * Text that mounts streaming keeps Streamdown's streaming mode once it finishes: static mode
  * renders it as one tree, so switching would replace its DOM and highlight its code blocks again.
