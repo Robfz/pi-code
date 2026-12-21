@@ -49,6 +49,18 @@ describe("keyOf", () => {
     expect(keyOf(key({ key: "ψ", code: "KeyC" }))).toBe("c");
   });
 
+  it("matches the bracket keys by code, whatever they type", () => {
+    expect(keyOf(key({ key: "[", code: "BracketLeft" }))).toBe("[");
+    expect(keyOf(key({ key: "]", code: "BracketRight" }))).toBe("]");
+    expect(keyOf(key({ key: "{", code: "BracketLeft", shiftKey: true }))).toBe("[");
+    // German: Ü and + there, [ and ] on AltGr+8 and AltGr+9.
+    expect(keyOf(key({ key: "ü", code: "BracketLeft" }))).toBe("[");
+    expect(keyOf(key({ key: "+", code: "BracketRight" }))).toBe("]");
+    // AZERTY: a dead circumflex there.
+    expect(keyOf(key({ key: "Dead", code: "BracketLeft" }))).toBe("[");
+    expect(keyOf(key({ key: "[", code: "Digit5", altKey: true }))).toBe("5");
+  });
+
   it("names nothing else", () => {
     expect(keyOf(key({ key: "0", code: "Digit0" }))).toBeUndefined();
     expect(keyOf(key({ key: "Enter", code: "Enter" }))).toBeUndefined();
@@ -62,6 +74,12 @@ describe("keyLabel", () => {
     expect(keyLabel(key({ key: "Enter", code: "Enter" }), "apple")).toBe("Enter");
     expect(keyLabel(key({ key: ",", code: "Comma" }), "other")).toBe(",");
     expect(keyLabel(key({ key: "0", code: "Digit0" }), "apple")).toBe("0");
+  });
+
+  it("names the bracket keys as they're bound", () => {
+    expect(keyLabel(key({ key: "ü", code: "BracketLeft" }), "apple")).toBe("[");
+    expect(keyLabel(key({ key: "]", code: "BracketRight", ctrlKey: true }), "other")).toBe("]");
+    expect(keyLabel(key({ key: "{", code: "BracketLeft", shiftKey: true }), "apple")).toBe("⇧[");
   });
 
   it("upper-cases letters and digits, plain or with the platform's modifier alone", () => {
@@ -187,8 +205,10 @@ describe("keymapFor", () => {
     for (const keymap of [keymapFor("app", false), keymapFor("tab", true)]) {
       expect(keymap.leader.get("c")?.command).toBe("conversation.new");
       expect(keymap.leader.get("r")).toBeUndefined();
-      expect(keymap.leader.get("p")?.command).toBe("conversation.previous");
-      expect(keymap.leader.get("n")?.command).toBe("conversation.next");
+      expect(keymap.leader.get("[")?.command).toBe("conversation.previous");
+      expect(keymap.leader.get("]")?.command).toBe("conversation.next");
+      expect(keymap.leader.get("p")?.command).toBe("palette.toggle");
+      expect(keymap.leader.get("n")).toBeUndefined();
       expect(keymap.leader.get("b")?.command).toBe("sidebar.toggle");
       expect(keymap.leader.get("h")?.command).toBe("help.toggle");
       expect(keymap.leader.get("9")).toEqual({ command: "conversation.goTo", position: 9 });
@@ -204,9 +224,16 @@ describe("keymapFor", () => {
         shift: true,
       });
     }
-    expect(shortcutsFor("palette.toggle", keymapFor("app", false), "apple")).toEqual([["⌘P"]]);
-    expect(shortcutsFor("palette.toggle", keymapFor("tab", false), "apple")).toEqual([["⇧⌘P"]]);
+    expect(shortcutsFor("palette.toggle", keymapFor("app", false), "apple")).toEqual([
+      ["⌘K", "P"],
+      ["⌘P"],
+    ]);
+    expect(shortcutsFor("palette.toggle", keymapFor("tab", false), "apple")).toEqual([
+      ["⌘K", "P"],
+      ["⇧⌘P"],
+    ]);
     expect(shortcutsFor("palette.toggle", keymapFor("tab", false), "other")).toEqual([
+      ["Ctrl+K", "P"],
       ["Ctrl+Shift+P"],
     ]);
   });
@@ -233,8 +260,11 @@ describe("keymapFor", () => {
     expect(shortcutsFor("conversation.new", keymapFor("app", false), "apple")).toEqual([
       ["⌘K", "C"],
     ]);
+    expect(shortcutsFor("conversation.previous", keymapFor("app", false), "apple")).toEqual([
+      ["⌘K", "["],
+    ]);
     expect(shortcutsFor("conversation.next", keymapFor("tab", false), "other")).toEqual([
-      ["Ctrl+K", "N"],
+      ["Ctrl+K", "]"],
     ]);
     expect(shortcutsFor("conversation.goTo", keymapFor("app", false), "apple")).toEqual([
       ["⌘K", "1–9"],

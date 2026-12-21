@@ -12,7 +12,7 @@ const REOPEN_KEY = ["conversation", "reopen"] as const;
 /**
  * Opens a conversation by its kind: navigates to a live agent, restarts an exited one
  * (`POST /api/agents/:id/restart`) or resumes a session (`POST /api/agents { sessionFile }`),
- * then shows it; failures toast. The sidebar's rows, the inbox and ⌘K N/P share one request:
+ * then shows it; failures toast. The sidebar's rows, the inbox and ⌘K [ / ] share one request:
  * `pending` is the row being restarted or resumed from any of them, and `open` does nothing
  * while it runs, so two opens never race to decide where the user lands.
  */

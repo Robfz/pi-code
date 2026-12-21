@@ -88,11 +88,12 @@ const toggleSidebar: [string, Binding] = ["b", { command: "sidebar.toggle" }];
 
 const LEADER = new Map<string, Binding>([
   ["c", { command: "conversation.new" }],
-  ["p", { command: "conversation.previous" }],
-  ["n", { command: "conversation.next" }],
+  ["[", { command: "conversation.previous" }],
+  ["]", { command: "conversation.next" }],
   ...goTo,
   toggleSidebar,
   ["h", { command: "help.toggle" }],
+  ["p", { command: "palette.toggle" }],
 ]);
 
 const appPalette: [string, Binding] = ["p", { command: "palette.toggle" }];
@@ -115,9 +116,13 @@ export function keymapFor(context: Context, safariRules: boolean): Keymap {
   return safariRules ? APP : APP_WITH_DIGITS;
 }
 
+/** The bracket keys by `code`, as a US layout types them. */
+const BRACKETS: Readonly<Record<string, string>> = { BracketLeft: "[", BracketRight: "]" };
+
 /**
  * The key as bindings name it: `1`–`9` by `code` (AZERTY's digit row types `&é"…`), letters by
- * `key` lower-cased so they follow the layout, or by `code` when `key` is a non-Latin letter.
+ * `key` lower-cased so they follow the layout, or by `code` when `key` is a non-Latin letter, and
+ * `[` `]` by `code` (German types `[` with AltGr, which a second key can't take).
  */
 export function keyOf(event: KeyboardEvent): string | undefined {
   const digit = /^Digit([1-9])$/.exec(event.code);
@@ -126,7 +131,7 @@ export function keyOf(event: KeyboardEvent): string | undefined {
   if (/^[a-z]$/.test(key)) return key;
   const letter = /^Key([A-Z])$/.exec(event.code);
   if (letter && /^\p{L}$/u.test(event.key)) return letter[1]?.toLowerCase();
-  return undefined;
+  return BRACKETS[event.code];
 }
 
 /** Each modifier flag with its Apple and other-platform labels. */
@@ -138,7 +143,7 @@ const MODIFIERS = [
 ] as const;
 
 /**
- * The key as the pill names it. A letter or digit held with modifiers a second key can't take
+ * The key as the pill names it. A key bindings name, held with modifiers a second key can't take,
  * carries them, so ⇧C doesn't read as C.
  */
 export function keyLabel(event: KeyboardEvent, platform: Platform): string {
