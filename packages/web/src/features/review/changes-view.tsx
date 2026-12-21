@@ -131,7 +131,10 @@ function FileSection({
       open={open}
       onOpenChange={onOpenChange}
       cardRef={sectionRef}
-      className="border-b"
+      // A PR tab's header (`PrHeader`, h-9) sticks above the files: headers stick, and files
+      // scroll into view, below it.
+      className={pins ? "scroll-mt-9 border-b" : "border-b"}
+      {...(pins && { headerClassName: "top-9" })}
     >
       <FileBody
         file={entry.file}
