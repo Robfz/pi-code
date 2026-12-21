@@ -15,6 +15,7 @@ import { ApiRequestError } from "@/lib/api";
 import { FakeEventSource } from "@/test/fake-event-source";
 import { fixtureEvents, makeAgent, makePr, makeSnapshot, reduceAll } from "@/test/fixtures";
 import type { ConversationStore } from "./conversation-store";
+import { useDrafts } from "./drafts";
 import {
   FLUSH_TIMEOUT_MS,
   KEEP_RELEASED,
@@ -41,6 +42,8 @@ function parseCursors(list: CursorList): Map<AgentId, number> {
  */
 class FakeServer {
   private readonly logs = new Map<AgentId, { events: ServerEvent[]; oldest: number }>();
+  /** Per agent, its `startedAt` when not the fixture's. */
+  private readonly startedAt = new Map<AgentId, string>();
   private connection:
     | { es: FakeEventSource; streamed: AgentId[]; cursors: Map<AgentId, number> }
     | undefined;
@@ -55,7 +58,18 @@ class FakeServer {
 
   snapshot(id: AgentId): Snapshot {
     const { events } = this.log(id);
-    return makeSnapshot({ agent: makeAgent({ id }), seq: events.length, live: reduceAll(events) });
+    return makeSnapshot({ agent: this.agent(id), seq: events.length, live: reduceAll(events) });
+  }
+
+  /** The server restarted and restored the agent under its id: a new start, a new event log. */
+  restart(id: AgentId, startedAt: string) {
+    this.logs.set(id, { events: [], oldest: 1 });
+    this.startedAt.set(id, startedAt);
+  }
+
+  private agent(id: AgentId): AgentInfo {
+    const startedAt = this.startedAt.get(id);
+    return makeAgent({ id, ...(startedAt && { startedAt }) });
   }
 
   /** The agent's ring buffer drops every event so far: older cursors resync. */
@@ -78,7 +92,7 @@ class FakeServer {
       if (replayable) this.connection?.cursors.set(id, seq);
       return { id, seq: replayable ? seq : undefined };
     });
-    const agents = [...this.logs.keys()].map((id) => makeAgent({ id }));
+    const agents = [...this.logs.keys()].map((id) => this.agent(id));
     this.send({
       type: "baseline",
       agents,
@@ -233,6 +247,7 @@ let deps: Partial<RegistryDeps> & {
   fetchSnapshot: ReturnType<typeof vi.fn<(id: AgentId) => Promise<Snapshot>>>;
   ack: ReturnType<typeof vi.fn>;
   patchSidebar: ReturnType<typeof vi.fn<(patch: SidebarPatch) => Promise<SidebarView>>>;
+  checkForUpdate: ReturnType<typeof vi.fn<() => void>>;
 };
 let registry: LiveRegistry;
 
@@ -273,6 +288,7 @@ beforeEach(() => {
     fetchSnapshot: vi.fn(async (id: AgentId) => server.snapshot(id)),
     ack: vi.fn(async () => {}),
     patchSidebar: vi.fn(async () => noSidebar),
+    checkForUpdate: vi.fn<() => void>(),
     document: fakeDocument as unknown as RegistryDeps["document"],
     window: fakeWindow as unknown as RegistryDeps["window"],
   };
@@ -545,6 +561,29 @@ describe("LiveRegistry", () => {
       expect(store.getState().seq).toBe(events.length);
       expect(store.getState().live).toEqual(reduceAll(events));
     }
+  });
+
+  it("resyncs a store whose agent's event log began anew with a server restart", async () => {
+    const events = fixtureEvents("plain-answer");
+    for (const event of events.slice(0, 10)) server.push("a1", event);
+    start();
+    const a1 = await openHydrated("a1");
+    const seqs = trackSeqs(a1);
+
+    // The new log is already past the store's seq when the browser resumes with Last-Event-ID.
+    const stream = latest();
+    server.disconnect();
+    server.restart("a1", "2026-01-02T00:00:00.000Z");
+    const restored = events.slice(20, 32);
+    for (const event of restored) server.push("a1", event);
+    server.connect(stream, stream.lastEventId);
+    expect(deps.fetchSnapshot).toHaveBeenCalledTimes(2);
+    await flush();
+    server.connect(latest());
+    server.push("a1", events[32] as ServerEvent);
+    paint();
+    expect(seqs).toEqual(["h12", "13"]);
+    expect(a1.getState().live).toEqual(reduceAll([...restored, events[32] as ServerEvent]));
   });
 
   it("leaves a refetching store out of reconnects until it's hydrated", async () => {
@@ -891,6 +930,62 @@ describe("LiveRegistry", () => {
     });
     expect(a2.getState().seq).toBe(0);
     snapshot.release();
+  });
+
+  it("prunes the drafts of agents a baseline doesn't list, but refetching stores'", async () => {
+    const write = (id: AgentId) => useDrafts.getState().edit(id, "draft", { start: 0, end: 0 });
+    for (const id of ["a1", "a2", "gone"]) write(id);
+    start();
+    await openHydrated("a1");
+    expect(Object.keys(useDrafts.getState().drafts)).toEqual(["a1", "a2"]);
+
+    // a3's snapshot is in flight: this stream may predate it.
+    server.add("a3");
+    write("a3");
+    const snapshot = deferSnapshot();
+    registry.open("a3");
+    latest().send({
+      type: "baseline",
+      agents: [makeAgent({ id: "a2" })],
+      sessions: [],
+      branches: {},
+      sidebar: noSidebar,
+      prs: {},
+    });
+    expect(Object.keys(useDrafts.getState().drafts)).toEqual(["a2", "a3"]);
+    snapshot.release();
+  });
+
+  it("checks for a new version when a stream that had a baseline comes back", async () => {
+    vi.useFakeTimers();
+    start();
+    // A first stream failing before its baseline isn't a lost one.
+    latest().fail();
+    await vi.advanceTimersByTimeAsync(1_000);
+    server.connect(latest());
+    // Nor are the reconnects that follow hydrates.
+    await openHydrated("a1");
+    expect(deps.checkForUpdate).not.toHaveBeenCalled();
+
+    // The browser resumes the stream by itself.
+    latest().drop();
+    server.connect(latest(), latest().lastEventId);
+    expect(deps.checkForUpdate).toHaveBeenCalledTimes(1);
+
+    // The browser gives up; the registry reconnects after the backoff.
+    latest().fail();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(deps.checkForUpdate).toHaveBeenCalledTimes(1);
+    server.connect(latest());
+    expect(deps.checkForUpdate).toHaveBeenCalledTimes(2);
+
+    // A silent stream is reopened when the page shows.
+    await vi.advanceTimersByTimeAsync(STALE_AFTER_MS + 1);
+    fakeDocument.setVisibility("visible");
+    server.connect(latest());
+    expect(deps.checkForUpdate).toHaveBeenCalledTimes(3);
+    server.connect(latest());
+    expect(deps.checkForUpdate).toHaveBeenCalledTimes(3);
   });
 
   it("marks a store closed when its agent doesn't exist", async () => {

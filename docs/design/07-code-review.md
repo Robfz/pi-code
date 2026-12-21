@@ -158,7 +158,7 @@ A transcript tool diff's path is the tool's `path` argument, made cwd-relative w
 
 ### Draft store
 
-`store/drafts.ts` holds one draft per conversation, in memory, for the tab's lifetime. It keeps the text across navigation (F9) and is the composer's only text state:
+`store/drafts.ts` holds one draft per conversation. It keeps the text across navigation (F9) and is the composer's only text state. Each non-empty draft's `text` and `selection` are persisted to `localStorage` (`pi-code:drafts`), so they survive a reload; `attachments` (possibly large images), `external` and `historyIndex` last for the tab's lifetime and read as `EMPTY_DRAFT`'s after a reload. A storage error (quota, unavailable storage) leaves drafts in memory only, until a later write succeeds. Each stream baseline drops the drafts of agents it doesn't list (closed conversations), except those whose snapshot is still loading (`05-desktop.md`, "Frames"); agent ids survive server restarts, so drafts do too:
 
 ```ts
 interface Draft {
@@ -177,6 +177,7 @@ interface Drafts {
   recall(agentId, text, selection, historyIndex): void; // prompt history; bumps `external`
   insertReference(agentId, ref: string): void; // at the selection; bumps `external`
   clear(agentId): void;                       // on send; ends browsing
+  prune(keep: (agentId) => boolean): void;    // the live registry, on each baseline
 }
 ```
 
@@ -383,5 +384,5 @@ Coverage per task is in [`../plan/07-code-review.md`](../plan/07-code-review.md)
 - Phone selection relies on the browser's compatibility mouse events for taps on the line-number column; selection is on one side only (F3).
 - The flow follows the viewport width, not the input: a tablet at ≥1024px gets the desktop flow, where touch can't drag, so it selects single lines only.
 - Paths containing `"` or a line break can't be referenced.
-- Drafts survive navigation, not a reload.
+- Drafts' text and caret survive navigation, reloads and server restarts; attachments survive navigation only.
 - File search lists tracked files deleted from the working tree and submodule paths; opening one says it no longer exists. The explorer is search-only, with no folder tree.

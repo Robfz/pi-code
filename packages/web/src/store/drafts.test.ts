@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EMPTY_DRAFT, useDrafts } from "./drafts";
 
 const draft = (agentId = "a1") => useDrafts.getState().drafts[agentId] ?? EMPTY_DRAFT;
@@ -97,5 +97,110 @@ describe("drafts", () => {
     useDrafts.getState().recall("a1", "older", { start: 0, end: 0 }, 1);
     useDrafts.getState().clear("a1");
     expect(draft().historyIndex).toBeUndefined();
+  });
+});
+
+describe("persistence", () => {
+  const KEY = "pi-code:drafts";
+  const stored = () => JSON.parse(localStorage.getItem(KEY) ?? "null")?.state;
+
+  /** A new page load: the stored drafts, read into an empty store. */
+  async function reload() {
+    const saved = localStorage.getItem(KEY);
+    useDrafts.setState({ drafts: {} });
+    if (saved !== null) localStorage.setItem(KEY, saved);
+    await useDrafts.persist.rehydrate();
+  }
+
+  /** `drafts` in storage, as `useDrafts` stores them. */
+  function writeStored(drafts: Record<string, unknown>) {
+    localStorage.setItem(KEY, JSON.stringify({ state: { drafts }, version: 0 }));
+  }
+
+  it("stores each draft's text and selection, and reads them back with empty attachments", async () => {
+    typed("hello", 1, 3);
+    useDrafts
+      .getState()
+      .setAttachments("a1", [{ key: "k", name: "a.txt", kind: "text", text: "x" }]);
+    useDrafts.getState().recall("a2", "older", { start: 0, end: 0 }, 2);
+    expect(stored()).toEqual({
+      drafts: {
+        a1: { text: "hello", selection: { start: 1, end: 3 } },
+        a2: { text: "older", selection: { start: 0, end: 0 } },
+      },
+    });
+    await reload();
+    expect(draft("a1")).toEqual({ ...EMPTY_DRAFT, text: "hello", selection: { start: 1, end: 3 } });
+    expect(draft("a2")).toEqual({ ...EMPTY_DRAFT, text: "older", selection: { start: 0, end: 0 } });
+  });
+
+  it("doesn't store empty drafts", () => {
+    typed("sent");
+    useDrafts.getState().edit("a2", "kept", { start: 4, end: 4 });
+    useDrafts
+      .getState()
+      .setAttachments("a3", [{ key: "k", name: "a.txt", kind: "text", text: "x" }]);
+    useDrafts.getState().clear("a1");
+    expect(Object.keys(stored().drafts)).toEqual(["a2"]);
+  });
+
+  it("puts the caret at the end for a missing or out-of-range stored selection", async () => {
+    writeStored({
+      a1: { text: "abc" },
+      a2: { text: "abc", selection: { start: 2, end: 9 } },
+      a3: { text: "", selection: { start: 0, end: 0 } },
+      a4: { selection: { start: 0, end: 0 } },
+      a5: null,
+    });
+    await useDrafts.persist.rehydrate();
+    expect(draft("a1").selection).toEqual({ start: 3, end: 3 });
+    expect(draft("a2").selection).toEqual({ start: 3, end: 3 });
+    expect(Object.keys(useDrafts.getState().drafts)).toEqual(["a1", "a2"]);
+  });
+
+  it("prune drops the other conversations' drafts, stored ones included", async () => {
+    typed("closed");
+    useDrafts.getState().edit("a2", "open", { start: 4, end: 4 });
+    useDrafts.getState().prune((agentId) => agentId === "a2");
+    expect(Object.keys(useDrafts.getState().drafts)).toEqual(["a2"]);
+    await reload();
+    expect(Object.keys(useDrafts.getState().drafts)).toEqual(["a2"]);
+  });
+
+  it("keeps working in memory when storage fails, and stores the drafts once it works", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+    try {
+      typed("still here");
+      expect(draft().text).toBe("still here");
+    } finally {
+      setItem.mockRestore();
+    }
+    useDrafts.getState().edit("a2", "next", { start: 4, end: 4 });
+    expect(stored().drafts).toEqual({
+      a1: { text: "still here", selection: { start: 10, end: 10 } },
+      a2: { text: "next", selection: { start: 4, end: 4 } },
+    });
+
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError");
+    });
+    try {
+      await useDrafts.persist.rehydrate();
+      expect(useDrafts.persist.hasHydrated()).toBe(true);
+      expect(draft().text).toBe("still here");
+    } finally {
+      getItem.mockRestore();
+    }
+  });
+
+  it("reads corrupt storage as empty, and replaces it on the next write", async () => {
+    localStorage.setItem(KEY, "{nope");
+    await useDrafts.persist.rehydrate();
+    expect(useDrafts.persist.hasHydrated()).toBe(true);
+    expect(useDrafts.getState().drafts).toEqual({});
+    typed("fresh");
+    expect(stored().drafts).toEqual({ a1: { text: "fresh", selection: { start: 5, end: 5 } } });
   });
 });

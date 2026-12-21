@@ -62,7 +62,7 @@ MCP Apps and MCP URL elicitation on mobile, an embedded terminal, tool-call appr
 
 ## Core concepts
 
-- **Agent** — one `pi --mode rpc` child process, owned by the server, bound to one session file at a time. Identified by a server-generated `agentId`. Lives until the user stops it or deletes its conversation, it has been idle for 7 days, or the server stops.
+- **Agent** — one `pi --mode rpc` child process, owned by the server, bound to one session file at a time. Identified by a server-generated `agentId`. Lives until the user stops it or deletes its conversation, or it has been idle for 7 days; a server restart stops its process, and the next boot reopens it under the same `agentId` ([`01-server.md`](01-server.md), AgentManager, "Restarts").
 - **Session** — a pi session file (`~/.pi/agent/sessions/--<cwd>--/*.jsonl`). An agent can move between sessions (new / fork / clone), as in the TUI. The server reads pi's agent dir and deletes session files only when the user deletes a conversation (`08-delete-sessions.md`) or removes a git worktree (`06-worktrees.md`).
 - **Committed transcript** — session entries fetched from pi with `get_entries` (stable entry ids, tree via `parentId`). Source of truth for history.
 - **Live state** — what is in flight and not yet committed: the streaming assistant message, running tools, pending dialogs, extension status/widgets, queue, compaction/retry status. Produced by one reducer over pi events.
