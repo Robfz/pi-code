@@ -89,7 +89,7 @@ const shape = (shown: SidebarListGroup[]) =>
   );
 
 describe("buildSidebarList", () => {
-  it("lists each row once: Needs you, else Active for a live agent, else its group", () => {
+  it("lists every row in its group, and also under Needs you, else Active for a live agent", () => {
     const { needs, active, groups: shown } = list();
     expect(needs.map((item) => [item.row.key, item.status, item.folder])).toEqual([
       ["ask", "input", "alpha"],
@@ -100,23 +100,23 @@ describe("buildSidebarList", () => {
       ["idle", "idle", "beta"],
       ["run", "working", "pi-code"],
     ]);
-    // The repo keeps every checkout, even one left without rows; the folders their other rows.
+    // Every row stays in its group, its checkout's for a repo, Needs you's and Active's too.
     expect(shape(shown)).toEqual([
       [
         "pi-code",
         [],
         [
-          ["main", []],
+          ["main", ["run"]],
           ["spare", ["spare"]],
-          ["wt", []],
+          ["wt", ["fail"]],
         ],
       ],
-      ["alpha", ["old"]],
-      ["beta", ["done"]],
+      ["alpha", ["old", "ask"]],
+      ["beta", ["idle", "done"]],
     ]);
   });
 
-  it("keeps a plain folder whose rows are all listed elsewhere, dropping it while filtering", () => {
+  it("keeps a plain folder's rows under Needs you and Active in the folder, filtering too", () => {
     const solo = buildSidebarGroups({
       agents: [
         makeAgent({ id: "ask", cwd: "/home/me/solo", attention: "input" }),
@@ -127,10 +127,12 @@ describe("buildSidebarList", () => {
     const all = buildSidebarList(solo, { filter: "all", statusOf });
     expect(all.needs.map((item) => item.row.key)).toEqual(["ask"]);
     expect(all.active.map((item) => item.row.key)).toEqual(["busy"]);
-    expect(shape(all.groups)).toEqual([["solo", []]]);
+    expect(shape(all.groups)).toEqual([["solo", ["ask", "busy"]]]);
     const working = buildSidebarList(solo, { filter: "working", statusOf });
     expect(working.active.map((item) => item.row.key)).toEqual(["busy"]);
-    expect(working.groups).toEqual([]);
+    expect(shape(working.groups)).toEqual([["solo", ["busy"]]]);
+    // Each row counted once, listed twice or not.
+    expect(working.counts).toEqual({ all: 2, working: 1, input: 1, done: 0 });
   });
 
   it("counts each filter's rows as the inbox tiles do", () => {
@@ -138,13 +140,17 @@ describe("buildSidebarList", () => {
   });
 
   it("keeps one filter's rows, dropping what shows none", () => {
-    expect(list("working").groups).toEqual([]);
     expect(list("working").needs).toEqual([]);
     expect(list("working").active.map((item) => item.row.key)).toEqual(["run"]);
+    // The row in Active stays in its checkout; the repo shows that checkout only.
+    expect(shape(list("working").groups)).toEqual([["pi-code", [], [["main", ["run"]]]]]);
     expect(shape(list("done").groups)).toEqual([["beta", ["done"]]]);
-    expect(list("input").groups).toEqual([]);
     expect(list("input").needs.map((item) => item.row.key)).toEqual(["ask", "fail"]);
     expect(list("input").active).toEqual([]);
+    expect(shape(list("input").groups)).toEqual([
+      ["pi-code", [], [["wt", ["fail"]]]],
+      ["alpha", ["ask"]],
+    ]);
     // Counts stay those of every row.
     expect(list("done").counts).toEqual(list().counts);
   });

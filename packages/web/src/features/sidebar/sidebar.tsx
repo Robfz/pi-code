@@ -352,13 +352,13 @@ function GroupSection({
  * The desktop sidebar (`docs/design/05-desktop.md`, "Sidebar"; mockup screen E), on the shell's
  * backdrop: Search (the command palette) and New conversation (the project picker), right-aligned;
  * the four filter chips with their counts, as the phone inbox's tiles (`buildSidebarList`); then
- * Needs you, the rows needing input or failed; Active, the other live agents' rows; and the
- * overview's groups in their order with the rest: a plain folder's conversations under its
- * label ("+" starts one there); a repo's under its label (Pin, New worktree, and "+" for a repo
- * with only its main checkout), its legacy container conversations first, then, with linked
- * worktrees, each checkout's row (selecting it opens its latest-active conversation,
- * `useSelectFolder`; "+", Remove worktree) over its conversations.
- * Labels collapse their groups (server state). The list fades out above the footer: the
+ * Needs you, the rows needing input or failed; Active, the other live agents' rows (both
+ * shortcuts: those rows stay in their groups too); and the overview's groups in their order with
+ * every row: a plain folder's conversations under its label ("+" starts one there); a repo's
+ * under its label (Pin, New worktree, and "+" for a repo with only its main checkout), its legacy
+ * container conversations first, then, with linked worktrees, each checkout's row (selecting it
+ * opens its latest-active conversation, `useSelectFolder`; "+", Remove worktree) over its
+ * conversations. A row shown twice takes the current tint in both places. Labels collapse their groups (server state). The list fades out above the footer: the
  * connection, `actions` (the shell's keyboard shortcuts and sidebar toggle) and Settings.
  */
 export function Sidebar({ actions }: { actions?: ReactNode }) {
@@ -421,7 +421,10 @@ export function Sidebar({ actions }: { actions?: ReactNode }) {
   );
   const items = (rows: readonly InboxRow[], folder: string) =>
     rows.map((item) => conversationItem(item, folder));
-  /** A flat section of rows from any group (Needs you, Active), each labelled with its group. */
+  /**
+   * A flat section of rows from any group (Needs you, Active), each labelled with its group; the
+   * rows also show in their groups.
+   */
   const flatSection = (label: string, rows: readonly InboxRow[]) =>
     rows.length > 0 && (
       <section aria-label={label} className="mt-3 flex flex-col">
@@ -463,7 +466,7 @@ export function Sidebar({ actions }: { actions?: ReactNode }) {
       ? (["working", ...marks] as AgentStatusKind[])
       : marks;
   };
-  /** A listed group's rows outside Needs you and Active, which its collapsed label stands for. */
+  /** A listed group's rows, its checkouts' included, which its collapsed label stands for. */
   const listedRows = (shown: SidebarListGroup) =>
     [...shown.items, ...shown.worktrees.flatMap((worktree) => worktree.items)].map(
       (item) => item.row,

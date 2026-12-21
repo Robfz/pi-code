@@ -77,6 +77,11 @@ const sidebarRow = (title: string) =>
     .find((row) => within(row).queryByText(title, { exact: true }) !== null);
 /** A sidebar row's link or button. */
 const opener = (title: string) => sidebarRow(title)?.firstElementChild as HTMLElement;
+/** A sidebar row's `×` for `title`, the first one (a live row is also listed under Active). */
+const deleteButton = async (title: string) =>
+  (
+    await screen.findAllByRole("button", { name: new RegExp(`^Delete ${title} \\(`) })
+  )[0] as HTMLElement;
 /** The folder screen's panel header. */
 const header = () =>
   screen.getAllByTestId("desktop-panel")[0]?.querySelector("header") as HTMLElement;
@@ -266,7 +271,7 @@ describe("FolderScreen", () => {
       [session({ file: "/s/d.jsonl" }), session({ file: "/s/k.jsonl", name: "Kept" })],
     );
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^Delete Doomed/ }));
+    await user.click(await deleteButton("Doomed"));
     await user.click(
       within(await screen.findByRole("dialog", { name: "Delete Doomed?" })).getByRole("button", {
         name: "Delete",
@@ -301,7 +306,7 @@ describe("FolderScreen", () => {
       });
       baseline([last], [session({ file: "/s/l.jsonl", cwd, layout: kind })]);
       const user = userEvent.setup();
-      await user.click(await screen.findByRole("button", { name: /^Delete Last/ }));
+      await user.click(await deleteButton("Last"));
       await user.click(
         within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }),
       );
@@ -329,7 +334,7 @@ describe("FolderScreen", () => {
       ],
     );
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^Delete Legacy one/ }));
+    await user.click(await deleteButton("Legacy one"));
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }),
     );
@@ -352,7 +357,7 @@ describe("FolderScreen", () => {
     const { router } = renderApp("/agents/a1", [legacy]);
     baseline([legacy], [session({ file: "/s/l.jsonl", cwd: R, layout: layout("container") })]);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: /^Delete Last legacy/ }));
+    await user.click(await deleteButton("Last legacy"));
     await user.click(
       within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }),
     );

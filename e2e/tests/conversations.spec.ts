@@ -73,14 +73,14 @@ test("desktop: a folder's rows open, switch, follow and delete its conversations
 
   /** A live agent's link, under Active. */
   const link = (agentId: string) => activeRow(page, agentId).getByRole("link");
-  // A session's row resumes it; running, it moves to Active, marked current, and its folder
-  // stays in the tree.
+  // A session's row resumes it; running, it shows under Active too, marked current in both
+  // places.
   await opener(first).click();
   await expectTranscript(page, first.prompt, HISTORY_END);
   const firstId = agentIdOf(page);
   await expect(tabStrip(page)).toHaveCount(0);
   await expect(link(firstId)).toHaveAttribute("aria-current", "page");
-  await expect(row(first)).toHaveCount(0);
+  await expect(opener(first)).toHaveAttribute("aria-current", "page");
   await expect(folderRow(page, first)).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(first.prompt);
 

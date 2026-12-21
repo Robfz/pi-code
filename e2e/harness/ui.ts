@@ -70,7 +70,10 @@ export function folderRow(page: Page, project: { name: string }): Locator {
     });
 }
 
-/** A folder's conversation row titled `title`, in the sidebar tree. */
+/**
+ * A folder's conversation row titled `title`, in the sidebar tree (not its copy under Needs you or
+ * Active).
+ */
 export function folderConversation(page: Page, project: { name: string }, title: string): Locator {
   const header = page.getByTestId("sidebar-folder").filter({
     has: page

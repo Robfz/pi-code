@@ -37,8 +37,9 @@ function renderApp(
 const sidebar = () => screen.queryByRole("navigation", { name: "Conversations" });
 const toggle = () => screen.getByRole("button", { name: "Toggle sidebar" });
 /** The sidebar's link to a live conversation titled `title`. */
-const conversationLink = (container: HTMLElement, title: RegExp) =>
-  within(container).findByRole("link", { name: title });
+/** The first link named `title` (a live row is also listed under Active). */
+const conversationLink = async (container: HTMLElement, title: RegExp) =>
+  (await within(container).findAllByRole("link", { name: title }))[0] as HTMLElement;
 
 /** A keydown on the focused element; whether it went through (wasn't `preventDefault`ed). */
 const press = (init: KeyboardEventInit) =>
