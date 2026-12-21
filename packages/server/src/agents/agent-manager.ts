@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { realpath, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { lstat, realpath, stat } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import type {
   AgentId,
   AgentInfo,
@@ -16,6 +16,7 @@ import { layoutOf } from "../catalog/layout.ts";
 import { readSessionHeader } from "../catalog/sessions.ts";
 import { ApiError, isApiError } from "../errors.ts";
 import { isInside } from "../paths.ts";
+import type { OpenAgentsStore, StoredAgent } from "../store/open-agents.ts";
 import { AgentHost, type AgentHostOptions, type HostExit } from "./agent-host.ts";
 import { AgentPipeline, type AttentionTrigger, type PipelineOptions } from "./pipeline.ts";
 import { needsTrustDecision } from "./trust.ts";
@@ -68,6 +69,8 @@ export interface AgentManagerDeps {
   /** Events kept per agent for SSE replay. Default 10,000. */
   eventLogCapacity?: number;
   newId?: () => AgentId;
+  /** Persists the registry, for `restore` on the next boot. */
+  store?: OpenAgentsStore;
 }
 
 /** The default `command` for real pi. */
@@ -183,6 +186,11 @@ export class AgentManager extends EventEmitter<AgentManagerEvents> {
   private homeReal: Promise<string> | undefined;
   /** In-flight `openSession` calls by session file, so concurrent opens share one agent. */
   private readonly opening = new Map<string, Promise<{ agent: Agent; existing: boolean }>>();
+  /**
+   * Set by `restore` until done: it writes the store once, at the end, and sends no trust
+   * `input` trigger, which the user got before the restart.
+   */
+  private restoring = false;
 
   constructor(deps: AgentManagerDeps) {
     super();
@@ -322,18 +330,76 @@ export class AgentManager extends EventEmitter<AgentManagerEvents> {
     return agent;
   }
 
-  /** Stops the agent's process and removes it. */
+  /**
+   * Reopens the agents the store lists, under their ids: with `--session` when they had a
+   * session file, else fresh in their cwd. An entry whose session file (or, for one pi hasn't
+   * written yet, its directory) or cwd is gone, that repeats an id or a session file, or that
+   * fails otherwise is skipped (and logged); the store is then rewritten to match the registry.
+   * Run once at boot, before serving.
+   */
+  async restore(): Promise<void> {
+    const store = this.deps.store;
+    if (store === undefined) return;
+    this.restoring = true;
+    // Session files restored so far: `ownerOf` sees the path pi reports, which may differ.
+    const files = new Set<string>();
+    try {
+      for (const entry of await store.load()) {
+        await this.reopen(entry, files).catch((e: unknown) => {
+          console.warn(`[agents] not restoring agent ${entry.id}: ${(e as Error).message}`);
+        });
+      }
+    } finally {
+      this.restoring = false;
+    }
+    this.persist();
+  }
+
+  private async reopen({ id, cwd, sessionFile }: StoredAgent, files: Set<string>): Promise<void> {
+    if (this.agents.has(id)) throw new Error("its id is restored already");
+    const file =
+      sessionFile === undefined ? undefined : await this.restorableSessionFile(sessionFile);
+    if (file !== undefined && files.has(file)) throw new Error(`${file} is restored already`);
+    const real = await this.resolveCwd(cwd);
+    await this.create(real, file, layoutOf(real), id);
+    if (file !== undefined) files.add(file);
+  }
+
+  /**
+   * `resolveSessionFile`, also accepting a `.jsonl` file that doesn't exist in an existing
+   * directory: pi reports a new session's file right away but writes it only with the first
+   * message, and `--session` with that path starts the session there.
+   */
+  private async restorableSessionFile(file: string): Promise<string> {
+    try {
+      return await this.resolveSessionFile(file);
+    } catch (e) {
+      const unwritten =
+        isApiError(e, "session_not_found") &&
+        file.endsWith(".jsonl") &&
+        (await lstat(file).then(
+          () => false,
+          () => true,
+        ));
+      if (!unwritten) throw e;
+    }
+    let real: string;
+    try {
+      real = join(await realpath(dirname(file)), basename(file));
+    } catch {
+      throw new ApiError("session_not_found", `no session file ${file} nor its directory`);
+    }
+    await this.checkSessionRoot(real);
+    return real;
+  }
+
+  /** Stops the agent's process and removes it, from the store too: the user closed it. */
   async close(id: AgentId): Promise<void> {
     const agent = this.require(id);
-    if (agent.hasHost) await agent.host.close();
-    else {
-      agent.status = "exited";
-      agent.pipeline.publishStatus();
-    }
-    await agent.pipeline.enqueue(() => {}); // the final `agent_status` reaches subscribers
-    agent.pipeline.dispose();
+    await this.stop(agent);
     if (this.agents.get(id) === agent) {
       this.agents.delete(id);
+      this.persist();
       this.emit("closed", id);
     }
   }
@@ -351,22 +417,54 @@ export class AgentManager extends EventEmitter<AgentManagerEvents> {
     return ids.length;
   }
 
-  /** Closes every agent in parallel (shutdown). */
+  /**
+   * Shutdown: stops every agent in parallel without removing it, so the store keeps it for the
+   * next boot's `restore` and clients get no `agent_closed`; resolves once the store's writes
+   * (those of `close` calls in flight included) are done.
+   */
   async closeAll(): Promise<void> {
-    await Promise.all([...this.agents.keys()].map((id) => this.close(id).catch(() => {})));
+    await Promise.all([...this.agents.values()].map((agent) => this.stop(agent).catch(() => {})));
+    await this.deps.store?.idle();
+  }
+
+  /** Stops the agent's process and its pipeline, leaving it registered. */
+  private async stop(agent: Agent): Promise<void> {
+    if (agent.hasHost) await agent.host.close();
+    else {
+      agent.status = "exited";
+      agent.pipeline.publishStatus();
+    }
+    await agent.pipeline.enqueue(() => {}); // the final `agent_status` reaches subscribers
+    agent.pipeline.dispose();
+  }
+
+  /** Writes the registry to the store. */
+  private persist(): void {
+    const store = this.deps.store;
+    if (store === undefined || this.restoring) return;
+    const agents = [...this.agents.values()].map(({ id, cwd, sessionFile }) => ({
+      id,
+      cwd,
+      ...(sessionFile ? { sessionFile } : {}),
+    }));
+    store.save(agents).catch((e: unknown) => {
+      console.warn("[agents] failed to save the open agents:", e);
+    });
   }
 
   private async create(
     cwd: string,
     sessionFile: string | undefined,
     layout: RepoLayout | undefined,
+    id: AgentId = this.deps.newId?.() ?? randomBytes(9).toString("base64url"),
   ): Promise<Agent> {
     const awaitTrust = await this.needsTrust(cwd);
-    const id = this.deps.newId?.() ?? randomBytes(9).toString("base64url");
     const agent: Agent = new Agent(id, cwd, layout, null, {
       ...this.deps.pipeline,
       ...(this.deps.eventLogCapacity ? { eventLogCapacity: this.deps.eventLogCapacity } : {}),
       onAgentInfo: (info) => {
+        // The store skips unchanged lists: only a new or changed session file is written.
+        this.persist();
         this.emit("agent", info);
         this.record(agent, { kind: "status", agent: info });
       },
@@ -374,11 +472,14 @@ export class AgentManager extends EventEmitter<AgentManagerEvents> {
     });
     agent.requestedSessionFile = sessionFile;
     this.agents.set(id, agent);
+    this.persist();
     if (awaitTrust) {
       agent.status = "awaiting_trust";
       agent.attention = "input";
       agent.pipeline.start();
-      this.deps.onTrigger?.({ kind: "input", agentId: id, trustPrompt: { cwd } });
+      if (!this.restoring) {
+        this.deps.onTrigger?.({ kind: "input", agentId: id, trustPrompt: { cwd } });
+      }
     } else {
       this.spawnHost(agent);
       agent.pipeline.start();
@@ -474,6 +575,12 @@ export class AgentManager extends EventEmitter<AgentManagerEvents> {
     } catch {
       throw new ApiError("session_not_found", `no session file ${file}`);
     }
+    await this.checkSessionRoot(real);
+    return real;
+  }
+
+  /** `outside_home` unless the realpath `real` is inside `$HOME` or pi's sessions dir. */
+  private async checkSessionRoot(real: string): Promise<void> {
     const roots = [await this.realHome()];
     if (this.deps.agentDir !== undefined) {
       roots.push(await realpath(join(this.deps.agentDir, "sessions")).catch(() => ""));
@@ -481,7 +588,6 @@ export class AgentManager extends EventEmitter<AgentManagerEvents> {
     if (!roots.some((root) => root !== "" && isInside(root, real))) {
       throw new ApiError("outside_home", `session file must be inside ${roots[0]}`);
     }
-    return real;
   }
 
   private async resolveCwd(cwd: string): Promise<string> {

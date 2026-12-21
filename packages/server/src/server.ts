@@ -16,6 +16,7 @@ import { PrService } from "./pr/pr-service.ts";
 import { type PushSender, PushService } from "./push/push-service.ts";
 import { SubscriptionStore } from "./push/subscriptions.ts";
 import { loadVapidDetails } from "./push/vapid.ts";
+import { OpenAgentsStore } from "./store/open-agents.ts";
 import { SidebarStateStore } from "./store/sidebar-state.ts";
 
 export const LISTEN_HOST = "127.0.0.1";
@@ -32,9 +33,10 @@ interface RunningServer {
   push: PushService;
   curators: CuratorRegistry;
   /**
-   * Graceful shutdown: stop accepting requests, the session watcher and the idle sweep, close
-   * every agent in parallel (end stdin, SIGTERM after 5 s, SIGKILL after 10 s), close the branch
-   * watches, then drop the remaining connections.
+   * Graceful shutdown: stop accepting requests, the session watcher and the idle sweep, stop
+   * every agent in parallel (end stdin, SIGTERM after 5 s, SIGKILL after 10 s; they stay
+   * registered and in `agents.json` for the next boot), close the branch watches, then drop the
+   * remaining connections.
    */
   shutdown(): Promise<void>;
 }
@@ -67,6 +69,7 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
     agentDir: config.agentDir,
     pipeline: { curator: curators, onTurnEnd: prService.onTurnEnd },
     onTrigger: (trigger) => void push?.notify(trigger),
+    store: new OpenAgentsStore(config.dataDir),
   });
 
   push = new PushService({
@@ -102,6 +105,8 @@ export async function startServer(config: Config, opts: StartOptions = {}): Prom
     piVersion: piVersionProbe(config.piBin),
   });
 
+  // Before serving, so the first baseline lists the restored agents.
+  await manager.restore();
   const server = serve({ fetch: app.fetch, port: config.port, hostname: LISTEN_HOST }) as Server;
   const proxy = new CuratorProxy({ hostname: config.hostname, registry: curators });
   let port: number;

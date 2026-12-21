@@ -65,6 +65,7 @@ The pi-code extension path resolves to `packages/pi-extension/src/index.ts` (pi 
 - Emits `agent` on every `AgentInfo` change and `closed` when an agent is removed; the StreamHub turns them into frames.
 - After any command that can change the session (`new_session`, `switch_session`, `fork`, `clone`), refresh `get_state` and update `owners`. In-place tree navigation keeps the session file and only syncs entries (see Event pipeline). A `switch_session` to a file owned by another agent is rejected before reaching pi (`409`).
 - `cwd` must resolve inside `$HOME` (realpath), else `400`.
+- **Restarts.** The registry is mirrored to `<dataDir>/agents.json` (`store/open-agents.ts`), one `{ id, cwd, sessionFile? }` per agent, exited ones included: written when an agent is added, when one is closed, and when an agent's `sessionFile` becomes known or changes. Shutdown (`closeAll`) stops pi but leaves the agents registered, so the entries stay and clients get no `agent_closed`; a `close` already under way still removes its agent. At boot, before the HTTP server listens (so the first baseline lists them), `restore` reopens each entry under its id: `--session <sessionFile>` when it has one, else a new session in `cwd`. A restored agent whose cwd still needs a trust decision is `awaiting_trust` again, without a new push notification: the user got one before the restart. pi reports a new session's file at once but writes it only with the first message, so a `.jsonl` session file that doesn't exist in a directory that does is reopened with `--session` too, and pi starts the session at that path. An entry whose session file (or that directory) or cwd is gone, that repeats an id or a session file, or that fails to open is logged and skipped, and the file is rewritten to match the registry; a missing or unreadable file reads as empty. A run in flight dies with the server, like pi; what pi saved stays in the session file. Agent ids are thus stable across restarts, and so is everything clients key by them (drafts, review state). What isn't: a restored agent has a new `startedAt` (which also restarts its idle-sweep clock, see the idle sweep) and a new event log whose `seq` starts again from 1, so a stream cursor from before the restart can name an event of the new log; clients must refetch an opened agent whose `startedAt` changed instead of replaying from their cursor ([`02-api-contract.md`](02-api-contract.md), Live stream).
 
 ### Project trust
 
@@ -93,7 +94,7 @@ All records from one agent flow through a single **sequential** async queue, so 
 
 ### Event log
 
-A buffer of the last events per agent, each `{ seq, event }` with the event's JSON, serialised once for the size bound and every live-stream connection. It keeps at most 10,000 events and 32 MB of JSON, evicting the oldest, so a long bash run's output snapshots can't grow it without bound. `seq` is per-agent and monotonic for the agent's lifetime. Replay from a live-stream cursor (from `open=` or `Last-Event-ID`) succeeds if `seq + 1` is still in the buffer (or the cursor is caught up); otherwise that agent gets a `resync` frame. When the agent is removed, the log closes and its subscribers stop.
+A buffer of the last events per agent, each `{ seq, event }` with the event's JSON, serialised once for the size bound and every live-stream connection. It keeps at most 10,000 events and 32 MB of JSON, evicting the oldest, so a long bash run's output snapshots can't grow it without bound. `seq` is per-agent and monotonic while the agent's `startedAt` stays the same within one server process: an agent restored by a server restart starts a new log (see AgentManager, "Restarts"). Replay from a live-stream cursor (from `open=` or `Last-Event-ID`) succeeds if `seq + 1` is still in the buffer (or the cursor is caught up); otherwise that agent gets a `resync` frame. When the agent is removed, the log closes and its subscribers stop.
 
 ### Snapshot
 
@@ -105,7 +106,7 @@ A buffer of the last events per agent, each `{ seq, event }` with the event's JS
 
 - **Session watcher** (`catalog/watcher.ts`): `fs.watch` on pi's sessions dir, recursive, TUI sessions included. Changes that can affect the listing (project dirs, their `.jsonl` files) trigger a rescan (trailing throttle, 500 ms; one rescan at a time, changes during one coalescing into a single follow-up); the hub broadcasts `catalog` when the session list differs.
 - **Folder branches** (`git/branches.ts`): for each cwd with a live agent, the git dir is resolved once (worktree `.git` files included), watched non-recursively, and `HEAD` re-read on every event; changes go out as `branch` frames.
-- **Idle sweep** (`agents/idle-sweep.ts`): hourly, refreshes the catalog and closes every non-streaming agent, exited included, whose activity (the later of `startedAt` and its session's last entry) is at least 7 days old (`IDLE_AFTER_MS`), pending dialogs included.
+- **Idle sweep** (`agents/idle-sweep.ts`): hourly, refreshes the catalog and closes every non-streaming agent, exited included, whose activity (the later of `startedAt` and its session's last entry) is at least 7 days old (`IDLE_AFTER_MS`), pending dialogs included. Restored agents get a new `startedAt`, so an agent with no newer session entry is swept 7 days after the last server restart at the earliest.
 
 ### Commands
 
@@ -187,4 +188,4 @@ JSON responses under `/api` are gzipped for clients that accept it; `GET /api/st
 
 ## Shutdown
 
-SIGINT/SIGTERM → stop accepting requests, the session watcher and the idle sweep → close every agent (end stdin, same escalation as `close`) in parallel → close the branch watches and remaining connections → exit.
+SIGINT/SIGTERM → stop accepting requests, the session watcher and the idle sweep → stop every agent (end stdin, same escalation as `close`) in parallel, keeping them registered and in `agents.json` for the next boot (see AgentManager, "Restarts") → close the branch watches and remaining connections → exit.

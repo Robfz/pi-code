@@ -7,7 +7,9 @@
  *   with every hydrated store at its `seq`. Every hydrate reconnects.
  * - `resync`, or an `agent_status` turning the agent `ready`, refetches that store the same way.
  *   Until it's hydrated again it ignores its frames and is left out of reconnect URLs; what it
- *   missed replays after the reconnect that follows its hydrate.
+ *   missed replays after the reconnect that follows its hydrate. So does a baseline giving the
+ *   agent another `startedAt` than the store's: the agent was started anew, maybe by a server
+ *   restart, which also restarts its event log, so the store's `seq` may already exist there.
  * - `event` frames are buffered per store and applied once per animation frame, in one store
  *   update each. A hidden tab gets no animation frames, so a `FLUSH_TIMEOUT_MS` timer and
  *   `visibilitychange` flush too. Every other frame, stream error or close, and every reconnect,
@@ -23,6 +25,10 @@
  *   up (`CLOSED`) the registry reconnects with a backoff, as it retries failed snapshots. On
  *   visible, window `focus` or `online`, a closed stream or one silent for `STALE_AFTER_MS` (the
  *   server pings every 15 s, so it's a dead one the browser hasn't noticed) is reopened.
+ * - The first baseline after a stream that had one was lost asks the service worker for a new
+ *   version (`checkForUpdate`): the server may have been restarted to serve a new build.
+ * - Each baseline prunes the composer drafts of agents it doesn't list (`store/drafts.ts`), except
+ *   those of refetching stores, which may be newer than the stream.
  * - An applied `git_status` event, or a hydrate, invalidates the agent's review queries.
  * - Snapshots don't clear attention: the conversation on screen (`show`) is acked on show, on
  *   `visibilitychange` to visible, on window `focus`, and when an `agent` frame raises its
@@ -50,6 +56,7 @@ import {
 } from "@pi-code/protocol";
 import type { QueryClient } from "@tanstack/react-query";
 import { createStore, type StoreApi } from "zustand/vanilla";
+import { checkForUpdate } from "@/features/pwa/register-sw";
 import { ackAgent, getSnapshot, isApiRequestError, patchSidebar, streamUrl } from "@/lib/api";
 import { queryKeys } from "@/lib/query-client";
 import {
@@ -57,6 +64,7 @@ import {
   type ConversationStore,
   createConversationStore,
 } from "./conversation-store";
+import { useDrafts } from "./drafts";
 
 /** The subset of `EventSource` the registry uses. */
 export interface EventSourceLike {
@@ -94,6 +102,8 @@ export interface RegistryDeps {
   fetchSnapshot(agentId: AgentId): Promise<Snapshot>;
   ack(agentId: AgentId): Promise<void>;
   patchSidebar(patch: SidebarPatch): Promise<SidebarView>;
+  /** Asks the service worker for a new app version; a no-op without one. */
+  checkForUpdate(): void;
   document: Pick<
     Document,
     "visibilityState" | "hasFocus" | "addEventListener" | "removeEventListener"
@@ -124,6 +134,7 @@ function defaultRegistryDeps(): RegistryDeps {
     fetchSnapshot: getSnapshot,
     ack: ackAgent,
     patchSidebar,
+    checkForUpdate,
     document,
     window,
   };
@@ -162,6 +173,8 @@ export class LiveRegistry {
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** When the current stream last showed signs of life (open, message or ping). */
   private lastMessageAt = 0;
+  /** A stream was lost after a baseline: the next baseline checks for a new version. */
+  private streamLost = false;
   private onScreen: AgentId | undefined;
   private flushFrame: number | undefined;
   private flushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -360,6 +373,7 @@ export class LiveRegistry {
     es.addEventListener("ping", this.onPing);
     es.onerror = () => {
       this.flushEvents();
+      this.markLost();
       if (es.readyState === EVENT_SOURCE_CLOSED) {
         this.closeStream();
         this.setStreamState(this.failedState());
@@ -388,9 +402,19 @@ export class LiveRegistry {
         // absence means the agent is gone. A refetching store may be newer than the stream; its
         // snapshot tells.
         for (const [id, entry] of [...this.opened]) {
-          if (!entry.refetching && agents[id] === undefined) this.closeAgent(id);
+          if (entry.refetching) continue;
+          const agent = agents[id];
+          if (agent === undefined) this.closeAgent(id);
+          else if (agent.startedAt !== entry.store.getState().agent.startedAt) this.refetch(entry);
         }
+        useDrafts
+          .getState()
+          .prune((id) => agents[id] !== undefined || this.opened.get(id)?.refetching === true);
         this.setStreamState("live");
+        if (this.streamLost) {
+          this.streamLost = false;
+          this.deps.checkForUpdate();
+        }
         return;
       }
       case "event": {
@@ -542,8 +566,13 @@ export class LiveRegistry {
     const closed = this.es === null || this.es.readyState === EVENT_SOURCE_CLOSED;
     if (closed || Date.now() - this.lastMessageAt > STALE_AFTER_MS) {
       this.failures = 0;
+      this.markLost();
       this.reconnect();
     }
+  }
+
+  private markLost(): void {
+    if (this.live.getState().loaded) this.streamLost = true;
   }
 
   private readonly onPing = () => {
