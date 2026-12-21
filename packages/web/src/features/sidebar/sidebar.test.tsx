@@ -243,9 +243,14 @@ describe("Sidebar tree", () => {
     );
     await waitFor(() => expect(titles("project")).toEqual(["Past"]));
     expect(activeTitles()).toEqual(["Running"]);
-    const search = within(nav()).getByRole("button", { name: "Search or jump" });
+    const search = within(nav()).getByRole("button", { name: "Search" });
     // jsdom's user agent is neither Apple's nor Chrome's, and its window a tab.
-    expect(search).toHaveTextContent("Search or jump…Ctrl+Shift+P");
+    expect(search).toHaveAttribute("title", "Search (Ctrl+Shift+P)");
+    expect(search).toHaveTextContent("");
+    // Right before New conversation.
+    expect(search.nextElementSibling).toBe(
+      within(nav()).getByRole("button", { name: "New conversation" }),
+    );
     const user = userEvent.setup();
     await user.click(search);
     const palette = await screen.findByRole("dialog", { name: "Search or jump" });

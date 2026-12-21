@@ -28,7 +28,7 @@ import { FILTER_ICON, RowMeta } from "@/features/catalog/inbox-filter-ui";
 import { ConversationOpener, useOpenConversation } from "@/features/catalog/open-conversation";
 import { ProjectPicker } from "@/features/catalog/project-picker";
 import { useOpenAgent } from "@/features/catalog/use-open-agent";
-import { CommandKeys, useKeyboard } from "@/features/keyboard/keyboard-provider";
+import { commandKeysLabel, useKeyboard } from "@/features/keyboard/keyboard-provider";
 import { DeleteButton } from "@/features/sessions/delete-conversation";
 import {
   ListingGroupIcon,
@@ -110,23 +110,19 @@ function FilterChip({
   );
 }
 
-/**
- * The search button (mockup `.jump`): a pill with its icon and text on the rows' status and title
- * columns and the palette's keys at its end, opening the command palette.
- */
+/** Search: opens the command palette, its key in the title. */
 function SearchButton() {
   const { openPalette } = useKeyboard();
+  const keys = commandKeysLabel("palette.toggle");
   return (
-    <button
-      type="button"
-      aria-label="Search or jump"
+    <RoundButton
+      quiet
+      aria-label="Search"
+      title={keys === undefined ? "Search" : `Search (${keys})`}
       onClick={openPalette}
-      className="flex h-(--btn) min-w-0 flex-1 items-center gap-3 rounded-full bg-chip pr-3 pl-2 text-sm text-muted-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/50 hover:bg-[color-mix(in_oklab,var(--chip),var(--foreground)_6%)]"
     >
-      <SearchIcon aria-hidden className="size-(--ic-row) shrink-0" />
-      <span className="min-w-0 flex-1 truncate text-left">Search or jump…</span>
-      <CommandKeys id="palette.toggle" />
-    </button>
+      <SearchIcon />
+    </RoundButton>
   );
 }
 
@@ -354,7 +350,7 @@ function GroupSection({
 
 /**
  * The desktop sidebar (`docs/design/05-desktop.md`, "Sidebar"; mockup screen E), on the shell's
- * backdrop: the search button (the command palette) and New conversation (the project picker);
+ * backdrop: Search (the command palette) and New conversation (the project picker), right-aligned;
  * the four filter chips with their counts, as the phone inbox's tiles (`buildSidebarList`); then
  * Needs you, the rows needing input or failed; Active, the other live agents' rows; and the
  * overview's groups in their order with the rest: a plain folder's conversations under its
@@ -621,7 +617,7 @@ export function Sidebar({ actions }: { actions?: ReactNode }) {
       aria-label="Conversations"
       className="flex h-full min-h-0 flex-col pt-2 [--fs-row-meta:12px] [--fs-row-title:14px] [--row-pad-x:8px] [--row-pad-y:8px]"
     >
-      <div className="titlebar flex h-15 shrink-0 items-center gap-3 pr-(--titlebar-pad-right) pl-(--titlebar-pad-left) [--titlebar-pad-left:0.5rem] [--titlebar-pad-right:1rem]">
+      <div className="titlebar flex h-15 shrink-0 items-center justify-end gap-1 pr-(--titlebar-pad-right) pl-(--titlebar-pad-left) [--titlebar-pad-left:0.5rem] [--titlebar-pad-right:1rem]">
         <SearchButton />
         <RoundButton
           quiet

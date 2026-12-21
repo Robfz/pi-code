@@ -182,6 +182,8 @@ const leader = (key: string, code = `Key${key.toUpperCase()}`) => {
   press({ key, code });
 };
 const digit = (n: number) => leader(String(n), `Digit${n}`);
+const next = () => leader("]", "BracketRight");
+const previous = () => leader("[", "BracketLeft");
 
 async function at(router: ReturnType<typeof renderApp>, pathname: string) {
   await waitFor(() => expect(router.state.location.pathname).toBe(pathname));
@@ -254,13 +256,13 @@ describe("previous and next", () => {
     });
     await sidebarRow("Four");
     // p1 is last: wrapping to the first that opens, p4 (s5 is in a missing folder).
-    leader("n");
+    next();
     await at(router, "/agents/p4");
-    leader("n");
+    next();
     await at(router, "/agents/p1");
-    leader("p");
+    previous();
     await at(router, "/agents/p4");
-    leader("p");
+    previous();
     await at(router, "/agents/p1");
     expect(posts()).toEqual([]);
   });
@@ -270,10 +272,10 @@ describe("previous and next", () => {
     await screen.findByRole("heading", { name: "One" });
     folderBaseline();
     await sidebarRow("Four");
-    leader("p");
+    previous();
     await at(router, "/agents/p2");
     expect(posts()).toEqual([["/api/agents/p2/restart", {}]]);
-    leader("p");
+    previous();
     await at(router, "/agents/p3");
     expect(posts().at(-1)).toEqual(["/api/agents", { sessionFile: "/s/s3.jsonl" }]);
   });
@@ -291,12 +293,12 @@ describe("previous and next", () => {
     await screen.findByRole("heading", { name: "One" });
     folderBaseline();
     await sidebarRow("Four");
-    leader("p");
+    previous();
     await at(router, "/agents/p2");
-    leader("p");
+    previous();
     const three = await sidebarRow("Three");
     await waitFor(() => expect(within(three).getByRole("img", { name: "Working" })).toBeVisible());
-    leader("p");
+    previous();
     expect(router.history.location.pathname).toBe("/agents/p2");
     release();
     await at(router, "/agents/p3");
@@ -311,10 +313,10 @@ describe("previous and next", () => {
     await screen.findByText("No conversation open in proj");
     folderBaseline();
     await sidebarRow("Four");
-    leader("n");
+    next();
     await at(router, "/agents/p4");
     await router.navigate({ to: "/folder", search: { cwd: PROJ } });
-    leader("p");
+    previous();
     await at(router, "/agents/p1");
     expect(posts()).toEqual([]);
   });
@@ -331,8 +333,8 @@ describe("previous and next", () => {
       prs: {},
     });
     await sidebarRow("Two");
-    leader("n");
-    leader("p");
+    next();
+    previous();
     await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
     expect(router.history.location.pathname).toBe("/agents/p2");
     expect(posts()).toEqual([]);
@@ -348,8 +350,8 @@ describe("previous and next", () => {
     await screen.findByRole("navigation", { name: "Conversations" });
     folderBaseline();
     await screen.findAllByText("One");
-    leader("n");
-    leader("p");
+    next();
+    previous();
     // With no blocker, a navigation reaches the history synchronously; the router state lags.
     expect(router.history.location.pathname).toBe(path);
     // A restart or resume is a mutation, which reaches fetch only after a few microtasks.
@@ -361,8 +363,8 @@ describe("previous and next", () => {
     const router = renderApp("/settings");
     await screen.findByRole("navigation", { name: "Conversations" });
     baseline([exited]);
-    leader("n");
-    leader("p");
+    next();
+    previous();
     digit(1);
     expect(router.history.location.pathname).toBe("/settings");
   });
