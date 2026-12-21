@@ -47,11 +47,7 @@ async function renderApp(
   stubMatchMedia((query) => desktop && query === DESKTOP_QUERY);
   const agent = makeAgent({ id: "a1", ...(attached && { sessionFile: SESSION_FILE }) });
   const { calls } = stubFetch((call) => {
-    if (call.url === "/api/agents/a1/snapshot")
-      return [
-        200,
-        makeSnapshot({ agent, gitStatus: { branch: "main", dirty: false }, ...snapshot }),
-      ];
+    if (call.url === "/api/agents/a1/snapshot") return [200, makeSnapshot({ agent, ...snapshot })];
     if (call.url === "/api/agents/a1/rpc")
       return [200, { data: { text: "Build the thing", cancelled: false } }];
     if (call.url === "/api/agents/a1/git/diff")

@@ -1,4 +1,4 @@
-import type { GitFileDiff, GitStatus, PrAttachments } from "@pi-code/protocol";
+import type { GitFileDiff, PrAttachments } from "@pi-code/protocol";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
@@ -35,11 +35,7 @@ const SESSION_FILE = "/sessions/s.jsonl";
  * The page for `agentId`, its conversation with `prs` open, in a git repository unless
  * `gitStatus` is null.
  */
-async function renderScreen(
-  agentId = "a1",
-  prs: PrAttachments = {},
-  gitStatus: GitStatus | null = { branch: "main", dirty: false },
-) {
+async function renderScreen(agentId = "a1", prs: PrAttachments = {}, gitStatus?: null) {
   const store = hydratedStore({
     agent: makeAgent({ id: agentId, sessionFile: SESSION_FILE }),
     gitStatus,

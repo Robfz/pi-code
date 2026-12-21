@@ -39,7 +39,6 @@ const base = (): SessionCaches & { extra: { n: number } } => ({
   state,
   transcript: { entries: [entry("a", null)], leafId: "a" },
   stats: null,
-  gitStatus: null,
   extra: { n: 1 },
 });
 

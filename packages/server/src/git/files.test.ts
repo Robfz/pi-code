@@ -130,6 +130,7 @@ describe("walkFiles", () => {
         "pkg/src/lib.rs": "",
         ".venv/bin/python": "",
         "__pycache__/m.pyc": "",
+        "Library/Containers/app/data.plist": "",
       },
       plain,
     );

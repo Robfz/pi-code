@@ -28,7 +28,6 @@ function initialCaches(): SessionCaches {
     state: null,
     transcript: { entries: [], leafId: null },
     stats: null,
-    gitStatus: null,
   };
 }
 

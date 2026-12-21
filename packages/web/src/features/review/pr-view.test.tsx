@@ -80,10 +80,7 @@ async function renderTab(
     }
     return undefined;
   });
-  const store = hydratedStore({
-    agent: makeAgent({ id: "a1", sessionFile: SESSION }),
-    gitStatus: { branch: "main", dirty: false },
-  });
+  const store = hydratedStore({ agent: makeAgent({ id: "a1", sessionFile: SESSION }) });
   const rendered = await renderWithStore(<Panel />, store);
   act(() => rendered.registry.live.setState({ prs: { [SESSION]: prs } }));
   return { ...rendered, calls: fetched.calls };

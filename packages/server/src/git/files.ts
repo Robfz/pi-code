@@ -15,7 +15,11 @@ const SEARCH_LIMIT = 10;
 /** Git's binary heuristic: a NUL byte within the first 8000 bytes. */
 const BINARY_SNIFF_BYTES = 8000;
 
-/** Folders a walk outside git skips: VCS data, dependencies, virtualenvs, build output, caches. */
+/**
+ * Folders a walk outside git skips: VCS data, dependencies, virtualenvs, build output, caches,
+ * and macOS's `Library` (never project content; reading its app containers from the home
+ * folder triggers macOS privacy prompts).
+ */
 const SKIPPED_DIRS = new Set([
   ".git",
   "node_modules",
@@ -27,6 +31,7 @@ const SKIPPED_DIRS = new Set([
   "target",
   ".next",
   ".cache",
+  "Library",
 ]);
 /** The most files a walk outside git lists: the cwd may be as large as the home folder. */
 export const MAX_WALK_FILES = 20_000;
