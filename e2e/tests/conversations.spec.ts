@@ -62,7 +62,7 @@ test("desktop: a folder's rows open, switch, follow and delete its conversations
 
   // The search button opens the command palette, which finds conversations as you type; Escape
   // closes it.
-  await sidebar(page).getByRole("button", { name: "Search or jump" }).click();
+  await sidebar(page).getByRole("button", { name: "Search", exact: true }).click();
   const palette = page.getByRole("dialog", { name: "Search or jump" });
   await palette.getByRole("combobox", { name: "Search or jump" }).fill(first.prompt);
   const found = palette.getByRole("group", { name: "Conversations" }).getByRole("option");

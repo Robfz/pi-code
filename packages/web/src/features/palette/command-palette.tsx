@@ -24,8 +24,8 @@ import { useLive } from "@/store/context";
 import { matchCommands, PALETTE_COMMANDS, paletteIndex, searchPalette } from "./palette-model";
 
 /**
- * The command palette ("Search or jump", `docs/design/10-keyboard.md`): `palette.toggle` (⌘P in
- * the app window, ⇧⌘P in a tab) and the sidebar's search button open it. Mounted under
+ * The command palette ("Search or jump", `docs/design/10-keyboard.md`): `palette.toggle` (⌘K P,
+ * ⌘P in the app window, ⇧⌘P in a tab) and the sidebar's Search button open it. Mounted under
  * `KeyboardProvider`, which holds its open state, on every route and size.
  */
 export function CommandPalette() {

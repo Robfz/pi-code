@@ -90,6 +90,20 @@ describe("the leader", () => {
     expect(ran.mock.calls).toEqual([["goTo 1"], ["goTo 3"]]);
   });
 
+  it("takes ] by code, whatever the layout types there, and leaves N unbound", () => {
+    renderKeyboard();
+    press(leader);
+    expect(press({ key: "]", code: "BracketRight" })).toBe(false);
+    press(leader);
+    // German: + on that key, ] on AltGr+9.
+    press({ key: "+", code: "BracketRight", metaKey: true });
+    expect(ran.mock.calls).toEqual([["next"], ["next"]]);
+    press(leader);
+    expect(press({ key: "n", code: "KeyN" })).toBe(false);
+    expect(pill()).toHaveTextContent("⌘K N: not a command");
+    expect(ran).toHaveBeenCalledTimes(2);
+  });
+
   it("uses Ctrl+K on Windows and Linux", () => {
     stubUserAgent(USER_AGENTS.windowsEdge);
     renderKeyboard();
@@ -222,8 +236,8 @@ describe("the leader", () => {
     expect(press({ key: "c", code: "KeyC", ctrlKey: true })).toBe(false);
     expect(pill()).toHaveTextContent("⌘K ⌃C: not a command");
     press(leader);
-    expect(press({ key: "p", code: "KeyP" })).toBe(false);
-    expect(pill()).toHaveTextContent("⌘K P: not a command");
+    expect(press({ key: "ü", code: "BracketLeft" })).toBe(false);
+    expect(pill()).toHaveTextContent("⌘K [: not a command");
     expect(ran).not.toHaveBeenCalled();
   });
 
@@ -461,6 +475,52 @@ describe("the palette's key", () => {
     },
   );
 
+  it("is ⌘K P too, toggling the palette in a tab and the app context", () => {
+    renderKeyboard();
+    press(leader);
+    expect(press({ key: "p", code: "KeyP" })).toBe(false);
+    expect(palette()).toHaveTextContent("open");
+    press(leader);
+    expect(press({ key: "p", code: "KeyP" })).toBe(false);
+    expect(palette()).toHaveTextContent("closed");
+    stubMatchMedia((query) => query === APP_QUERY);
+    press(leader);
+    expect(press(cmdP)).toBe(false);
+    expect(palette()).toHaveTextContent("open");
+    expect(pill()).toBeNull();
+  });
+
+  it("closes the palette on ⌘K P, the one overlay open", () => {
+    renderKeyboard(<OpenPalette covered={false} />);
+    press(leader);
+    expect(press({ key: "p", code: "KeyP" })).toBe(false);
+    expect(pill()).toBeNull();
+    expect(palette()).toHaveTextContent("closed");
+  });
+
+  it("leaves the palette open under another overlay on ⌘K P, and says it's off", () => {
+    renderKeyboard(<OpenPalette covered />);
+    press(leader);
+    expect(press({ key: "p", code: "KeyP" })).toBe(false);
+    expect(pill()).toHaveTextContent("⌘K P is off while a dialog is open");
+    expect(palette()).toHaveTextContent("open");
+  });
+
+  it("doesn't open the palette over another overlay on ⌘K P", () => {
+    renderKeyboard(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Settings</DialogTitle>
+          <DialogDescription>Some dialog.</DialogDescription>
+        </DialogContent>
+      </Dialog>,
+    );
+    press(leader);
+    expect(press({ key: "p", code: "KeyP" })).toBe(false);
+    expect(pill()).toHaveTextContent("⌘K P is off while a dialog is open");
+    expect(palette()).toHaveTextContent("closed");
+  });
+
   it("is closed by Esc cancelling a pending leader", () => {
     stubMatchMedia((query) => query === APP_QUERY);
     renderKeyboard();
@@ -617,10 +677,10 @@ describe("help screen", () => {
         .getAllByRole("row")
         .map((row) => row.textContent),
     ).toEqual([
-      "Search or jump⌘P",
+      "Search or jump⌘K P⌘P",
       "New conversation⌘K C",
-      "Previous conversation⌘K P",
-      "Next conversation⌘K N",
+      "Previous conversation⌘K [",
+      "Next conversation⌘K ]",
       "Go to conversation 1–9⌘K 1–9⌘1–9",
     ]);
     expect(
@@ -637,7 +697,7 @@ describe("help screen", () => {
     await openHelp();
     expect(keysOf("Go to conversation 1–9")).toBe("⌘K 1–9");
     expect(keysOf("Toggle sidebar")).toBe("⌘K B⌘B");
-    expect(keysOf("Search or jump")).toBe("⇧⌘P");
+    expect(keysOf("Search or jump")).toBe("⌘K P⇧⌘P");
   });
 
   it("labels Ctrl on Windows and Linux", async () => {
@@ -651,7 +711,7 @@ describe("help screen", () => {
     expect(keysOf("New conversation")).toBe("Ctrl+K C");
     expect(keysOf("Go to conversation 1–9")).toBe("Ctrl+K 1–9Ctrl+1–9");
     expect(keysOf("Toggle sidebar")).toBe("Ctrl+K BCtrl+B");
-    expect(keysOf("Search or jump")).toBe("Ctrl+P");
+    expect(keysOf("Search or jump")).toBe("Ctrl+K PCtrl+P");
   });
 
   it("has the digit note under Safari rules, even in the app context", async () => {

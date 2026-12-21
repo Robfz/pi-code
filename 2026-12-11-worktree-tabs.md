@@ -81,7 +81,7 @@ Tabs today: `features/conversation/conversation-tabs.tsx`; sidebar: `features/si
 - [settled] Collapsed sidebar keeps Settings + Active conversations as a vertical numbered list (number = ⌘K 1-9 slot)
 - [settled] Collapsed numbers are tinted by status (input/failed/finished/idle colours); working shows the spinner style (`StatusMark`)
 - [settled] Collapsed sidebar also keeps the expand toggle and the connection indicator
-- [settled] ⌘K N/P cycle the current worktree/folder's tabs; ⌘K 1-9 jump to Active list positions
+- [settled] ⌘K ] / ⌘K [ cycle the current worktree/folder's tabs; ⌘K 1-9 jump to Active list positions
 - [settled] Remove header `RunState` ("Working · 2m") — tab spinner suffices
 - [settled] F11 `HomeBackButton` is a ‹ chevron at the far left of the header, mobile only (returns null on desktop), linking to `/` (Home: live agents + recent sessions); the sidebar has no Home link, so dropping it leaves Home unreachable from a mobile conversation
 - [settled] Keep the mobile `HomeBackButton`

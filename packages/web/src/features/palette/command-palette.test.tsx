@@ -113,8 +113,8 @@ describe("the command palette", () => {
     expect(group("Folders")).toBeUndefined();
     expect(options("Commands")).toEqual([
       "New conversation⌘KC",
-      "Previous conversation⌘KP",
-      "Next conversation⌘KN",
+      "Previous conversation⌘K[",
+      "Next conversation⌘K]",
       "Toggle sidebar⌘B",
       "Keyboard shortcuts⌘KH",
     ]);
@@ -278,11 +278,25 @@ describe("the command palette", () => {
     await waitFor(() => expect(palette()).toBeNull());
   });
 
+  it("opens and closes on ⌘K P", async () => {
+    renderApp();
+    await screen.findByRole("navigation", { name: "Conversations" });
+    const leader = { key: "k", code: "KeyK", metaKey: true };
+    press(leader);
+    press({ key: "p", code: "KeyP" });
+    await screen.findByRole("dialog", { name: "Search or jump" });
+    press(leader);
+    expect(press({ key: "p", code: "KeyP" })).toBe(false);
+    await waitFor(() => expect(palette()).toBeNull());
+    // No pill: the sidebar's connection is the one status left.
+    expect(screen.getByRole("status")).toHaveTextContent("Connected");
+  });
+
   it("opens from the sidebar's search button", async () => {
     renderApp();
     const nav = await screen.findByRole("navigation", { name: "Conversations" });
-    const button = within(nav).getByRole("button", { name: "Search or jump" });
-    expect(button).toHaveTextContent("Search or jump…⇧⌘P");
+    const button = within(nav).getByRole("button", { name: "Search" });
+    expect(button).toHaveAttribute("title", "Search (⇧⌘P)");
     await userEvent.setup().click(button);
     expect(await screen.findByRole("dialog", { name: "Search or jump" })).toBeInTheDocument();
   });

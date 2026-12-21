@@ -171,6 +171,8 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
       pending = false;
       setPill(null);
     };
+    /** The palette's own keys close it while nothing is over it; they open it over no overlay. */
+    const closesPalette = () => paletteShown.current && soleOverlay();
     const onKeyDown = (event: KeyboardEvent) => {
       // Chrome's autofill dispatches keydowns with no `key`.
       if (typeof event.key !== "string") return;
@@ -204,8 +206,7 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
         const handler = handlers.current.get(binding.command);
         if (!handler) return;
         const paletteKey = binding.command === "palette.toggle";
-        // The palette's own key closes it while nothing is over it; it opens over no overlay.
-        if (overlayOpen() && !(paletteKey && paletteShown.current && soleOverlay())) {
+        if (overlayOpen() && !(paletteKey && closesPalette())) {
           // The app window's ⌘P would print.
           if (paletteKey) event.preventDefault();
           return;
@@ -233,9 +234,12 @@ export function KeyboardProvider({ children }: { children: ReactNode }) {
           ? keymap.leader.get(key)
           : undefined;
       const handler = binding && handlers.current.get(binding.command);
+      const exempt =
+        binding?.command === "help.toggle" ||
+        (binding?.command === "palette.toggle" && closesPalette());
       if (!binding || !handler) {
         setPill({ kind: "unbound", key: keyLabel(event, platform) });
-      } else if (binding.command !== "help.toggle" && overlayOpen()) {
+      } else if (!exempt && overlayOpen()) {
         setPill({ kind: "off", key: keyLabel(event, platform) });
       } else {
         setPill(null);
@@ -381,12 +385,22 @@ export function ShortcutsButton({ className }: { className?: string }) {
 }
 
 /**
- * A command's keys in the current context, as `Kbd`s: its direct chord where it has one (listed
- * after the leader's keys), else its leader keys.
+ * A command's keys in the current context, each as labelled: its direct chord where it has one
+ * (listed after the leader's keys), else its leader keys.
  */
-export function CommandKeys({ id }: { id: CommandId }) {
+function keysOf(id: CommandId): string[] | undefined {
   const keymap = keymapFor(detectContext(), hasSafariRules());
-  const keys = shortcutsFor(id, keymap, detectPlatform()).at(-1);
+  return shortcutsFor(id, keymap, detectPlatform()).at(-1);
+}
+
+/** A command's keys in the current context as text, for a title: `⌘P`, `⌘K H`. */
+export function commandKeysLabel(id: CommandId): string | undefined {
+  return keysOf(id)?.join(" ");
+}
+
+/** A command's keys in the current context, as `Kbd`s. */
+export function CommandKeys({ id }: { id: CommandId }) {
+  const keys = keysOf(id);
   if (keys === undefined) return null;
   return (
     <span className="flex shrink-0 items-center gap-1">
