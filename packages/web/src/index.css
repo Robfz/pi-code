@@ -638,9 +638,10 @@
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
-/* A reference inside inline code takes the code chip's metrics. */
+/* A reference (and a PR's link chip) inside inline code takes the code chip's metrics. */
 .markdown code [data-code-ref],
-.markdown code [data-pr-ref] {
+.markdown code [data-pr-ref],
+.markdown code [data-pr-link] {
   padding: 0;
   background: none;
   font-size: inherit;
