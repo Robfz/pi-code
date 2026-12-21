@@ -202,10 +202,11 @@ describe("Sidebar tree", () => {
     );
     await within(nav()).findByText("Refactor catalog");
     expect(labels()).toEqual(["pi-code", "phoenix/phoenix", "Kepi/phoenix"]);
-    // Live agents' rows are under Active; each folder keeps its other conversations.
-    expect(titles("pi-code")).toEqual(["Refactor catalog"]);
+    // Live agents' rows are under Active, and in their folders too.
+    expect(activeTitles()).toEqual(["Desktop design doc", "Phoenix"]);
+    expect(titles("pi-code")).toEqual(["Desktop design doc", "Refactor catalog"]);
     expect(titles("phoenix/phoenix")).toEqual(["Old phoenix"]);
-    expect(titles("Kepi/phoenix")).toEqual([]);
+    expect(titles("Kepi/phoenix")).toEqual(["Phoenix"]);
     // The label's branch shows only beside a folder with a live agent.
     expect(within(folder("pi-code")).getByText("main")).toBeInTheDocument();
     expect(within(folder("phoenix/phoenix")).queryByText("stale")).toBeNull();
@@ -214,7 +215,7 @@ describe("Sidebar tree", () => {
       "/home/me/pi-code",
     );
     expect(within(nav()).queryByRole("region", { name: "Needs you" })).toBeNull();
-    // A folder whose conversations are all under Active keeps its label and "+".
+    // A folder whose conversations are all under Active keeps them, its label and "+".
     expect(
       within(folder("Kepi/phoenix")).getByRole("button", {
         name: "New conversation in Kepi/phoenix",
@@ -228,6 +229,8 @@ describe("Sidebar tree", () => {
     expect(design).not.toHaveTextContent("#42");
     expect(design).toHaveTextContent(/^Desktop design docmain · pi-code3m ago/);
     expect(within(design).getByRole("img", { name: "Idle" })).toBeInTheDocument();
+    // In its folder, its meta doesn't name the folder.
+    expect(row("pi-code", "Desktop design doc")).toHaveTextContent(/^Desktop design docmain3m ago/);
     expect(row("phoenix/phoenix", "Old phoenix")).toHaveTextContent(/^Old phoenixstale1h ago/);
     expect(opener("pi-code", "Refactor catalog").tagName).toBe("BUTTON");
     expect(
@@ -241,7 +244,7 @@ describe("Sidebar tree", () => {
       [makeAgent({ id: "a1", sessionName: "Running" })],
       [session({ file: "f", name: "Past", lastPromptAt: recent(1) })],
     );
-    await waitFor(() => expect(titles("project")).toEqual(["Past"]));
+    await waitFor(() => expect(titles("project")).toEqual(["Past", "Running"]));
     expect(activeTitles()).toEqual(["Running"]);
     const search = within(nav()).getByRole("button", { name: "Search" });
     // jsdom's user agent is neither Apple's nor Chrome's, and its window a tab.
@@ -268,7 +271,7 @@ describe("Sidebar tree", () => {
       within(group("project"))
         .getAllByRole("button", { name: /^Delete/ })
         .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["Delete Past (project)"]);
+    ).toEqual(["Delete Past (project)", "Delete Running (project)"]);
     expect(
       within(activeRow("Running")).getByRole("button", { name: "Delete Running (project)" }),
     ).toBeInTheDocument();
@@ -278,7 +281,7 @@ describe("Sidebar tree", () => {
     );
   });
 
-  it("lists the rows needing input or failed under Needs you first, and only there", async () => {
+  it("lists the rows needing input or failed under Needs you first, and in their groups", async () => {
     await renderSidebar();
     baseline(
       [
@@ -308,8 +311,14 @@ describe("Sidebar tree", () => {
     expect(within(asks as HTMLElement).getByText("Waiting for you")).toHaveClass(
       "text-status-input-text",
     );
-    expect(titles("alpha")).toEqual(["Past"]);
-    // Answered, the live row moves to Active.
+    // Each stays in its folder too, a folder whose only row needs the user included.
+    expect(titles("alpha")).toEqual(["Asks", "Busy", "Past"]);
+    expect(titles("beta")).toEqual(["Broke"]);
+    expect(titles("gamma")).toEqual(["Lonely"]);
+    // In its folder, its meta doesn't name the folder.
+    expect(row("alpha", "Asks")).toHaveTextContent("Waiting for you");
+    expect(row("alpha", "Asks")).not.toHaveTextContent("· alpha");
+    // Answered, the live row moves to Active, staying in its folder.
     act(() =>
       FakeEventSource.latest().send({
         type: "agent",
@@ -318,7 +327,7 @@ describe("Sidebar tree", () => {
     );
     await waitFor(() => expect(activeTitles()).toEqual(expect.arrayContaining(["Asks", "Busy"])));
     expect(needsTitles()).not.toContain("Asks");
-    expect(titles("alpha")).toEqual(["Past"]);
+    expect(titles("alpha")).toEqual(["Asks", "Busy", "Past"]);
   });
 
   it("filters by status with the chips, counting as the inbox tiles; the selected one returns to All", async () => {
@@ -354,14 +363,20 @@ describe("Sidebar tree", () => {
     expect(within(nav()).queryByRole("region", { name: "Needs you" })).toBeNull();
     expect(within(nav()).queryByRole("region", { name: "Active" })).toBeNull();
 
-    // Active keeps the filter's rows; folders left empty drop.
+    // Active keeps the filter's rows, and their folders keep them too; folders left empty drop.
     await user.click(chip(/^Working/));
     expect(activeTitles()).toEqual(["Busy"]);
-    expect(within(nav()).queryByRole("list", { name: "Folders" })).toBeNull();
+    expect(labels()).toEqual(["alpha"]);
+    expect(titles("alpha")).toEqual(["Busy"]);
+    // Counted once each, listed twice or not.
+    expect(chip(/^Working/)).toHaveAccessibleName("Working, 1");
+    expect(chip(/^All/)).toHaveAccessibleName("All, 6");
 
     await user.click(chip(/^Needs you/));
     expect(needsTitles()).toEqual(expect.arrayContaining(["Asks", "Broke"]));
-    expect(within(nav()).queryByRole("list", { name: "Folders" })).toBeNull();
+    expect(labels()).toEqual(["alpha", "beta"]);
+    expect(titles("alpha")).toEqual(["Asks"]);
+    expect(titles("beta")).toEqual(["Broke"]);
 
     // Tapping the selected chip returns to All.
     await user.click(chip(/^Needs you/));
@@ -449,8 +464,8 @@ describe("Sidebar tree", () => {
       { collapsed: ["/home/me/alpha", "/home/me/beta", "/home/me/gamma"] },
     );
     await waitFor(() => expect(labels()).toHaveLength(3));
-    // Working and Needs input are under Active and Needs you, not behind the collapsed label.
-    expect(marks("alpha")).toEqual([]);
+    // Its rows under Active and Needs you are behind the collapsed label too.
+    expect(marks("alpha")).toEqual(["Working", "Needs input"]);
     expect(marks("beta")).toEqual(["Finished"]);
     expect(marks("gamma")).toEqual([]);
     expect(rows("beta")).toEqual([]);
@@ -621,17 +636,18 @@ describe("Sidebar plain folders", () => {
         session({ file: "gp", cwd: gone, name: "Past", missing: true }),
       ],
     );
-    await waitFor(() => expect(titles("gone")).toEqual(["Past"]));
+    await waitFor(() => expect(titles("gone")).toEqual(["Live", "Past"]));
     expect(within(folder("gone")).getByText("missing")).toBeVisible();
     expect(within(folder("gone")).queryAllByRole("button")).toEqual([]);
     expect(activeRow("Live").firstElementChild).toHaveAttribute("href", "/agents/live");
+    expect(opener("gone", "Live")).toHaveAttribute("href", "/agents/live");
     expect(opener("gone", "Past")).toBeDisabled();
     expect(
       within(row("gone", "Past")).getByRole("button", { name: "Delete Past (gone)" }),
     ).toBeEnabled();
   });
 
-  it("highlight the open conversation's row under Active", async () => {
+  it("highlight the open conversation's row under Active and in its folder", async () => {
     await renderSidebar("/agents/a1");
     baseline([
       makeAgent({ id: "a1", cwd: "/home/me/alpha", sessionName: "A one" }),
@@ -642,6 +658,9 @@ describe("Sidebar plain folders", () => {
     );
     expect(activeRow("A one").className).toMatch(/var\(--brand\)/);
     expect(activeRow("A two").firstElementChild).not.toHaveAttribute("aria-current");
+    expect(opener("alpha", "A one")).toHaveAttribute("aria-current", "page");
+    expect(row("alpha", "A one").className).toMatch(/var\(--brand\)/);
+    expect(opener("alpha", "A two")).not.toHaveAttribute("aria-current");
   });
 
   it("highlight the open conversation's row, and a collapsed folder's header holding it", async () => {
@@ -838,9 +857,10 @@ describe("Sidebar with layout repos", () => {
     expect(titles("pi-code")[0]).toBe("Notes on the layout");
     expect(titles("main")).toEqual(["Release checklist"]);
     expect(titles("old-spike")).toEqual(["Try the thing"]);
-    // A live agent's row is under Active, labelled with the repo; its checkout stays.
-    expect(titles("worktree-support")).toEqual([]);
+    // A live agent's row is under Active, labelled with the repo, and under its checkout too.
     expect(activeRow("Design worktrees")).toHaveTextContent("wt · pi-code");
+    expect(titles("worktree-support")).toEqual(["Design worktrees"]);
+    expect(row("worktree-support", "Design worktrees")).not.toHaveTextContent("· pi-code");
     // Expanded, the rows carry the marks.
     expect(marks("pi-code")).toEqual([]);
     expect(
@@ -911,7 +931,7 @@ describe("Sidebar with layout repos", () => {
     await waitFor(() => expect(labels()).toEqual(["pi-code", "dotfiles"]));
     expect(patches(calls)).toEqual([{ collapsed: { [R]: true } }]);
     // Collapsed, it shows the marks of every folder's listed rows.
-    expect(marks("pi-code")).toEqual(["Finished"]);
+    expect(marks("pi-code")).toEqual(["Working", "Finished"]);
   });
 
   it("spins a collapsed label while a restart runs in one of its hidden checkouts", async () => {
@@ -937,12 +957,37 @@ describe("Sidebar with layout repos", () => {
       { collapsed: [R] },
     );
     await waitFor(() => expect(labels()).toEqual(["pi-code"]));
-    expect(marks("pi-code")).toEqual([]);
+    expect(marks("pi-code")).toEqual(["Failed"]);
     const held = holdFetch((input) => String(input).includes("/restart"));
     const crashed = within(needsYou()).getAllByTestId("sidebar-row")[0] as HTMLElement;
     await userEvent.setup().click(crashed.firstElementChild as HTMLElement);
     await waitFor(() => expect(marks("pi-code")[0]).toBe("Working"));
     held[0]?.();
+  });
+
+  it("lists a checkout's row needing the user under Needs you and under the checkout", async () => {
+    await renderSidebar();
+    baseline(
+      [
+        makeAgent({
+          id: "x",
+          cwd: `${R}/worktree-support`,
+          sessionName: "Crashed",
+          attention: "failed",
+          layout: layout("worktree"),
+        }),
+      ],
+      [session({ file: "mf", cwd: `${R}/main`, layout: layout("main") })],
+    );
+    await waitFor(() => expect(needsTitles()).toEqual(["Crashed"]));
+    expect(titles("worktree-support")).toEqual(["Crashed"]);
+    expect(within(nav()).queryByRole("region", { name: "Active" })).toBeNull();
+    expect(chip(/^Needs you/)).toHaveAccessibleName("Needs you, 1");
+    await userEvent.setup().click(chip(/^Needs you/));
+    expect(needsTitles()).toEqual(["Crashed"]);
+    expect(labels()).toEqual(["pi-code", "worktree-support"]);
+    expect(titles("worktree-support")).toEqual(["Crashed"]);
+    expect(chip(/^Needs you/)).toHaveAccessibleName("Needs you, 1");
   });
 
   it("toggles a repo header without legacy conversations from its title", async () => {
@@ -1013,13 +1058,14 @@ describe("Sidebar with layout repos", () => {
     });
     baseline(agents, [legacy], { [`${solo}/main`]: "trunk" });
     await waitFor(() => expect(labels()).toEqual(["atlas", "main"]));
-    expect(titles("main")).toEqual([]);
+    expect(titles("main")).toEqual(["Atlas"]);
     expect(activeTitles()).toEqual(["Atlas"]);
 
     // Its legacy conversation deleted: no main row, the repo's label takes main's branch and "+".
     act(() => FakeEventSource.latest().send({ type: "catalog", sessions: [] }));
     await waitFor(() => expect(labels()).toEqual(["atlas"]));
     expect(activeTitles()).toEqual(["Atlas"]);
+    expect(titles("atlas")).toEqual(["Atlas"]);
     expect(within(folder("atlas")).getByText("trunk")).toBeVisible();
     expect(within(folder("atlas")).getByRole("button", { name: "Pin atlas" })).toBeVisible();
     expect(

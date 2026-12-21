@@ -1,7 +1,7 @@
 /**
  * The desktop sidebar's list (`docs/design/05-desktop.md`, "Sidebar"): the overview's groups
- * under the phone inbox's four filters (`tileOf`), with the rows needing the user under "Needs
- * you" first, then the live agents' rows under "Active".
+ * under the phone inbox's four filters (`tileOf`), with the rows needing the user also listed
+ * under "Needs you" first, then the live agents' rows under "Active".
  */
 
 import { compareRecency } from "@pi-code/protocol";
@@ -21,20 +21,29 @@ import type { SidebarGroup, SidebarRow } from "./sidebar-model";
 export interface SidebarListGroup {
   /** The overview's group, unfiltered: its structure, labels, folders and marks. */
   group: SidebarGroup;
-  /** The rows shown under the group itself: a folder's, or a repo's container's. */
+  /**
+   * The rows shown under the group itself: a folder's, or a repo's container's. Every row the
+   * filter keeps, those under Needs you and Active included.
+   */
   items: InboxRow[];
-  /** A repo's checkouts shown, each with the rows it shows. */
+  /** A repo's checkouts shown, each with the rows it shows (as `items`). */
   worktrees: { worktree: WorktreeGroup<SidebarRow>; items: InboxRow[] }[];
 }
 
 export interface SidebarList {
-  /** Rows needing input or failed, most recent first, each with its group's label. */
+  /**
+   * Rows needing input or failed, most recent first, each with its group's label; each also
+   * listed in its group.
+   */
   needs: InboxRow[];
-  /** The other live agents' rows, most recent first, each with its group's label. */
+  /**
+   * The other live agents' rows, most recent first, each with its group's label; each also
+   * listed in its group.
+   */
   active: InboxRow[];
   /** The groups with the rows they show; see `buildSidebarList`. */
   groups: SidebarListGroup[];
-  /** Each filter's rows, before the filter applies. */
+  /** Each filter's rows, before the filter applies, each row counted once. */
   counts: FilterCounts;
   /** A filter other than All applies. */
   filtering: boolean;
@@ -49,11 +58,11 @@ export function nestsCheckouts(group: RepoGroup<SidebarRow>): boolean {
 }
 
 /**
- * The sidebar's list of `groups` (`overviewGroups`): rows the filter keeps, each in one place: a
- * row needing the user (Needs input or Failed) under Needs you, another live agent's under
- * Active, every other one in its group. Groups keep their order and structure, even left without
- * rows; while a filter applies, a folder, checkout or repo showing none drops out. `statusOf` is
- * the row's status (`agentStatus`, with its resume or restart pending).
+ * The sidebar's list of `groups` (`overviewGroups`): every row the filter keeps, in its group;
+ * a row needing the user (Needs input or Failed) also under Needs you, another live agent's also
+ * under Active, as shortcuts. Groups keep their order and structure, even without rows; while a
+ * filter applies, a folder, checkout or repo showing none drops out. `statusOf` is the row's
+ * status (`agentStatus`, with its resume or restart pending).
  */
 export function buildSidebarList(
   groups: readonly SidebarGroup[],
@@ -69,7 +78,7 @@ export function buildSidebarList(
   const needs: InboxRow[] = [];
   const active: InboxRow[] = [];
   const filtering = filter !== "all";
-  /** The rows of `rows` shown in their group, counting and collecting Needs you and Active. */
+  /** The rows of `rows` the filter keeps, counting them and collecting Needs you and Active. */
   const keep = (rows: readonly SidebarRow[], folder: string) => {
     const kept: InboxRow[] = [];
     for (const row of rows) {
@@ -78,7 +87,7 @@ export function buildSidebarList(
       if (filter !== "all" && tile !== filter) continue;
       if (tile === "input") needs.push({ row, status, folder });
       else if (row.agent !== undefined && isLive(row.agent)) active.push({ row, status, folder });
-      else kept.push({ row, status });
+      kept.push({ row, status });
     }
     return kept;
   };
