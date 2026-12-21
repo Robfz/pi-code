@@ -30,7 +30,7 @@ Tabs today: `features/conversation/conversation-tabs.tsx`; sidebar: `features/si
 
 ## Sidebar
 - [settled] Holds the repo/worktree/folder tree + Active conversations area — conversations leave the tree
-- [settled] Search input removed from the sidebar; search code kept for a future command palette (out of scope)
+- [settled] Search input removed from the sidebar; search lives in the command palette, which the sidebar's search button opens
 - [settled] Footer holds the connection indicator, an "Open folder" button (project picker) next to Settings, and the Settings icon
 - [settled] F12 Desktop has no route back to `/` from a conversation; without the sidebar "+", the project picker (new repo/folder) is reachable only via ⌘K C
 - [settled] Keep a mouse entry to the project picker (open a new folder/repo) — needed per F12

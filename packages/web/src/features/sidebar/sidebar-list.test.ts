@@ -75,8 +75,7 @@ const groups = buildSidebarGroups({
 });
 
 const statusOf = (row: SidebarRow) => agentStatus(row.agent);
-const list = (filter: InboxFilter = "all", query = "") =>
-  buildSidebarList(groups, { filter, query, statusOf });
+const list = (filter: InboxFilter = "all") => buildSidebarList(groups, { filter, statusOf });
 /** Each group's rows by key, a repo's per folder (its container, then each checkout). */
 const shape = (shown: SidebarListGroup[]) =>
   shown.map(({ group, items, worktrees }) =>
@@ -125,11 +124,11 @@ describe("buildSidebarList", () => {
       ],
       sessions: [],
     });
-    const all = buildSidebarList(solo, { filter: "all", query: "", statusOf });
+    const all = buildSidebarList(solo, { filter: "all", statusOf });
     expect(all.needs.map((item) => item.row.key)).toEqual(["ask"]);
     expect(all.active.map((item) => item.row.key)).toEqual(["busy"]);
     expect(shape(all.groups)).toEqual([["solo", []]]);
-    const working = buildSidebarList(solo, { filter: "working", query: "", statusOf });
+    const working = buildSidebarList(solo, { filter: "working", statusOf });
     expect(working.active.map((item) => item.row.key)).toEqual(["busy"]);
     expect(working.groups).toEqual([]);
   });
@@ -150,25 +149,8 @@ describe("buildSidebarList", () => {
     expect(list("done").counts).toEqual(list().counts);
   });
 
-  it("searches titles, counting only what the search keeps", () => {
-    const found = list("all", "o");
-    expect(found.needs.map((item) => item.row.key)).toEqual(["fail"]);
-    expect(found.active).toEqual([]);
-    expect(shape(found.groups)).toEqual([
-      ["alpha", ["old"]],
-      ["beta", ["done"]],
-    ]);
-    expect(found.counts).toEqual({ all: 3, working: 0, input: 1, done: 1 });
-    expect(shape(list("all", "  LOGIN ").groups)).toEqual([["alpha", ["old"]]]);
-    expect(list("all", "idle").active.map((item) => item.row.key)).toEqual(["idle"]);
-    expect(list("all", "idle").groups).toEqual([]);
-    expect(list("all", "nothing like it").groups).toEqual([]);
-  });
-
-  it("says whether a filter or search applies", () => {
+  it("says whether a filter applies", () => {
     expect(list().filtering).toBe(false);
-    expect(list("all", "   ").filtering).toBe(false);
-    expect(list("all", "o").filtering).toBe(true);
     expect(list("done").filtering).toBe(true);
   });
 

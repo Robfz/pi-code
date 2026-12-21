@@ -60,13 +60,16 @@ test("desktop: a folder's rows open, switch, follow and delete its conversations
   await expect(row(first)).toBeVisible();
   await expect(row(second)).toBeVisible();
 
-  // The search field filters the rows by title as you type; Escape clears it.
-  const search = sidebar(page).getByRole("searchbox", { name: "Search conversations" });
-  await search.fill(first.prompt);
-  await expect(row(first)).toBeVisible();
-  await expect(row(second)).toHaveCount(0);
-  await search.press("Escape");
-  await expect(row(second)).toBeVisible();
+  // The search button opens the command palette, which finds conversations as you type; Escape
+  // closes it.
+  await sidebar(page).getByRole("button", { name: "Search or jump" }).click();
+  const palette = page.getByRole("dialog", { name: "Search or jump" });
+  await palette.getByRole("combobox", { name: "Search or jump" }).fill(first.prompt);
+  const found = palette.getByRole("group", { name: "Conversations" }).getByRole("option");
+  await expect(found.filter({ hasText: first.prompt })).toBeVisible();
+  await expect(found.filter({ hasText: second.prompt })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(palette).toBeHidden();
 
   /** A live agent's link, under Active. */
   const link = (agentId: string) => activeRow(page, agentId).getByRole("link");

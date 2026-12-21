@@ -4,7 +4,6 @@ import { groupPath } from "@/features/catalog/listing-groups";
 import { makeAgent } from "@/test/fixtures";
 import {
   activeRows,
-  agentMatches,
   allRows,
   buildSidebarGroups,
   folderOf,
@@ -124,24 +123,13 @@ describe("buildSidebarGroups", () => {
     expect(groups.map((g) => g.label)).toEqual(["a/tool", "z/tool", "b/tool"]);
   });
 
-  it("adds no empty pinned repo to search results", () => {
-    const groups = buildSidebarGroups({
-      agents: [],
-      sessions: [],
-      pinned: ["/home/me/repo"],
-      query: "x",
-    });
-    expect(groups).toEqual([]);
-  });
-
-  it("shows each repo's main checkout, even empty, except in search results", () => {
+  it("shows each repo's main checkout, even empty", () => {
     const repo = "/home/me/pi-code";
     const pinned = "/home/me/tool";
     const sessions = [
       session({
         file: "w1",
         cwd: `${repo}/wt`,
-        firstMessage: "match",
         layout: { repo, role: "worktree", main: `${repo}/main`, worktrees: repo },
       }),
     ];
@@ -155,16 +143,6 @@ describe("buildSidebarGroups", () => {
         [`${repo}/main`, 0],
         [`${repo}/wt`, 1],
       ],
-    ]);
-    const found = buildSidebarGroups({
-      agents: [],
-      sessions,
-      pinned: [pinned],
-      mains,
-      query: "match",
-    });
-    expect(found.map((g) => g.kind === "repo" && g.worktrees.map((w) => w.cwd))).toEqual([
-      [`${repo}/wt`],
     ]);
   });
 
@@ -343,40 +321,6 @@ describe("hiddenMarks", () => {
   });
 });
 
-describe("agentMatches", () => {
-  it("matches the displayed title and cwd path, ignoring case", () => {
-    const row = { cwd: "/home/me/Phoenix", title: "Desktop Design" };
-    expect(agentMatches(row, "phoe")).toBe(true);
-    expect(agentMatches(row, "home/me")).toBe(true);
-    expect(agentMatches(row, "design")).toBe(true);
-    expect(agentMatches(row, "kepi")).toBe(false);
-  });
-});
-
-describe("buildSidebarGroups with a query", () => {
-  it("filters agents on their displayed title, including one taken from their session", () => {
-    const groups = buildSidebarGroups({
-      agents: [
-        makeAgent({ id: "a1", cwd: "/x", sessionFile: "f1" }),
-        makeAgent({ id: "a2", cwd: "/x", sessionName: "Other" }),
-      ],
-      sessions: [],
-      known: [session({ file: "f1", firstMessage: "Fix the design" })],
-      query: "design",
-    });
-    expect(groups.flatMap((g) => g.items.map((r) => r.key))).toEqual(["a1"]);
-  });
-
-  it("never shows a session held by an agent the query hides", () => {
-    const groups = buildSidebarGroups({
-      agents: [makeAgent({ id: "a1", cwd: "/x", sessionName: "Unrelated", sessionFile: "held" })],
-      sessions: [session({ file: "held", name: "Phoenix match" })],
-      query: "phoenix",
-    });
-    expect(groups).toEqual([]);
-  });
-});
-
 describe("activeRows", () => {
   const repo = "/home/me/pi-code";
   const wt = (missing = false) => ({
@@ -458,7 +402,7 @@ describe("activeRows", () => {
     ]);
   });
 
-  it("titles rows like the groups and follows the search query", () => {
+  it("titles rows like the groups", () => {
     const agents = [
       makeAgent({ id: "a1", sessionFile: "f1" }),
       makeAgent({ id: "a2", sessionName: "Other" }),
@@ -467,9 +411,6 @@ describe("activeRows", () => {
     expect(active({ agents, sessions: known }).map((r) => r.title)).toEqual([
       "Fix the design",
       "Other",
-    ]);
-    expect(active({ agents, sessions: [], known, query: "design" }).map((r) => r.key)).toEqual([
-      "a1",
     ]);
   });
 

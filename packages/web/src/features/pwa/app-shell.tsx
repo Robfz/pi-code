@@ -8,6 +8,7 @@ import {
   useCommand,
 } from "@/features/keyboard/keyboard-provider";
 import { ShellCommands } from "@/features/keyboard/shell-commands";
+import { CommandPalette } from "@/features/palette/command-palette";
 import { DeleteConversationProvider } from "@/features/sessions/delete-conversation";
 import { Sidebar } from "@/features/sidebar/sidebar";
 import { SidebarStrip } from "@/features/sidebar/sidebar-strip";
@@ -30,7 +31,7 @@ function SidebarCommand({ onToggle }: { onToggle(): void }) {
  * Root layout: offline banner, badge sync, service-worker messages and launch-queue routing around
  * every screen. Hosts the worktree dialogs and sheet (`WorktreeActionsProvider`), the Delete
  * dialog (`DeleteConversationProvider`) and, inside them, the keyboard shortcuts
- * (`KeyboardProvider`, `ShellCommands`, and on desktop `sidebar.toggle`).
+ * (`KeyboardProvider`, `ShellCommands`, the command palette, and on desktop `sidebar.toggle`).
  *
  * Desktop (≥1024px, mockup screen E): the sidebar sits on the backdrop at the left, toggled for the
  * rest of the tab's life between its 280px docked width and a strip (`SidebarStrip`); the screens
@@ -76,6 +77,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <DeleteConversationProvider>
         <KeyboardProvider>
           <ShellCommands />
+          <CommandPalette />
           {desktop && (
             <SidebarCommand
               onToggle={() => {
