@@ -31,8 +31,15 @@ const gitPatch = () => `diff --git a/notes.txt b/notes.txt\nindex 1..2 100644\n$
 /** The conversation's session file, which `prs` may give open PRs. */
 const SESSION_FILE = "/sessions/s.jsonl";
 
-async function renderScreen(agentId = "a1", prs: PrAttachments = {}) {
-  const store = hydratedStore({ agent: makeAgent({ id: agentId, sessionFile: SESSION_FILE }) });
+/**
+ * The page for `agentId`, its conversation with `prs` open, in a git repository unless
+ * `gitStatus` is null.
+ */
+async function renderScreen(agentId = "a1", prs: PrAttachments = {}, gitStatus?: null) {
+  const store = hydratedStore({
+    agent: makeAgent({ id: agentId, sessionFile: SESSION_FILE }),
+    gitStatus,
+  });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const registry = new LiveRegistry(client);
   registry.live.setState({ prs });
@@ -207,10 +214,16 @@ describe("DiffScreen", () => {
     expect(within(large).getByText(/too large to show here/)).toBeInTheDocument();
   });
 
-  it("not a git repository", async () => {
-    stubFetch(() => [404, { error: { code: "not_a_git_repo", message: "Not a git repository" } }]);
-    await renderScreen();
-    expect(await screen.findByText("This project isn't a git repository.")).toBeInTheDocument();
+  it("outside a git repository, shows Files with Changes disabled", async () => {
+    const { calls } = stubFetch(() => [200, { files: [] }]);
+    await renderScreen("a1", {}, null);
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveAttribute("aria-selected", "true");
+    const changes = screen.getByRole("tab", { name: "Changes" });
+    expect(changes).toHaveAttribute("aria-disabled", "true");
+    expect(changes).toHaveAttribute("title", "Not a git repository");
+    await userEvent.setup().click(changes);
+    expect(screen.getByRole("combobox", { name: "Search files" })).toBeInTheDocument();
+    expect(urls(calls).filter((url) => url.endsWith("/git/diff"))).toEqual([]);
   });
 
   it("clean working tree, refresh refetches", async () => {

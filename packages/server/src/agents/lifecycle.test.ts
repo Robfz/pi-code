@@ -564,6 +564,18 @@ describe("git status in the pipeline", () => {
     expect(calls).toBe(1);
   });
 
+  it("is absent from the snapshot while it can't be read", async () => {
+    const h = await start({
+      pipeline: {
+        gitStatus: async () => {
+          throw new Error("git timed out");
+        },
+      },
+    });
+    const a = await openReady(h, { cwd: h.project });
+    expect((await h.snapshot(a.id)).gitStatus).toBeUndefined();
+  });
+
   it("is in the snapshot and refreshed after turn_end", async () => {
     const h = await start({ pipeline: { gitDebounceMs: 30 } });
     const git = (...args: string[]) => execFileSync("git", args, { cwd: h.project });

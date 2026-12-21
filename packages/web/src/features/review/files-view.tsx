@@ -7,11 +7,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { FileIcon } from "lucide-react";
 import { Command, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { errorMessage, isApiRequestError, searchFiles } from "@/lib/api";
+import { errorMessage, searchFiles } from "@/lib/api";
 import { queryKeys } from "@/lib/query-client";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { FileViewer } from "./file-viewer";
-import { NotARepo, retryServerErrors } from "./query-states";
+import { retryServerErrors } from "./query-states";
 import { useReview, useReviewStore } from "./review-state";
 
 /** Delay before the search field queries `GET files`. */
@@ -28,14 +28,13 @@ function FileSearch({ agentId, query }: { agentId: string; query: string }) {
   const q = useDebouncedValue(query.trim(), FILE_SEARCH_DEBOUNCE_MS);
   const search = useQuery({
     queryKey: queryKeys.fileSearch(agentId, q),
-    queryFn: () => searchFiles(agentId, q),
+    // The signal aborts a search the next keystroke supersedes, ending its walk on the server.
+    queryFn: ({ signal }) => searchFiles(agentId, q, signal),
     enabled: q !== "",
     refetchOnWindowFocus: false,
     retry: retryServerErrors,
     placeholderData: (previous) => previous,
   });
-
-  if (isApiRequestError(search.error, "not_a_git_repo")) return <NotARepo />;
 
   const files = q === "" ? [] : (search.data ?? []);
   let status: string | null = null;

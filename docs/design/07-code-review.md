@@ -76,16 +76,18 @@ interface GitBranchesResponse {
 
 `searchFiles(cwd, q)` (`git/files.ts`):
 
-- The candidates are `git ls-files --cached --others --exclude-standard -z` run in the cwd: tracked plus untracked files that aren't ignored, cwd-relative, deduplicated, without nested-repo entries (ending in `/`). They are listed on every request, with no cache.
+- The candidates (`listProjectFiles`) are listed on every request, with no cache, cwd-relative:
+  - Inside a work tree: `git ls-files --cached --others --exclude-standard -z` run in the cwd: tracked plus untracked files that aren't ignored, deduplicated, without nested-repo entries (ending in `/`).
+  - Outside one (`gitTopLevel(cwd)` is null): `walkFiles(cwd)`, a walk of the cwd with `readdir`. It skips folders named `.git`, `node_modules`, `.venv`, `venv`, `__pycache__`, `dist`, `build`, `target`, `.next`, `.cache` and `Library` (`SKIPPED_DIRS`; macOS's `Library` is never project content, and reading its app containers from the home folder triggers macOS privacy prompts) and folders it can't read, doesn't follow symlinked folders (so it neither loops nor leaves the cwd), lists symlinks to files, and stops at 20,000 files (`MAX_WALK_FILES`): the cwd may be as large as the home folder. It goes breadth-first, so the cap keeps shallow files over deep ones, and ends early once the request is aborted (the client's search passes react-query's signal, aborted once a newer query replaces it). `.gitignore` files aren't read there.
 - Scoring uses `fuzzysort` (server dependency, `^4`) with keys path and basename: `go(q, targets, { keys: [path, basename], limit: 10, threshold: 0, scoreFn: (r) => (r[1].score > 0 ? 1 + r[1].score : r[0].score) })`. Scores are 0–1 and an unmatched key scores 0, so every file whose basename matches ranks above every file matched only across directories (F16).
 - `q` is trimmed. An empty `q` → `{ files: [] }`; over 200 characters → `400 invalid_body`.
-- → `200 { files: string[] }`, best first, at most 10. Outside a work tree → `404 not_a_git_repo`.
+- → `200 { files: string[] }`, best first, at most 10, inside a work tree or not.
 
 ### `GET /api/agents/:id/files/content?path=<path>`
 
 `readProjectFile(cwd, path)` (`git/files.ts`) reads the working-tree copy:
 
-- `path` is cwd-relative or absolute and is resolved against the cwd; an empty or missing `path` → `400 invalid_body`. Its realpath must be inside `realpath(cwd)`, else `400 invalid_body` "outside the project", which covers `..` and symlinks leading out. Missing, or not a regular file → `404 file_not_found`. Outside a work tree → `404 not_a_git_repo`.
+- `path` is cwd-relative or absolute and is resolved against the cwd; an empty or missing `path` → `400 invalid_body`. Its realpath must be inside `realpath(cwd)`, else `400 invalid_body` "outside the project", which covers `..` and symlinks leading out. Missing, or not a regular file → `404 file_not_found`. It works outside a work tree too; only a read at a commit (`rev`, [`10-pr-review.md`](10-pr-review.md)) answers `404 not_a_git_repo` there.
 - The diff's limits apply: over 1 MB → `tooLarge`, no content. A NUL byte in the first 8000 bytes (git's heuristic) → `binary`, no content. Otherwise the content is decoded as UTF-8.
 
 ```ts
@@ -291,10 +293,16 @@ R  docs/old.md → docs/new.md
 `FilesView` (`features/review/files-view.tsx`) shows the search, or the viewer once a file is open:
 
 - **Search**: the cmdk `Command` with `shouldFilter={false}`. The input is debounced 250 ms (`useDebouncedValue`), as the project picker's path field, and queries `GET files?q=` (`["agent", id, "files", q]`). It shows up to 10 results, the basename in front and the directory muted, picked with the arrow keys and Enter or a tap. An empty query shows "Type to search files". The query is kept in the review state.
-- **Viewer** (`features/review/file-viewer.tsx`): a header with the path and a back button to the search, then `GET files/content` (`["agent", id, "review", "file", path]`). Text renders through `SelectableDiff` with a synthetic all-context patch, `fileAsPatch(path, content)` (`parse-patch.ts`): `--- path` / `+++ path` / `@@ -1,N +1,N @@` and every line prefixed with a space. The content also goes to `DiffViewer` as `content`, the library's file text for both sides: from a patch without changes alone, the library composes no lines. The old-number column is hidden by the viewer's wrapper class, `diff-single-number` (rules in `diff-theme.css`, unlayered like the library's stylesheet so they win over it). `DiffViewer`'s existing guard ("Show anyway" past 1500 lines or 400k characters) applies. `binary`, `tooLarge` (1 MB), an empty file, `file_not_found` ("This file no longer exists") and `not_a_git_repo` get messages. A `target` passes as `highlight` (marked and scrolled to once the rows render, after "Show anyway" included); a target past the file's last line opens the file without a highlight and a toast "<path> has only N lines".
+- **Viewer** (`features/review/file-viewer.tsx`): a header with the path and a back button to the search, then `GET files/content` (`["agent", id, "review", "file", path]`). Text renders through `SelectableDiff` with a synthetic all-context patch, `fileAsPatch(path, content)` (`parse-patch.ts`): `--- path` / `+++ path` / `@@ -1,N +1,N @@` and every line prefixed with a space. The content also goes to `DiffViewer` as `content`, the library's file text for both sides: from a patch without changes alone, the library composes no lines. The old-number column is hidden by the viewer's wrapper class, `diff-single-number` (rules in `diff-theme.css`, unlayered like the library's stylesheet so they win over it). `DiffViewer`'s existing guard ("Show anyway" past 1500 lines or 400k characters) applies. `binary`, `tooLarge` (1 MB), an empty file, `file_not_found` ("This file no longer exists") and, for a file at a commit, `not_a_git_repo` get messages. A `target` passes as `highlight` (marked and scrolled to once the rows render, after "Show anyway" included); a target past the file's last line opens the file without a highlight and a toast "<path> has only N lines".
 - References from the viewer are `@path:N-M` (always the new side).
 
-Outside a git work tree both tabs show "This project isn't a git repository."
+### Outside a git repository
+
+Files works as inside a work tree, over the walked files (`walkFiles`); Changes is disabled. The client reads "not a repository" from the conversation store's `gitStatus`: `null` once read outside a work tree, absent until the agent first reads it (and while its reads fail). Only `null` disables Changes; an absent status (a placeholder before the snapshot, awaiting trust, starting, a failed read) counts as a repository, so the tab isn't disabled only to be enabled again. The read status outlives the agent's exit and restarts, so the tab doesn't flip meanwhile.
+
+- The Changes tab stays in the strip with `aria-disabled` and the title "Not a git repository" (not `disabled`, which would hide the title); a click or Enter on it does nothing.
+- `tabOf(review, tabs, inRepo)` shows Files in place of Changes, so a stored or default Changes tab reads as Files without changing the stored tab. The pane and the phone page share this through `ReviewPanel`. Tree and PR tabs are unaffected (no PR can be open outside a repository).
+- A Changes view reached before the status is known still shows "This project isn't a git repository." on `not_a_git_repo`, as do PR tabs and a file opened at a commit.
 
 ### Auto-refresh
 
@@ -341,7 +349,7 @@ At ≥1024px (`useIsDesktop`), the conversation route renders, when `paneOpen`, 
 2. Desktop: `paneOpen = true`. Phone: navigate to `/agents/$agentId/diff`.
 3. A reference with `rev` opens the file as committed in that version (`GET files/content?path&rev`, [`10-pr-review.md`](10-pr-review.md), "Version-named references"), with an `@<rev>` chip beside the path.
 
-The server resolves the path against the cwd, so absolute paths inside it work. Paths outside the project, missing files and non-git projects show the viewer's message.
+The server resolves the path against the cwd, so absolute paths inside it work. Paths outside the project, missing files and, for a reference with `rev`, non-git projects show the viewer's message.
 
 ## pi extension: reference guideline
 
@@ -386,3 +394,4 @@ Coverage per task is in [`../plan/07-code-review.md`](../plan/07-code-review.md)
 - Paths containing `"` or a line break can't be referenced.
 - Drafts' text and caret survive navigation, reloads and server restarts; attachments survive navigation only.
 - File search lists tracked files deleted from the working tree and submodule paths; opening one says it no longer exists. The explorer is search-only, with no folder tree.
+- Outside a git repository, file search reads no `.gitignore`, skips only the fixed `SKIPPED_DIRS`, and searches at most the first 20,000 files the walk finds.

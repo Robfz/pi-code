@@ -81,7 +81,6 @@ export function initialCaches(agent: AgentInfo = makeAgent()): SessionCaches {
     state: null,
     transcript: { entries: [], leafId: null },
     stats: null,
-    gitStatus: null,
   };
 }
 
@@ -114,7 +113,6 @@ export function makeSnapshot(patch: Partial<Snapshot> = {}): Snapshot {
     transcript: { entries: [], leafId: null },
     live: initialLiveState(),
     stats: null,
-    gitStatus: null,
     seq: 0,
     ...patch,
   };

@@ -34,13 +34,13 @@ Revisits the deferred "tree/diff as side panes" item of [2026-09-30-desktop.md](
 - [settled] Desktop: conversation plus one side pane with "Changes" and "Files" tabs — user
 - [settled] Diff refreshes automatically while open — user
 - [settled] Diff refreshes after each agent turn (pi `turn_end`), riding the server's existing post-turn git status refresh (F13) — user
-- [settled] No explorer outside git repos; the file list comes from git (`ls-files`, tracked + untracked non-ignored) — user
+- [settled] Inside a git repo the file list comes from git (`ls-files`, tracked + untracked non-ignored); outside one, Files works over a capped fs walk of the cwd that skips heavy folders (`node_modules`, build output, virtualenvs) and reads no `.gitignore`, and the Changes tab is disabled — user
 - [settled] Line selection also works in the transcript's edit/write tool diffs — user
 - [settled] Transcript-diff references are inserted as-is; they may be stale after later edits (F14) — user: accepted limitation
 - [settled] Mobile: the explorer is reached only via a "Files" tab on the diff page (mirrors the desktop pane's tabs) — user
 - [settled] Desktop pane open/closed state is per conversation and survives a reload — user
 - [settled] File viewer reuses the diff's limits (1 MB → too large, binary flagged, "Show anyway" past 1500 lines / 400k chars) — user
-- [settled] Fuzzy search runs on the server: debounced query → top 10 paths, from `git ls-files` — user
+- [settled] Fuzzy search runs on the server: debounced query → top 10 paths, from the file list (`git ls-files`, or the walk outside git) — user
 - [settled] Fuzzy scorer is a small dependency, star count weighed heavily — user
 - [settled] Library: fuzzysort, with our own basename boost (F16) — user
 - [settled] Clicking a blue reference in a sent message opens the Files tab (pane on desktop, page on mobile) at those lines, highlighted — user

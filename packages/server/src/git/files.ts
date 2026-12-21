@@ -2,13 +2,13 @@
  * File search and file reads in an agent's cwd (design/07-code-review.md, "GET files" and
  * "GET files/content").
  */
-import { readFile, realpath, stat } from "node:fs/promises";
-import { basename, isAbsolute, relative, resolve } from "node:path";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import type { FileContentResponse } from "@pi-code/protocol";
 import fuzzysort from "fuzzysort";
 import { ApiError } from "../errors.ts";
 import { isInside, realpathOrAncestor } from "../paths.ts";
-import { hasCommit, MAX_PATCH_BYTES, requireWorkTree, runGit } from "./git.ts";
+import { gitTopLevel, hasCommit, MAX_PATCH_BYTES, requireWorkTree, runGit } from "./git.ts";
 
 const MAX_QUERY_LENGTH = 200;
 const SEARCH_LIMIT = 10;
@@ -16,10 +16,34 @@ const SEARCH_LIMIT = 10;
 const BINARY_SNIFF_BYTES = 8000;
 
 /**
- * Tracked and untracked non-ignored files under `cwd`, relative to it, without nested
- * repositories. `cwd` must be inside a git work tree.
+ * Folders a walk outside git skips: VCS data, dependencies, virtualenvs, build output, caches,
+ * and macOS's `Library` (never project content; reading its app containers from the home
+ * folder triggers macOS privacy prompts).
  */
-export async function listProjectFiles(cwd: string): Promise<string[]> {
+const SKIPPED_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".venv",
+  "venv",
+  "__pycache__",
+  "dist",
+  "build",
+  "target",
+  ".next",
+  ".cache",
+  "Library",
+]);
+/** The most files a walk outside git lists: the cwd may be as large as the home folder. */
+export const MAX_WALK_FILES = 20_000;
+/** Errors that skip a folder during a walk: unreadable, or removed or replaced since listed. */
+const SKIPPED_READDIR_ERRORS = new Set(["EACCES", "EPERM", "ENOENT", "ENOTDIR"]);
+
+/**
+ * The files under `cwd`, relative to it: inside a git work tree, tracked and untracked
+ * non-ignored files without nested repositories; outside one, `walkFiles(cwd, { signal })`.
+ */
+export async function listProjectFiles(cwd: string, signal?: AbortSignal): Promise<string[]> {
+  if ((await gitTopLevel(cwd)) === null) return walkFiles(cwd, { signal });
   const { stdout } = await runGit(cwd, [
     "ls-files",
     "--cached",
@@ -33,20 +57,55 @@ export async function listProjectFiles(cwd: string): Promise<string[]> {
 }
 
 /**
+ * Up to `limit` files under `cwd`, relative to it, skipping `SKIPPED_DIRS` and unreadable
+ * folders. Symlinked folders aren't followed, so the walk neither loops nor leaves `cwd`;
+ * symlinks to files are listed. Breadth-first, so the limit keeps shallow files over deep ones.
+ * An aborted `signal` (the client went away) ends the walk early.
+ */
+export async function walkFiles(
+  cwd: string,
+  { limit = MAX_WALK_FILES, signal }: { limit?: number; signal?: AbortSignal | undefined } = {},
+): Promise<string[]> {
+  const files: string[] = [];
+  const pending = [""];
+  // `pending` grows while iterated: each folder's subfolders are read after its siblings.
+  for (const dir of pending) {
+    if (signal?.aborted) break;
+    const entries = await readdir(join(cwd, dir), { withFileTypes: true }).catch((e: unknown) => {
+      if (SKIPPED_READDIR_ERRORS.has((e as NodeJS.ErrnoException).code ?? "")) return [];
+      throw e;
+    });
+    for (const entry of entries) {
+      const path = dir === "" ? entry.name : `${dir}/${entry.name}`;
+      if (entry.isDirectory()) {
+        if (!SKIPPED_DIRS.has(entry.name)) pending.push(path);
+      } else if (entry.isFile() || (entry.isSymbolicLink() && (await isFile(join(cwd, path))))) {
+        files.push(path);
+        if (files.length === limit) return files;
+      }
+    }
+  }
+  return files;
+}
+
+async function isFile(path: string): Promise<boolean> {
+  return (await stat(path).catch(() => undefined))?.isFile() ?? false;
+}
+
+/**
  * The project files best matching `q`, at most 10. A file whose basename matches ranks above
  * every file matched only across directories. Throws `invalid_body` for a query over 200
- * characters and `not_a_git_repo` outside a work tree.
+ * characters. An aborted `signal` cuts a walk outside git short (`walkFiles`).
  */
-export async function searchFiles(cwd: string, q: string): Promise<string[]> {
+export async function searchFiles(cwd: string, q: string, signal?: AbortSignal): Promise<string[]> {
   const query = q.trim();
   if (query.length > MAX_QUERY_LENGTH) {
     throw new ApiError("invalid_body", `q must be at most ${MAX_QUERY_LENGTH} characters`);
   }
-  await requireWorkTree(cwd);
   if (query === "") return [];
   // Prepared here: `go` would keep the strings it prepares in a module-level cache that never
   // shrinks.
-  const targets = (await listProjectFiles(cwd)).map((path) => ({
+  const targets = (await listProjectFiles(cwd, signal)).map((path) => ({
     path: fuzzysort.prepare(path),
     name: fuzzysort.prepare(basename(path)),
   }));
@@ -74,10 +133,9 @@ function notFound(path: string): ApiError {
 /**
  * The working-tree copy of `path` (relative to `cwd`, or absolute), confined to `cwd` by
  * realpath, so `..` and symlinks leading out are rejected with `invalid_body`. Missing files
- * and non-files throw `file_not_found`; outside a work tree, `not_a_git_repo`.
+ * and non-files throw `file_not_found`.
  */
 export async function readProjectFile(cwd: string, path: string): Promise<FileContentResponse> {
-  await requireWorkTree(cwd);
   const root = await realpath(cwd);
   // A missing path is confined by its nearest existing ancestor's realpath: below a link
   // leading out, missing and existing files alike are outside the project.

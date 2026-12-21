@@ -242,7 +242,11 @@ export interface Snapshot {
   live: LiveState;
   /** pi `get_session_stats` data; null while starting. */
   stats: SessionStats | null;
-  gitStatus: GitStatus | null;
+  /**
+   * null outside a git work tree; absent until the agent first reads it (and while its reads
+   * fail).
+   */
+  gitStatus?: GitStatus | null;
   /** Last event included. */
   seq: number;
 }

@@ -164,7 +164,7 @@ While the PR is opening, the tab shows a skeleton header line and the diff's loa
 
 A reference naming a commit (`@<sha>:./path:N-M`) opens that version, wherever references open (`useOpenReference`): the Files tab's viewer gets `rev` (`openFile(agentId, path, target, rev)`) and reads `GET /api/agents/:id/files/content?path=<path>&rev=<sha>`:
 
-- `readFileAtRev(cwd, path, rev)` (`git/files.ts`): `rev` must be 7–40 lowercase hex characters (`400 invalid_body`) naming a commit (`git cat-file -e <rev>^{commit}`, else `404 file_not_found`). The path is confined to the cwd lexically, against the cwd as given and its realpath (the file needn't exist on disk) → `400 invalid_body` "outside the project". `<rev>:./<path>` must be a blob (`git cat-file -t`), else `404 file_not_found`. Over 1 MB → `tooLarge`; a NUL in the first 8000 characters → `binary`; else the content.
+- `readFileAtRev(cwd, path, rev)` (`git/files.ts`): `rev` must be 7–40 lowercase hex characters (`400 invalid_body`) naming a commit (`git cat-file -e <rev>^{commit}`, else `404 file_not_found`). The path is confined to the cwd lexically, against the cwd as given and its realpath (the file needn't exist on disk) → `400 invalid_body` "outside the project". `<rev>:./<path>` must be a blob (`git cat-file -t`), else `404 file_not_found`. Over 1 MB → `tooLarge`; a NUL in the first 8000 characters → `binary`; else the content. Outside a work tree → `404 not_a_git_repo`.
 - The response adds `rev`. The query key is `["agent", id, "pinned", "file", path, rev]`, never stale and left alone by `git_status`, like the PR diff. The viewer shows an `@<rev>` chip after the path, "This file isn't in version <rev>." when missing, and its references name the version: `@<rev>:./path:N-M`.
 
 ## API

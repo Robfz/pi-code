@@ -144,7 +144,7 @@ interface ConversationState {
   state: RpcSessionState | null;
   transcript: Transcript;
   stats: SessionStats | null;
-  gitStatus: GitStatus | null;
+  gitStatus?: GitStatus | null;                    // absent until the agent first reads it
   live: LiveState;
   seq: number;                                     // last applied event, or the snapshot's
   hydrated: boolean;                               // a snapshot has been applied
@@ -334,7 +334,7 @@ Actions are disabled while a run is active, with a notice sticking to the top of
 
 Specified in [`07-code-review.md`](07-code-review.md). `ReviewPanel` has one list of tabs, a segmented control in both hosts (`SEGMENTED_TABS`), the text size, Refresh (Changes, Files and PR tabs) and the active tab, and renders as the desktop pane (`ReviewPane`: a panel `--pane-width` wide beside the main one, its 60px header holding the tabs, the text size, Refresh and Close; Changes, Files, Tree) or as the phone's `/agents/$agentId/diff` page (Changes, Files); both end the tabs with a tab per open PR. On the phone page (mockup screen F) the phone header comes first: back to the conversation, "Changes" over the Changes tab's `+n −m`, and ⋮ for the session sheet; the tabs follow as a segmented control with the text size and Refresh beside it, and the view sits on a panel with rounded top corners:
 
-- **Changes**: `GET /git/diff` in uncommitted or branch mode (base from `GET /git/branches`, compared as `origin/<base>` when it exists, optional uncommitted changes; a Fetch button runs `POST /git/fetch` on demand and refreshes the diff and branches). File list with status and `+/−` counts; expanding a file shows its patch in a selectable diff viewer. Handles `binary`, `tooLarge`, `not_a_git_repo` and branch-mode errors.
+- **Changes** (disabled outside a git repository, where Files shows in its place): `GET /git/diff` in uncommitted or branch mode (base from `GET /git/branches`, compared as `origin/<base>` when it exists, optional uncommitted changes; a Fetch button runs `POST /git/fetch` on demand and refreshes the diff and branches). File list with status and `+/−` counts; expanding a file shows its patch in a selectable diff viewer. Handles `binary`, `tooLarge`, `not_a_git_repo` and branch-mode errors.
 - **Files**: fuzzy search (`GET /files?q=`) and a file viewer (`GET /files/content`) with selectable lines.
 - **Tree** (pane only): the tree view (Tree screen).
 - **`#N`** (one per open PR, [`10-pr-review.md`](10-pr-review.md), "PR tab"): the PR's header, title, description and pinned diff; its close button closes the PR.

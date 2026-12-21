@@ -84,7 +84,6 @@ export function createConversationStore(
     state: null,
     transcript: { entries: [], leafId: null },
     stats: null,
-    gitStatus: null,
     live: initialLiveState(),
     seq: 0,
     hydrated: false,

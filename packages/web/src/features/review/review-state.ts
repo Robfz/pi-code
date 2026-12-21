@@ -55,9 +55,17 @@ export function pageTabs(
   return paneTabs(prs, opening).filter((tab) => tab !== "tree");
 }
 
-/** The tab a host offering `tabs` shows: the stored tab, or Changes when it isn't offered. */
-export function tabOf({ tab }: Pick<ReviewState, "tab">, tabs: readonly ReviewTab[]): ReviewTab {
-  return tabs.includes(tab) ? tab : "changes";
+/**
+ * The tab a host offering `tabs` shows: the stored tab, or Changes when it isn't offered; Files in
+ * place of Changes outside a git repository (`inRepo` false), where Changes is disabled.
+ */
+export function tabOf(
+  { tab }: Pick<ReviewState, "tab">,
+  tabs: readonly ReviewTab[],
+  inRepo = true,
+): ReviewTab {
+  const shown = tabs.includes(tab) ? tab : "changes";
+  return shown === "changes" && !inRepo ? "files" : shown;
 }
 
 const isReviewTab = (value: unknown): value is ReviewTab =>
