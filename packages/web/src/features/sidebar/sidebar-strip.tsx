@@ -11,14 +11,11 @@ import { ConnectionIndicator } from "./connection-indicator";
 import { activeRows } from "./sidebar-model";
 import { useOverviewGroups } from "./use-overview";
 
-/** Positions with a number: the ⌘K 1–9 slots. */
-const NUMBERED = 9;
-
 /**
  * The collapsed sidebar (52px, on the shell's backdrop): `toggle` at the top; the live
- * conversations (`activeRows`) as round links, the first nine numbered by their ⌘K slot with the status dot
- * (`StatusDot`) on their corner, later ones the dot alone, the current one in the accent tint;
- * then the connection, New conversation (the project picker) and Settings.
+ * conversations (`activeRows`) as numbered pills (1–9 are the ⌘K slots), each led by its status
+ * dot (`StatusDot`), left blank when Idle so only the states worth a glance show, the current one in
+ * the accent tint; then the connection, New conversation (the project picker) and Settings.
  */
 export function SidebarStrip({ toggle }: { toggle: ReactNode }) {
   const groups = useOverviewGroups();
@@ -47,22 +44,18 @@ export function SidebarStrip({ toggle }: { toggle: ReactNode }) {
                   aria-label={`${position} ${row.title} (${row.project}), ${STATUS_LABEL[status]}`}
                   aria-current={current ? "page" : undefined}
                   className={cn(
-                    "relative flex size-(--btn) shrink-0 items-center justify-center rounded-full text-meta font-medium text-subtle-foreground tabular-nums outline-none transition-colors duration-(--t-fast) focus-visible:ring-2 focus-visible:ring-ring/50",
+                    "flex h-7.5 w-10 shrink-0 items-center justify-center gap-px rounded-12 text-meta font-medium text-subtle-foreground tabular-nums outline-none transition-colors duration-(--t-fast) focus-visible:ring-2 focus-visible:ring-ring/50",
                     current
                       ? "bg-[color-mix(in_oklab,var(--brand)_14%,var(--fill))] text-foreground"
                       : "hover:bg-chip",
                   )}
                 >
-                  {position > NUMBERED ? (
-                    <StatusDot status={status} />
+                  {status === "idle" ? (
+                    <span className="size-4 shrink-0" />
                   ) : (
-                    <>
-                      {position}
-                      <span className="absolute -top-0.5 -right-0.5">
-                        <StatusDot status={status} />
-                      </span>
-                    </>
+                    <StatusDot status={status} />
                   )}
+                  <span className="min-w-[2ch]">{position}</span>
                 </Link>
               </TooltipTrigger>
               <TooltipContent side="right">
