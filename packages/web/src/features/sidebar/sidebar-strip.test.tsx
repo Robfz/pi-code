@@ -60,7 +60,7 @@ describe("SidebarStrip", () => {
     expect(strip().previousElementSibling).toHaveTextContent("Toggle sidebar");
   });
 
-  it("puts each entry's status dot on its corner", async () => {
+  it("leads each entry with its status dot, none when Idle", async () => {
     const statuses: Partial<AgentInfo>[] = [
       { attention: "input" },
       { attention: "failed" },
@@ -71,19 +71,18 @@ describe("SidebarStrip", () => {
     await renderStrip(agents(5, (index) => statuses[index] ?? {}));
     const dot = (index: number) =>
       within(entries()[index] as HTMLElement)
-        .getByRole("img")
-        .getAttribute("data-status");
-    expect([0, 1, 2, 3, 4].map(dot)).toEqual(["input", "failed", "finished", "idle", "working"]);
+        .queryByRole("img")
+        ?.getAttribute("data-status");
+    expect([0, 1, 2, 3, 4].map(dot)).toEqual(["input", "failed", "finished", undefined, "working"]);
     expect(entries()[4]).toHaveTextContent("5");
     expect(entries()[4]).toHaveAccessibleName("5 Task 5 (p5), Working");
   });
 
-  it("shows entries past nine as their status mark, without a number", async () => {
+  it("keeps numbering entries past nine", async () => {
     await renderStrip(agents(11, (index) => (index === 10 ? { attention: "input" } : {})));
-    expect(entries()).toHaveLength(11);
-    expect(entries()[8]).toHaveTextContent("9");
-    for (const entry of entries().slice(9)) expect(entry).toHaveTextContent("");
-    expect(within(entries()[9] as HTMLElement).getByRole("img", { name: "Idle" })).toBeVisible();
+    expect(entries().map((entry) => entry.textContent)).toEqual(
+      Array.from({ length: 11 }, (_, index) => String(index + 1)),
+    );
     expect(
       within(entries()[10] as HTMLElement).getByRole("img", { name: "Needs input" }),
     ).toBeVisible();
