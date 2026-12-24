@@ -5,7 +5,7 @@ use gpui_kit::*;
 use pi_code_client::api::Api;
 
 use crate::store::Store;
-use crate::views::{Dock, Header, Sidebar, Transcript};
+use crate::views::{Dock, Header, Notices, Sidebar, Transcript, window_title};
 
 #[cfg(test)]
 mod tests;
@@ -32,12 +32,23 @@ impl PiCode {
             this.store.update(cx, |store, _| store.set_window_active(active));
         })
         .detach();
-        cx.observe(&store, |_, _, cx| cx.notify()).detach();
+        let mut notices = Notices::default();
+        let mut title = String::new();
+        cx.observe_in(&store, window, move |_, store, window, cx| {
+            notices.show_new(&store, window, cx);
+            let current = window_title(store.read(cx));
+            if current != title {
+                window.set_window_title(&current);
+                title = current;
+            }
+            cx.notify();
+        })
+        .detach();
         Self {
             sidebar: cx.new(|cx| Sidebar::new(store.clone(), cx)),
             header: cx.new(|cx| Header::new(store.clone(), cx)),
             transcript: cx.new(|cx| Transcript::new(store.clone(), cx)),
-            dock: cx.new(|cx| Dock::new(&store, cx)),
+            dock: cx.new(|cx| Dock::new(store.clone(), window, cx)),
             store,
         }
     }

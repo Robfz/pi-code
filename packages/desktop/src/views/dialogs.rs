@@ -1,0 +1,448 @@
+//! Extension dialogs, one at a time in arrival order.
+//!
+//! An answer that reached the server hides its dialog right away; the server's `ui_resolved`
+//! removes it from the store. The server also resolves expired dialogs, so one whose countdown is
+//! at 0 stays until then: this machine's clock may be off.
+
+use std::collections::HashSet;
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, IconName, Sizable as _, WindowExt as _, h_flex, v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use pi_code_client::api::DialogAnswer;
+use pi_code_client::live::PendingDialog;
+
+use super::card;
+use super::clock::{countdown, next_second};
+use super::linkify::linkified;
+use crate::store::Store;
+
+fn text(dialog: &PendingDialog, key: &str) -> SharedString {
+    dialog.request.get(key).and_then(|value| value.as_str()).unwrap_or_default().to_owned().into()
+}
+
+/// Shows the open conversation's first unanswered dialog.
+pub struct Dialogs {
+    store: Entity<Store>,
+    shown: Option<Entity<Dialog>>,
+    /// Ids of dialogs answered here that the server hasn't resolved yet.
+    answered: HashSet<SharedString>,
+    /// What had the focus before the dialogs took it.
+    previous_focus: Option<FocusHandle>,
+}
+
+impl Dialogs {
+    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.observe_in(&store, window, |this, _, window, cx| this.sync(window, cx)).detach();
+        Self { store, shown: None, answered: HashSet::new(), previous_focus: None }
+    }
+
+    fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let session = self.store.read(cx).session();
+        let pending = session.map(|s| s.live.dialogs.as_slice()).unwrap_or_default();
+        let ids: Vec<SharedString> = pending.iter().map(|dialog| text(dialog, "id")).collect();
+        self.answered.retain(|id| ids.contains(id));
+        let mut waiting = ids.iter().zip(pending).filter(|(id, _)| !self.answered.contains(*id));
+        let next = waiting.next();
+        let more = waiting.count();
+
+        if let Some(shown) = &self.shown {
+            if next.is_some_and(|(id, _)| *id == shown.read(cx).id) {
+                shown.update(cx, |shown, cx| {
+                    if shown.more != more {
+                        shown.more = more;
+                        cx.notify();
+                    }
+                });
+                return;
+            }
+        } else if next.is_some() {
+            self.previous_focus = window.focused(cx);
+        } else {
+            return;
+        }
+
+        if let (Some((_, dialog)), Some(session)) = (next, session) {
+            let (agent, dialog) = (session.agent.id.clone(), dialog.clone());
+            let store = self.store.clone();
+            let shown = cx.new(|cx| Dialog::new(store, agent, &dialog, more, window, cx));
+            cx.subscribe_in(&shown, window, |this, shown, _: &Answered, window, cx| {
+                this.answered.insert(shown.read(cx).id.clone());
+                this.sync(window, cx);
+            })
+            .detach();
+            self.shown = Some(shown);
+        } else if let Some(shown) = self.shown.take() {
+            let previous = self.previous_focus.take();
+            if shown.read(cx).focus.contains_focused(window, cx) {
+                match previous {
+                    Some(previous) => previous.focus(window, cx),
+                    None => window.blur(cx),
+                }
+            }
+        }
+        cx.notify();
+    }
+}
+
+impl Render for Dialogs {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().children(self.shown.clone().map(|shown| div().pb_2().child(shown)))
+    }
+}
+
+/// The server has the answer, or no longer waits for one.
+struct Answered;
+
+enum Body {
+    Select { options: Vec<(SharedString, FocusHandle)>, scroll: ScrollHandle },
+    Confirm { message: SharedString, no: FocusHandle, yes: FocusHandle },
+    Input(Entity<InputState>),
+    Editor(Entity<TextareaState>),
+}
+
+struct Dialog {
+    store: Entity<Store>,
+    agent: String,
+    id: SharedString,
+    title: SharedString,
+    /// When the server gives up on it (ms since the epoch).
+    expires_at: Option<f64>,
+    body: Body,
+    /// How many dialogs wait behind this one.
+    more: usize,
+    /// An answer is on its way.
+    busy: bool,
+    focus: FocusHandle,
+    tick: Option<Task<()>>,
+}
+
+impl EventEmitter<Answered> for Dialog {}
+
+impl Dialog {
+    fn new(
+        store: Entity<Store>,
+        agent: String,
+        dialog: &PendingDialog,
+        more: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let body = match text(dialog, "method").as_ref() {
+            "select" => {
+                let options = dialog.request.get("options").and_then(|options| options.as_array());
+                let options = options.into_iter().flatten().filter_map(|option| option.as_str());
+                Body::Select {
+                    options: options.map(|option| (option.to_owned().into(), cx.focus_handle())).collect(),
+                    scroll: ScrollHandle::new(),
+                }
+            }
+            "confirm" => Body::Confirm {
+                message: text(dialog, "message"),
+                no: cx.focus_handle(),
+                yes: cx.focus_handle(),
+            },
+            "input" => {
+                let input = cx.new(|cx| InputState::new(window, cx).placeholder(text(dialog, "placeholder")));
+                cx.subscribe_in(&input, window, |this, _, event, window, cx| {
+                    if matches!(event, InputEvent::PressEnter { .. }) {
+                        this.submit(window, cx);
+                    }
+                })
+                .detach();
+                Body::Input(input)
+            }
+            _ => {
+                let editor =
+                    cx.new(|cx| TextareaState::new(window, cx).default_value(text(dialog, "prefill")));
+                cx.subscribe_in(&editor, window, |this, _, event, window, cx| {
+                    if matches!(event, InputEvent::PressEnter { secondary: true, .. }) {
+                        this.submit(window, cx);
+                    }
+                })
+                .detach();
+                Body::Editor(editor)
+            }
+        };
+        let this = Self {
+            store,
+            agent,
+            id: text(dialog, "id"),
+            title: text(dialog, "title"),
+            expires_at: dialog.expires_at,
+            body,
+            more,
+            busy: false,
+            focus: cx.focus_handle(),
+            tick: None,
+        };
+        this.focus_body(window, cx);
+        this
+    }
+
+    fn focus_body(&self, window: &mut Window, cx: &mut App) {
+        let target = match &self.body {
+            Body::Select { options, .. } => options.first().map_or(&self.focus, |(_, focus)| focus).clone(),
+            Body::Confirm { no, .. } => no.clone(),
+            Body::Input(input) => input.focus_handle(cx),
+            Body::Editor(editor) => editor.focus_handle(cx),
+        };
+        target.focus(window, cx);
+    }
+
+    /// Answers with the text of an input or editor.
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let value = match &self.body {
+            Body::Input(input) => input.read(cx).value(),
+            Body::Editor(editor) => editor.read(cx).value(),
+            Body::Select { .. } | Body::Confirm { .. } => return,
+        };
+        self.answer(DialogAnswer::Value(value.into()), window, cx);
+    }
+
+    /// Sends the answer. If that fails, the dialog stays, to try again.
+    fn answer(&mut self, answer: DialogAnswer, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        cx.notify();
+        let sent = self.store.read(cx).api.answer_dialog(&self.agent, &self.id, answer);
+        cx.spawn_in(window, async move |this, cx| {
+            let error = sent.await.err();
+            let gone = error.as_ref().is_some_and(|error| error.code() == Some("dialog_not_found"));
+            let _ = cx.update(|window, cx| {
+                match &error {
+                    Some(_) if gone => {
+                        window.push_notification(Notification::info("This dialog is no longer pending"), cx)
+                    }
+                    Some(error) => window.push_notification(Notification::error(error.to_string()), cx),
+                    None => {}
+                }
+                let _ = this.update(cx, |this, cx| {
+                    if error.is_none() || gone {
+                        cx.emit(Answered);
+                    } else {
+                        this.busy = false;
+                        cx.notify();
+                    }
+                });
+            });
+        })
+        .detach();
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A key held since the previous dialog isn't for this one.
+        if event.keystroke.modifiers.modified() || (event.is_held && event.keystroke.key == "escape") {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        match &self.body {
+            _ if key == "escape" => self.answer(DialogAnswer::Cancelled, window, cx),
+            Body::Select { options, scroll } if !options.is_empty() => {
+                let last = options.len() - 1;
+                let focused = options.iter().position(|(_, focus)| focus.is_focused(window));
+                let target = match key {
+                    "up" => focused.map_or(last, |ix| ix.checked_sub(1).unwrap_or(last)),
+                    "down" => focused.map_or(0, |ix| if ix == last { 0 } else { ix + 1 }),
+                    "home" => 0,
+                    "end" => last,
+                    _ => {
+                        let number = key.parse().ok().filter(|_| !event.is_held);
+                        let option = number.and_then(|number: usize| options.get(number.checked_sub(1)?));
+                        if let Some((option, _)) = option {
+                            self.answer(DialogAnswer::Value(option.to_string()), window, cx);
+                        }
+                        return;
+                    }
+                };
+                options[target].1.focus(window, cx);
+                scroll.scroll_to_item(target);
+            }
+            Body::Confirm { no, yes, .. } => match key {
+                "left" => no.focus(window, cx),
+                "right" => yes.focus(window, cx),
+                _ => return,
+            },
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let waiting = (self.more > 0).then(|| {
+            div()
+                .id("waiting")
+                .role(Role::Label)
+                .aria_label(format!("{} more waiting", self.more))
+                .test_support()
+                .flex_none()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(format!("{} more waiting", self.more))
+        });
+        h_flex()
+            .items_start()
+            .gap_2()
+            .child(div().flex_1().min_w_0().font_weight(FontWeight::MEDIUM).child(linkified(
+                "title",
+                &self.title,
+                cx,
+            )))
+            .child(
+                h_flex()
+                    .flex_none()
+                    .gap_2()
+                    .children(waiting)
+                    .children(self.expires_at.map(|at| countdown(at, cx)))
+                    .child(
+                        Button::new("close")
+                            .ghost()
+                            .small()
+                            .icon(IconName::Close)
+                            .accessibility_label("Close")
+                            .disabled(self.busy)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.answer(DialogAnswer::Cancelled, window, cx);
+                            })),
+                    ),
+            )
+    }
+
+    fn render_options(
+        &self,
+        options: &[(SharedString, FocusHandle)],
+        scroll: &ScrollHandle,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let buttons = options.iter().enumerate().map(|(ix, (option, focus))| {
+            let answer = option.to_string();
+            let number = if ix < 9 { (ix + 1).to_string() } else { String::new() };
+            Button::new(("option", ix))
+                .ghost()
+                .role(Role::ListBoxOption)
+                .accessibility_label(option.clone())
+                .track_focus(focus)
+                .disabled(self.busy)
+                .w_full()
+                .h_auto()
+                .min_h(px(36.))
+                .py_2()
+                .when(focus.is_focused(window), |button| button.bg(cx.theme().muted))
+                .child(
+                    h_flex()
+                        .w_full()
+                        .items_start()
+                        .gap_2()
+                        .child(div().flex_none().w_3().text_color(muted).child(number))
+                        .child(div().flex_1().min_w_0().whitespace_normal().child(option.clone())),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.answer(DialogAnswer::Value(answer.clone()), window, cx);
+                }))
+        });
+        // The padding leaves room for the focus ring, which the scroll area clips.
+        div().relative().m(px(-4.)).vertical_scrollbar(scroll).child(
+            v_flex()
+                .id("options")
+                .role(Role::ListBox)
+                .p_1()
+                .max_h(window.viewport_size().height * 0.5)
+                .overflow_y_scroll()
+                .track_scroll(scroll)
+                .gap_0p5()
+                .children(buttons),
+        )
+    }
+
+    fn render_body(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let answer = |answer: DialogAnswer| {
+            cx.listener(move |this, _: &ClickEvent, window, cx| this.answer(answer.clone(), window, cx))
+        };
+        let buttons = |first: Button, second: Button| {
+            h_flex()
+                .justify_end()
+                .gap_2()
+                .child(first.disabled(self.busy))
+                .child(second.primary().disabled(self.busy))
+        };
+        let submit = || {
+            buttons(
+                Button::new("cancel").ghost().label("Cancel").on_click(answer(DialogAnswer::Cancelled)),
+                Button::new("submit")
+                    .label("Submit")
+                    .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+            )
+        };
+        match &self.body {
+            Body::Select { options, scroll } => {
+                self.render_options(options, scroll, window, cx).into_any_element()
+            }
+            Body::Confirm { message, no, yes } => v_flex()
+                .gap_4()
+                .child(
+                    div()
+                        .id("message")
+                        .max_h(window.viewport_size().height * 0.5)
+                        .overflow_y_scroll()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(linkified("message-text", message, cx)),
+                )
+                .child(buttons(
+                    Button::new("no")
+                        .outline()
+                        .label("No")
+                        .track_focus(no)
+                        .on_click(answer(DialogAnswer::Confirmed(false))),
+                    Button::new("yes")
+                        .label("Yes")
+                        .track_focus(yes)
+                        .on_click(answer(DialogAnswer::Confirmed(true))),
+                ))
+                .into_any_element(),
+            Body::Input(input) => v_flex()
+                .gap_4()
+                .child(Input::new(input).aria_label(self.title.clone()).disabled(self.busy))
+                .child(submit())
+                .into_any_element(),
+            Body::Editor(editor) => v_flex()
+                .gap_4()
+                .child(
+                    Textarea::new(editor)
+                        .aria_label(self.title.clone())
+                        .disabled(self.busy)
+                        .h(window.viewport_size().height * 0.4)
+                        .font_family(cx.theme().mono_font_family.clone())
+                        .text_sm(),
+                )
+                .child(submit())
+                .into_any_element(),
+        }
+    }
+}
+
+impl Render for Dialog {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.tick = self.expires_at.map(|at| next_second(at, cx));
+        card(cx)
+            .id("dialog")
+            .role(Role::Dialog)
+            .aria_label(self.title.clone())
+            .test_support()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::on_key_down))
+            .gap_3()
+            .child(self.render_header(cx))
+            .child(self.render_body(window, cx))
+    }
+}

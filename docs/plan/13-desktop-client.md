@@ -40,7 +40,7 @@ In order. D1 and D2 come first and alone; D3–D6 are independent of each other.
 - Source: `web/src/features/conversation/composer*.tsx`, `slash-commands.ts`, `queue-display.tsx`, `store/drafts.ts`.
 - Done when: a prompt, a steer, an abort and an image go through the harness, and a failed send keeps the draft.
 
-### D3 — Dialogs and agent state
+### D3 — Dialogs and agent state (done)
 - `select`, `confirm`, `input`, `editor` with countdowns; trust prompt; exited agent with stderr and restart; notices, widgets, statuses.
 - Source: `features/conversation/dialogs/`, `agent-state.tsx`, `extension-ui.tsx`.
 - Done when: the `extension-dialog` fixture can be answered, and an expired dialog goes away.
