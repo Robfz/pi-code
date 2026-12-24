@@ -1,5 +1,6 @@
 //! Client for the Pi Code server: wire types, the live-state reducer and the transport.
 
+pub mod api;
 pub mod client;
 pub mod live;
 pub mod protocol;

@@ -1,0 +1,32 @@
+{"t":0,"dir":"in","line":{"id":"q1","type":"get_state"}}
+{"t":1,"dir":"out","line":{"id":"q1","type":"response","command":"get_state","success":true,"data":{"model":{"id":"claude-haiku-4-5","name":"Claude Haiku 4.5","api":"anthropic-messages","provider":"anthropic","baseUrl":"https://api.anthropic.com","reasoning":true,"input":["text","image"],"cost":{"input":1,"output":5,"cacheRead":0.1,"cacheWrite":1.25},"contextWindow":200000,"maxTokens":64000},"thinkingLevel":"low","isStreaming":false,"isCompacting":false,"steeringMode":"one-at-a-time","followUpMode":"one-at-a-time","sessionFile":"/tmp/pi-code-desktop/commands.jsonl","sessionId":"commands-session","autoCompactionEnabled":true,"messageCount":0,"pendingMessageCount":0}}}
+{"t":2,"dir":"in","line":{"id":"q2","type":"get_entries"}}
+{"t":3,"dir":"out","line":{"id":"q2","type":"response","command":"get_entries","success":true,"data":{"entries":[],"leafId":null}}}
+{"t":4,"dir":"in","line":{"id":"q3","type":"get_session_stats"}}
+{"t":5,"dir":"out","line":{"id":"q3","type":"response","command":"get_session_stats","success":true,"data":{"sessionFile":"/tmp/pi-code-desktop/commands.jsonl","sessionId":"commands-session","userMessages":0,"assistantMessages":0,"toolCalls":0,"toolResults":0,"totalMessages":0,"tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0},"cost":0}}}
+{"t":6,"dir":"in","line":{"id":"q4","type":"get_available_models"}}
+{"t":7,"dir":"out","line":{"id":"q4","type":"response","command":"get_available_models","success":true,"data":{"models":[{"id":"claude-haiku-4-5","name":"Claude Haiku 4.5","api":"anthropic-messages","provider":"anthropic","baseUrl":"https://api.anthropic.com","reasoning":true,"input":["text","image"],"cost":{"input":1,"output":5,"cacheRead":0.1,"cacheWrite":1.25},"contextWindow":200000,"maxTokens":64000},{"id":"claude-sonnet-4-5","name":"Claude Sonnet 4.5","api":"anthropic-messages","provider":"anthropic","baseUrl":"https://api.anthropic.com","reasoning":true,"input":["text","image"],"cost":{"input":1,"output":5,"cacheRead":0.1,"cacheWrite":1.25},"contextWindow":1000000,"maxTokens":64000}]}}}
+{"t":8,"dir":"in","line":{"id":"q5","type":"get_available_thinking_levels"}}
+{"t":9,"dir":"out","line":{"id":"q5","type":"response","command":"get_available_thinking_levels","success":true,"data":{"levels":["off","minimal","low","medium","high"]}}}
+{"t":10,"dir":"in","line":{"id":"c6","type":"set_model","provider":"anthropic","modelId":"claude-sonnet-4-5"}}
+{"t":11,"dir":"out","line":{"id":"c6","type":"response","command":"set_model","success":true,"data":{"id":"claude-sonnet-4-5","name":"Claude Sonnet 4.5","api":"anthropic-messages","provider":"anthropic","baseUrl":"https://api.anthropic.com","reasoning":true,"input":["text","image"],"cost":{"input":1,"output":5,"cacheRead":0.1,"cacheWrite":1.25},"contextWindow":1000000,"maxTokens":64000}}}
+{"t":12,"dir":"in","line":{"id":"q7","type":"get_state"}}
+{"t":13,"dir":"out","line":{"id":"q7","type":"response","command":"get_state","success":true,"data":{"model":{"id":"claude-sonnet-4-5","name":"Claude Sonnet 4.5","api":"anthropic-messages","provider":"anthropic","baseUrl":"https://api.anthropic.com","reasoning":true,"input":["text","image"],"cost":{"input":1,"output":5,"cacheRead":0.1,"cacheWrite":1.25},"contextWindow":1000000,"maxTokens":64000},"thinkingLevel":"low","isStreaming":false,"isCompacting":false,"steeringMode":"one-at-a-time","followUpMode":"one-at-a-time","sessionFile":"/tmp/pi-code-desktop/commands.jsonl","sessionId":"commands-session","autoCompactionEnabled":true,"messageCount":0,"pendingMessageCount":0}}}
+{"t":14,"dir":"in","line":{"id":"c8","type":"set_thinking_level","level":"high"}}
+{"t":15,"dir":"out","line":{"type":"thinking_level_changed","level":"high"}}
+{"t":16,"dir":"out","line":{"id":"c8","type":"response","command":"set_thinking_level","success":true}}
+{"t":17,"dir":"in","line":{"id":"q9","type":"get_state"}}
+{"t":18,"dir":"out","line":{"id":"q9","type":"response","command":"get_state","success":true,"data":{"model":{"id":"claude-sonnet-4-5","name":"Claude Sonnet 4.5","api":"anthropic-messages","provider":"anthropic","baseUrl":"https://api.anthropic.com","reasoning":true,"input":["text","image"],"cost":{"input":1,"output":5,"cacheRead":0.1,"cacheWrite":1.25},"contextWindow":1000000,"maxTokens":64000},"thinkingLevel":"high","isStreaming":false,"isCompacting":false,"steeringMode":"one-at-a-time","followUpMode":"one-at-a-time","sessionFile":"/tmp/pi-code-desktop/commands.jsonl","sessionId":"commands-session","autoCompactionEnabled":true,"messageCount":0,"pendingMessageCount":0}}}
+{"t":19,"dir":"in","line":{"id":"c10","type":"set_session_name","name":"Renamed"}}
+{"t":20,"dir":"out","line":{"type":"session_info_changed","name":"Renamed"}}
+{"t":21,"dir":"out","line":{"id":"c10","type":"response","command":"set_session_name","success":true}}
+{"t":22,"dir":"in","line":{"id":"q11","type":"get_state"}}
+{"t":23,"dir":"out","line":{"id":"q11","type":"response","command":"get_state","success":true,"data":{"model":{"id":"claude-sonnet-4-5","name":"Claude Sonnet 4.5","api":"anthropic-messages","provider":"anthropic","baseUrl":"https://api.anthropic.com","reasoning":true,"input":["text","image"],"cost":{"input":1,"output":5,"cacheRead":0.1,"cacheWrite":1.25},"contextWindow":1000000,"maxTokens":64000},"thinkingLevel":"high","isStreaming":false,"isCompacting":false,"steeringMode":"one-at-a-time","followUpMode":"one-at-a-time","sessionFile":"/tmp/pi-code-desktop/commands.jsonl","sessionId":"commands-session","sessionName":"Renamed","autoCompactionEnabled":true,"messageCount":0,"pendingMessageCount":0}}}
+{"t":24,"dir":"in","line":{"id":"c12","type":"clear_queue"}}
+{"t":25,"dir":"out","line":{"type":"queue_update","steering":[],"followUp":[]}}
+{"t":26,"dir":"out","line":{"id":"c12","type":"response","command":"clear_queue","success":true,"data":{"steering":["Also check the tests."],"followUp":["Then summarize."]}}}
+{"t":27,"dir":"in","line":{"id":"c13","type":"bash","command":"sleep 60"}}
+{"t":28,"dir":"out","line":{"type":"bash_execution_update","id":"c13","delta":"waiting\n"}}
+{"t":29,"dir":"in","line":{"id":"c14","type":"abort_bash"}}
+{"t":30,"dir":"out","line":{"id":"c14","type":"response","command":"abort_bash","success":true}}
+{"t":31,"dir":"out","line":{"id":"c13","type":"response","command":"bash","success":true,"data":{"output":"waiting\n","exitCode":null,"cancelled":true,"truncated":false}}}

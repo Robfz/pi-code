@@ -9,15 +9,18 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 ## Architecture
 
 - `protocol.rs`, `live.rs`, `session.rs`: port of `packages/protocol`. The server and every client must reduce events identically; `tests/oracle.rs` runs the TypeScript reducers and compares every step. A change to `live.ts` or `caches.ts` needs the same change here.
-- `client.rs`: transport. HTTP and SSE on threads, decoded there, one channel to the UI. Non-GET requests need `Origin` (the server's own URL) and `Content-Type: application/json`, even without a body.
+- `api.rs`: one method per route (`web/src/lib/api.ts`). Each request runs on its own thread and returns a future to await in `cx.spawn`. Non-GET requests need `Origin` (the server's own URL) and `Content-Type: application/json`, even without a body.
+- `client.rs`: snapshots and the SSE stream, on threads, decoded there, one channel to the UI.
 - `rows.rs`: transcript → list rows. A block keeps its key from streaming to committed, so its view and height survive the commit.
-- `app.rs`: the window. The list is told exactly which rows changed; never reset it on an event.
+- `store.rs`: the `Store` entity: agents, sessions, branches, connection, open conversation, and acks. Views hold it, observe it, and send commands through `store.api`.
+- `conversation.rs`: the open conversation's session, rows and list. The list is told exactly which rows changed; never reset it on an event.
+- `views/`: `sidebar`, `header`, `transcript`, `dock` (the panels under the transcript, over the `status` line), each an entity. `app.rs` only composes them.
 - Look: the web client's layout and colours with gpui-kit's controls.
 
 ## Working on it
 
 - `cargo test`, `cargo clippy --all-targets`, `cargo fmt` in `packages/desktop`; Rust comes from mise. Build with `--release`.
-- Test against the e2e harness (`e2e/harness/server.ts`, fake pi), never the real server: it has live sessions. Don't run `e2e/global-setup.ts` for this: it rebuilds `packages/web/dist`. `startServer` needs `E2E_ROOT` with `bin/pi` and `bin/trash` shims, as that file makes them.
+- Test against the e2e harness (fake pi), never the real server: it has live sessions. `node dev/harness.ts [<fixture>[@<speed>] …]` starts one with a conversation per fixture and prints its URL and agent ids; `tests/harness/mod.rs` does it from Rust, for `tests/api.rs` and `src/app/tests.rs` (the window, headless). Don't run `e2e/global-setup.ts` for this: it rebuilds `packages/web/dist`.
 - UI checks: build with `--features gpui-kit/driver,gpui-kit/driver-in-release` into another `CARGO_TARGET_DIR`, run with `GPUI_KIT_DRIVER=stdin`, and send `click 150 50`, `scroll 750 500 0 900`, `screenshot /tmp/x.png`, `quit`. Look at the screenshots.
 - gpui-kit is pinned at 1.1.0; its source is in `~/.cargo/registry/src`.
 
@@ -25,9 +28,9 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 
 In order. D1 and D2 come first and alone; D3–D6 are independent of each other.
 
-### D1 — Module split and commands
+### D1 — Module split and commands (done)
 - `app.rs` into a store (agents, sessions, open conversation), sidebar, transcript and status views.
-- `client.rs`: `rpc`, `ack`, `ui-responses`, `trust`, `restart`, open and close agent, with the contract's error codes (`web/src/lib/api.ts`).
+- `api.rs`: `rpc`, `ack`, `ui-responses`, `trust`, `restart`, open and close agent, with the contract's error codes (`web/src/lib/api.ts`).
 - Ack the conversation on screen as `LiveRegistry.show`, `ack` and `resume` do.
 - Done when: each command is tested against the harness, including an error response.
 

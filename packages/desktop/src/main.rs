@@ -5,9 +5,13 @@
 extern crate gpui_kit as gpui;
 
 mod app;
+mod conversation;
 mod rows;
+mod store;
+mod views;
 
 use gpui_kit::*;
+use pi_code_client::api::Api;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -29,7 +33,7 @@ fn main() {
         gpui_kit::open_window(options, cx, move |window, cx| {
             gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
             window.set_window_title("Pi Code");
-            cx.new(|cx| app::PiCode::new(&url, agent, cx))
+            cx.new(|cx| app::PiCode::new(Api::new(&url), agent, window, cx))
         })
         .detach_and_log_err(cx);
         cx.activate(true);

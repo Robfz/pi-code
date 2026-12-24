@@ -27,21 +27,51 @@ pub struct AgentInfo {
     pub started_at: String,
 }
 
-/// A catalog session, as far as the sidebar needs it.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSummary {
     pub file: String,
+    pub cwd: String,
     pub name: Option<String>,
     pub first_message: Option<String>,
     pub last_prompt_at: Option<String>,
+    /// The agent that has the session open. The stream's sessions leave it out: match agents by
+    /// `session_file` there.
+    pub owned_by: Option<String>,
+}
+
+/// A folder with sessions.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectSummary {
+    pub cwd: String,
+    pub session_count: u32,
+    pub last_prompt_at: Option<String>,
+    pub is_git_repo: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirSuggestion {
+    pub path: String,
+    pub is_git_repo: bool,
+    pub has_sessions: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Model {
     pub id: String,
+    pub provider: String,
     pub name: Option<String>,
+}
+
+/// What a `compact` command did.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompactionResult {
+    pub summary: String,
+    pub tokens_before: f64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

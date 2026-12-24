@@ -1,0 +1,424 @@
+//! The server's request/response routes: a port of the parts of `packages/web/src/lib/api.ts` this
+//! client uses. Every request runs on its own thread, from the moment its method is called.
+
+use std::fmt;
+use std::io::BufReader;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::live::Queue;
+use crate::protocol::{
+    AgentInfo, CompactionResult, DirSuggestion, Model, ProjectSummary, SessionSummary, Snapshot,
+};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const GET_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// JavaScript's `encodeURIComponent`.
+const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'-')
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'!')
+    .remove(b'~')
+    .remove(b'*')
+    .remove(b'\'')
+    .remove(b'(')
+    .remove(b')');
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ApiError {
+    /// The server refused. `code` is the contract's error code (`http_<status>` when the response has
+    /// none) and `details` the other fields of the error, such as `main` of `container_folder`.
+    Response { status: u16, code: String, message: String, details: Map<String, Value> },
+    /// No answer: the server can't be reached, or the connection was lost.
+    Network(String),
+    /// A successful response this client can't read.
+    Decode(String),
+}
+
+impl ApiError {
+    /// The contract's error code, when the server answered with one.
+    pub fn code(&self) -> Option<&str> {
+        match self {
+            Self::Response { code, .. } => Some(code),
+            Self::Network(_) | Self::Decode(_) => None,
+        }
+    }
+
+    fn from_response(status: u16, response: ureq::Response) -> Self {
+        #[derive(Deserialize)]
+        struct Envelope {
+            error: Body,
+        }
+        #[derive(Deserialize)]
+        struct Body {
+            code: String,
+            message: String,
+            #[serde(flatten)]
+            details: Map<String, Value>,
+        }
+        let reason = response.status_text().to_owned();
+        match serde_json::from_reader(BufReader::new(response.into_reader())) {
+            Ok(Envelope { error: Body { code, message, details } }) => {
+                Self::Response { status, code, message, details }
+            }
+            Err(_) => Self::Response {
+                status,
+                code: format!("http_{status}"),
+                message: if reason.is_empty() { "Request failed".into() } else { reason },
+                details: Map::new(),
+            },
+        }
+    }
+}
+
+/// The message to show the user.
+impl fmt::Display for ApiError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Response { message, .. } => f.write_str(message),
+            Self::Network(_) => f.write_str("Can't reach the Pi Code server."),
+            Self::Decode(error) => write!(f, "Unexpected response from the server: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for ApiError {}
+
+/// A request's result. Dropping it doesn't cancel the request.
+pub type Pending<T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send>>;
+
+/// An image attached to a message.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename = "image", rename_all = "camelCase")]
+pub struct Image {
+    /// Base64.
+    pub data: String,
+    pub mime_type: String,
+}
+
+/// How a prompt sent during a run is queued.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StreamingBehavior {
+    Steer,
+    FollowUp,
+}
+
+/// The answer to an extension's dialog.
+#[derive(Clone, Debug)]
+pub enum DialogAnswer {
+    Value(String),
+    Confirmed(bool),
+    Cancelled,
+}
+
+#[derive(Clone)]
+pub struct Api {
+    base: Arc<str>,
+}
+
+fn encode(component: &str) -> impl fmt::Display {
+    utf8_percent_encode(component, COMPONENT)
+}
+
+fn agent_path(agent: &str, suffix: &str) -> String {
+    format!("/api/agents/{}{suffix}", encode(agent))
+}
+
+fn message_command(kind: &str, message: &str, images: &[Image]) -> Value {
+    let mut command = json!({ "type": kind, "message": message });
+    if !images.is_empty() {
+        command["images"] = json!(images);
+    }
+    command
+}
+
+fn decode<T: DeserializeOwned>(response: ureq::Response) -> Result<T, ApiError> {
+    serde_json::from_reader(BufReader::new(response.into_reader())).map_err(|error| {
+        if error.is_io() { ApiError::Network(error.to_string()) } else { ApiError::Decode(error.to_string()) }
+    })
+}
+
+fn ignore_body(_: ureq::Response) -> Result<(), ApiError> {
+    Ok(())
+}
+
+fn agent(response: ureq::Response) -> Result<AgentInfo, ApiError> {
+    #[derive(Deserialize)]
+    struct Body {
+        agent: AgentInfo,
+    }
+    decode::<Body>(response).map(|body| body.agent)
+}
+
+fn sessions(response: ureq::Response) -> Result<Vec<SessionSummary>, ApiError> {
+    #[derive(Deserialize)]
+    struct Body {
+        sessions: Vec<SessionSummary>,
+    }
+    decode::<Body>(response).map(|body| body.sessions)
+}
+
+/// pi's response `data`.
+fn data<T: DeserializeOwned>(response: ureq::Response) -> Result<T, ApiError> {
+    #[derive(Deserialize)]
+    struct Body<T> {
+        data: T,
+    }
+    decode::<Body<T>>(response).map(|body| body.data)
+}
+
+impl Api {
+    pub fn new(base: &str) -> Self {
+        Self { base: base.trim_end_matches('/').into() }
+    }
+
+    /// The stream carrying the events of `open`'s agent after its seq, if any.
+    pub(crate) fn stream_url(&self, open: Option<(&str, u64)>) -> String {
+        let cursor = open.map(|(agent, seq)| format!("{agent}:{seq}")).unwrap_or_default();
+        format!("{}/api/stream?open={}", self.base, encode(&cursor))
+    }
+
+    /// Blocks the calling thread.
+    fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<ureq::Response, ApiError> {
+        let client = ureq::AgentBuilder::new().timeout_connect(CONNECT_TIMEOUT).build();
+        let mut request = client.request(method, &format!("{}{path}", self.base));
+        if method == "GET" {
+            request = request.timeout(GET_TIMEOUT);
+        } else {
+            // The server refuses other origins and content types, also without a body. No timeout: pi
+            // answers a prompt running an extension command only when the command ends.
+            request = request.set("Origin", &self.base).set("Content-Type", "application/json");
+        }
+        let result = match body {
+            Some(body) => request.send_string(&body.to_string()),
+            None => request.call(),
+        };
+        result.map_err(|error| match error {
+            ureq::Error::Status(status, response) => ApiError::from_response(status, response),
+            ureq::Error::Transport(error) => ApiError::Network(error.to_string()),
+        })
+    }
+
+    fn send<T: Send + 'static>(
+        &self,
+        method: &'static str,
+        path: String,
+        body: Option<Value>,
+        read: fn(ureq::Response) -> Result<T, ApiError>,
+    ) -> Pending<T> {
+        let (sender, receiver) = async_channel::bounded(1);
+        let api = self.clone();
+        thread::spawn(move || {
+            let result = api.call(method, &path, body).and_then(read);
+            // Fails when nobody awaits the result.
+            let _ = sender.send_blocking(result);
+        });
+        Box::pin(async move { receiver.recv().await.expect("the request's thread sends a result") })
+    }
+
+    /// Blocks the calling thread.
+    pub(crate) fn snapshot(&self, agent: &str) -> Result<Box<Snapshot>, ApiError> {
+        self.call("GET", &agent_path(agent, "/snapshot"), None).and_then(decode)
+    }
+
+    // -----------------------------------------------------------------------
+    // Agents
+
+    /// Starts a new conversation in the folder `cwd`.
+    pub fn open_agent(&self, cwd: &str) -> Pending<AgentInfo> {
+        self.send("POST", "/api/agents".into(), Some(json!({ "cwd": cwd })), agent)
+    }
+
+    /// Resumes a session file, or returns the agent that has it open.
+    pub fn open_session(&self, file: &str) -> Pending<AgentInfo> {
+        self.send("POST", "/api/agents".into(), Some(json!({ "sessionFile": file })), agent)
+    }
+
+    pub fn close_agent(&self, id: &str) -> Pending<()> {
+        self.send("DELETE", agent_path(id, ""), None, ignore_body)
+    }
+
+    /// Restarts an agent whose pi exited, under the same id.
+    pub fn restart_agent(&self, id: &str) -> Pending<AgentInfo> {
+        self.send("POST", agent_path(id, "/restart"), Some(json!({})), agent)
+    }
+
+    /// Answers the project-trust prompt of an `awaiting_trust` agent.
+    pub fn trust_agent(&self, id: &str, trusted: bool) -> Pending<AgentInfo> {
+        self.send("POST", agent_path(id, "/trust"), Some(json!({ "trusted": trusted })), agent)
+    }
+
+    /// Clears the agent's attention: its conversation has been seen.
+    pub fn ack_agent(&self, id: &str) -> Pending<()> {
+        self.send("POST", agent_path(id, "/ack"), Some(json!({})), ignore_body)
+    }
+
+    /// `dialog` is the `id` of the pending dialog's request.
+    pub fn answer_dialog(&self, agent: &str, dialog: &str, answer: DialogAnswer) -> Pending<()> {
+        let body = match answer {
+            DialogAnswer::Value(value) => json!({ "id": dialog, "value": value }),
+            DialogAnswer::Confirmed(confirmed) => json!({ "id": dialog, "confirmed": confirmed }),
+            DialogAnswer::Cancelled => json!({ "id": dialog, "cancelled": true }),
+        };
+        self.send("POST", agent_path(agent, "/ui-responses"), Some(body), ignore_body)
+    }
+
+    /// Fuzzy file search in the agent's folder: at most 10 relative paths, best first.
+    pub fn search_files(&self, agent: &str, query: &str) -> Pending<Vec<String>> {
+        #[derive(Deserialize)]
+        struct Body {
+            files: Vec<String>,
+        }
+        let path = agent_path(agent, &format!("/files?q={}", encode(query)));
+        self.send("GET", path, None, |response| decode::<Body>(response).map(|body| body.files))
+    }
+
+    // -----------------------------------------------------------------------
+    // pi commands
+
+    fn rpc<T: Send + 'static>(
+        &self,
+        agent: &str,
+        command: Value,
+        read: fn(ureq::Response) -> Result<T, ApiError>,
+    ) -> Pending<T> {
+        self.send("POST", agent_path(agent, "/rpc"), Some(command), read)
+    }
+
+    /// During a run, `streaming` is required (else `streaming_behavior_required`).
+    pub fn prompt(
+        &self,
+        agent: &str,
+        message: &str,
+        images: &[Image],
+        streaming: Option<StreamingBehavior>,
+    ) -> Pending<()> {
+        let mut command = message_command("prompt", message, images);
+        if let Some(streaming) = streaming {
+            command["streamingBehavior"] = json!(streaming);
+        }
+        self.rpc(agent, command, ignore_body)
+    }
+
+    /// Queues a message for the current run's next turn.
+    pub fn steer(&self, agent: &str, message: &str, images: &[Image]) -> Pending<()> {
+        self.rpc(agent, message_command("steer", message, images), ignore_body)
+    }
+
+    /// Queues a message for when the current run ends.
+    pub fn follow_up(&self, agent: &str, message: &str, images: &[Image]) -> Pending<()> {
+        self.rpc(agent, message_command("follow_up", message, images), ignore_body)
+    }
+
+    pub fn abort(&self, agent: &str) -> Pending<()> {
+        self.rpc(agent, json!({ "type": "abort" }), ignore_body)
+    }
+
+    /// Empties the queue and returns what was in it.
+    pub fn clear_queue(&self, agent: &str) -> Pending<Queue> {
+        self.rpc(agent, json!({ "type": "clear_queue" }), data)
+    }
+
+    pub fn available_models(&self, agent: &str) -> Pending<Vec<Model>> {
+        #[derive(Deserialize)]
+        struct Models {
+            models: Vec<Model>,
+        }
+        self.rpc(agent, json!({ "type": "get_available_models" }), |response| {
+            data::<Models>(response).map(|data| data.models)
+        })
+    }
+
+    pub fn set_model(&self, agent: &str, provider: &str, model_id: &str) -> Pending<Model> {
+        let command = json!({ "type": "set_model", "provider": provider, "modelId": model_id });
+        self.rpc(agent, command, data)
+    }
+
+    /// The levels the current model supports.
+    pub fn available_thinking_levels(&self, agent: &str) -> Pending<Vec<String>> {
+        #[derive(Deserialize)]
+        struct Levels {
+            levels: Vec<String>,
+        }
+        self.rpc(agent, json!({ "type": "get_available_thinking_levels" }), |response| {
+            data::<Levels>(response).map(|data| data.levels)
+        })
+    }
+
+    pub fn set_thinking_level(&self, agent: &str, level: &str) -> Pending<()> {
+        self.rpc(agent, json!({ "type": "set_thinking_level", "level": level }), ignore_body)
+    }
+
+    /// Resolves once the compaction is done.
+    pub fn compact(&self, agent: &str, instructions: Option<&str>) -> Pending<CompactionResult> {
+        let mut command = json!({ "type": "compact" });
+        if let Some(instructions) = instructions {
+            command["customInstructions"] = json!(instructions);
+        }
+        self.rpc(agent, command, data)
+    }
+
+    pub fn set_session_name(&self, agent: &str, name: &str) -> Pending<()> {
+        self.rpc(agent, json!({ "type": "set_session_name", "name": name }), ignore_body)
+    }
+
+    /// Starts a shell command and returns its id: the key of its output in `LiveState::bash`.
+    pub fn bash(&self, agent: &str, command: &str, exclude_from_context: bool) -> Pending<String> {
+        #[derive(Deserialize)]
+        struct Started {
+            id: String,
+        }
+        let command =
+            json!({ "type": "bash", "command": command, "excludeFromContext": exclude_from_context });
+        self.rpc(agent, command, |response| data::<Started>(response).map(|data| data.id))
+    }
+
+    pub fn abort_bash(&self, agent: &str) -> Pending<()> {
+        self.rpc(agent, json!({ "type": "abort_bash" }), ignore_body)
+    }
+
+    // -----------------------------------------------------------------------
+    // Catalog
+
+    pub fn list_projects(&self) -> Pending<Vec<ProjectSummary>> {
+        #[derive(Deserialize)]
+        struct Body {
+            projects: Vec<ProjectSummary>,
+        }
+        self.send("GET", "/api/projects".into(), None, |response| {
+            decode::<Body>(response).map(|body| body.projects)
+        })
+    }
+
+    /// Sessions of the folder `cwd`, or of every folder, most recently prompted first.
+    pub fn list_sessions(&self, cwd: Option<&str>) -> Pending<Vec<SessionSummary>> {
+        let query = cwd.map(|cwd| format!("?cwd={}", encode(cwd))).unwrap_or_default();
+        self.send("GET", format!("/api/sessions{query}"), None, sessions)
+    }
+
+    /// Sessions whose folder or name contains `query`, most recently prompted first.
+    pub fn search_sessions(&self, query: &str) -> Pending<Vec<SessionSummary>> {
+        self.send("GET", format!("/api/sessions?q={}", encode(query)), None, sessions)
+    }
+
+    /// Folders under the server's home that start with `prefix`, which may start with `~`.
+    pub fn list_dirs(&self, prefix: &str) -> Pending<Vec<DirSuggestion>> {
+        #[derive(Deserialize)]
+        struct Body {
+            dirs: Vec<DirSuggestion>,
+        }
+        self.send("GET", format!("/api/fs/dirs?prefix={}", encode(prefix)), None, |response| {
+            decode::<Body>(response).map(|body| body.dirs)
+        })
+    }
+}

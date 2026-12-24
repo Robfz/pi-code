@@ -1,5 +1,5 @@
-//! Transport: snapshots and the `/api/stream` SSE stream, each on its own thread, decoded there and
-//! handed to the UI through one channel. It only ever sends GET requests.
+//! Live updates: snapshots and the `/api/stream` SSE stream, each on its own thread, decoded there
+//! and handed to the UI through one channel. One-off requests are in `api.rs`.
 
 use std::io::{BufRead, BufReader};
 use std::sync::Arc;
@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use async_channel::Sender;
 
+use crate::api::Api;
 use crate::protocol::{Snapshot, StreamFrame};
 
 const RETRY_SECONDS: [u64; 4] = [1, 2, 5, 10];
@@ -35,7 +36,7 @@ pub enum Update {
 }
 
 pub struct Client {
-    base: String,
+    api: Api,
     updates: Sender<Update>,
     /// The current stream; a thread of an older one ends at its next line.
     stream: Arc<AtomicU64>,
@@ -48,13 +49,8 @@ fn retry_delay(failures: usize) -> Duration {
 }
 
 impl Client {
-    pub fn new(base: &str, updates: Sender<Update>) -> Self {
-        Self {
-            base: base.trim_end_matches('/').to_owned(),
-            updates,
-            stream: Arc::default(),
-            request: Arc::default(),
-        }
+    pub fn new(api: Api, updates: Sender<Update>) -> Self {
+        Self { api, updates, stream: Arc::default(), request: Arc::default() }
     }
 
     pub fn is_current_stream(&self, generation: u64) -> bool {
@@ -70,27 +66,23 @@ impl Client {
         let request = self.request.fetch_add(1, Ordering::Relaxed) + 1;
         let current = self.request.clone();
         let updates = self.updates.clone();
-        let url = format!("{}/api/agents/{agent_id}/snapshot", self.base);
+        let api = self.api.clone();
+        let agent_id = agent_id.to_owned();
         thread::spawn(move || {
             let mut failures = 0;
             while current.load(Ordering::Relaxed) == request {
-                let error = match ureq::get(&url).timeout(Duration::from_secs(30)).call() {
-                    Ok(response) => match serde_json::from_reader(BufReader::new(response.into_reader())) {
-                        Ok(snapshot) => {
-                            let _ = updates.send_blocking(Update::Snapshot { request, snapshot });
-                            return;
-                        }
-                        Err(error) => error.to_string(),
-                    },
-                    Err(ureq::Error::Status(404, _)) => {
-                        let _ = updates.send_blocking(Update::Gone { request });
-                        return;
+                let update = match api.snapshot(&agent_id) {
+                    Ok(snapshot) => Update::Snapshot { request, snapshot },
+                    Err(error) if error.code() == Some("agent_not_found") => Update::Gone { request },
+                    Err(error) => {
+                        eprintln!("snapshot: {error:?}");
+                        thread::sleep(retry_delay(failures));
+                        failures += 1;
+                        continue;
                     }
-                    Err(error) => error.to_string(),
                 };
-                eprintln!("snapshot: {error}");
-                thread::sleep(retry_delay(failures));
-                failures += 1;
+                let _ = updates.send_blocking(update);
+                return;
             }
         });
     }
@@ -101,8 +93,7 @@ impl Client {
         let generation = self.stream.fetch_add(1, Ordering::Relaxed) + 1;
         let current = self.stream.clone();
         let updates = self.updates.clone();
-        let cursor = open.map(|(id, seq)| format!("{id}:{seq}")).unwrap_or_default();
-        let url = format!("{}/api/stream?open={cursor}", self.base);
+        let url = self.api.stream_url(open);
         thread::spawn(move || {
             let agent = ureq::AgentBuilder::new()
                 .timeout_connect(Duration::from_secs(5))
