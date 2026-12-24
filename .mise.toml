@@ -1,3 +1,4 @@
 [tools]
 node = "lts"
 pnpm = "latest"
+rust = { version = "1.100.1", components = "clippy,rustfmt" }

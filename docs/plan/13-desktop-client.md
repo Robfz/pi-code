@@ -1,0 +1,62 @@
+# Plan — native desktop client
+
+`packages/desktop`: a gpui (Rust) client for macOS with everything the web client does on desktop. The web client stays, for the phone and the browser.
+
+Why native: streaming the same conversation takes 9–17% of a core against 40–47% for the web client in its own Edge, and 66–94 MB settled against 89–112 MB for the page alone.
+
+Out of scope: phone screens, share target, service worker, web push. Notifications come from `agent` frames, so they only arrive while the app runs.
+
+## Architecture
+
+- `protocol.rs`, `live.rs`, `session.rs`: port of `packages/protocol`. The server and every client must reduce events identically; `tests/oracle.rs` runs the TypeScript reducers and compares every step. A change to `live.ts` or `caches.ts` needs the same change here.
+- `client.rs`: transport. HTTP and SSE on threads, decoded there, one channel to the UI. Non-GET requests need `Origin` (the server's own URL) and `Content-Type: application/json`, even without a body.
+- `rows.rs`: transcript → list rows. A block keeps its key from streaming to committed, so its view and height survive the commit.
+- `app.rs`: the window. The list is told exactly which rows changed; never reset it on an event.
+- Look: the web client's layout and colours with gpui-kit's controls.
+
+## Working on it
+
+- `cargo test`, `cargo clippy --all-targets`, `cargo fmt` in `packages/desktop`; Rust comes from mise. Build with `--release`.
+- Test against the e2e harness (`e2e/harness/server.ts`, fake pi), never the real server: it has live sessions. Don't run `e2e/global-setup.ts` for this: it rebuilds `packages/web/dist`. `startServer` needs `E2E_ROOT` with `bin/pi` and `bin/trash` shims, as that file makes them.
+- UI checks: build with `--features gpui-kit/driver,gpui-kit/driver-in-release` into another `CARGO_TARGET_DIR`, run with `GPUI_KIT_DRIVER=stdin`, and send `click 150 50`, `scroll 750 500 0 900`, `screenshot /tmp/x.png`, `quit`. Look at the screenshots.
+- gpui-kit is pinned at 1.1.0; its source is in `~/.cargo/registry/src`.
+
+## Phase 1 — usable daily
+
+In order. D1 and D2 come first and alone; D3–D6 are independent of each other.
+
+### D1 — Module split and commands
+- `app.rs` into a store (agents, sessions, open conversation), sidebar, transcript and status views.
+- `client.rs`: `rpc`, `ack`, `ui-responses`, `trust`, `restart`, open and close agent, with the contract's error codes (`web/src/lib/api.ts`).
+- Ack the conversation on screen as `LiveRegistry.show`, `ack` and `resume` do.
+- Done when: each command is tested against the harness, including an error response.
+
+### D2 — Composer
+- Send, steer, follow-up, abort; queue display; drafts per conversation; history; `set_editor_text`.
+- Paste, drop and attach images, with the web's resize limits. Slash commands and `@file` completion.
+- Source: `web/src/features/conversation/composer*.tsx`, `slash-commands.ts`, `queue-display.tsx`, `store/drafts.ts`.
+- Done when: a prompt, a steer, an abort and an image go through the harness, and a failed send keeps the draft.
+
+### D3 — Dialogs and agent state
+- `select`, `confirm`, `input`, `editor` with countdowns; trust prompt; exited agent with stderr and restart; notices, widgets, statuses.
+- Source: `features/conversation/dialogs/`, `agent-state.tsx`, `extension-ui.tsx`.
+- Done when: the `extension-dialog` fixture can be answered, and an expired dialog goes away.
+
+### D4 — Model and thinking pickers, session menu
+- Source: `model-picker.tsx`, `session-menu-items.ts`, `session-actions.ts`, `context-meter.tsx`.
+
+### D5 — New and past sessions
+- Session list with search, project picker, new conversation, resume, close.
+- Source: `features/catalog/`.
+
+### D6 — Notifications
+- Native notification and Dock badge on finished, failed and input, not for the conversation in front; clicking opens it.
+
+Then one review of the whole phase, and a PR.
+
+## Later phases
+
+2. Transcript: turns and grouping, every tool view in `web/src/tools`, images, file references, cost and context.
+3. Review: diffs, file viewer, PR tabs, line comments into the composer.
+4. Navigation: sidebar groups, pins and filters, palette, keyboard (`docs/design/10-keyboard.md`), `/tree`, worktrees, delete.
+5. Finish: themes, settings, outline, signed `.app` with an icon.
