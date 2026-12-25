@@ -5,9 +5,10 @@ use std::collections::HashMap;
 use gpui_kit::SharedString;
 use pi_code_client::live::{LiveState, StreamingBlock, ToolStatus, thinking_key};
 use pi_code_client::protocol::{Block, Content, Entry, EntryBody, Message};
+use pi_code_client::user_message::UserMessage;
 use serde_json::Value;
 
-/// Longest tool output shown, in bytes.
+/// Longest text shown of a tool or the user, in bytes.
 const MAX_OUTPUT: usize = 20_000;
 
 #[derive(Clone)]
@@ -77,8 +78,18 @@ fn tool_row(id: &str, name: &str, args: &Value) -> Row {
     Row::new(id.to_owned(), kind)
 }
 
+/// The attached files come before what was typed, so each is clipped on its own.
+fn clip_user(text: String) -> SharedString {
+    if text.len() <= MAX_OUTPUT {
+        return text.into();
+    }
+    let (files, typed) = text.split_at(text.len() - UserMessage::split(&text).body.len());
+    if files.is_empty() { clip(typed) } else { format!("{}\n{}", clip(files).trim_end(), clip(typed)).into() }
+}
+
 fn user_row(key: &str, content: &Content) -> Row {
-    Row::new(key.to_owned(), RowKind::User { text: content.text().into(), images: content.images() })
+    let text = clip_user(content.text());
+    Row::new(key.to_owned(), RowKind::User { text, images: content.images() })
 }
 
 /// Appends the rows of one committed entry, and records the tool result it may hold.
@@ -223,4 +234,24 @@ pub fn live_outcome(live: &LiveState, id: &str) -> Option<ToolOutcome> {
         images: content.images(),
         duration_ms: run.duration_ms,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pi_code_client::user_message::format_file_block;
+
+    #[test]
+    fn long_user_messages_are_clipped() {
+        let short = format!("{}Explain", format_file_block("a.ts", "x"));
+        assert_eq!(clip_user(short.clone()), short);
+
+        // What was typed stays in sight under a long file.
+        let shown = clip_user(format!("{}Explain", format_file_block("a.ts", &"é".repeat(MAX_OUTPUT))));
+        assert!(shown.len() < MAX_OUTPUT + 100);
+        assert!(shown.starts_with("<file name=\"a.ts\"") && shown.ends_with(" more bytes\nExplain"));
+
+        let shown = clip_user("x".repeat(MAX_OUTPUT + 7));
+        assert_eq!(shown, format!("{}\n… 7 more bytes", "x".repeat(MAX_OUTPUT)));
+    }
 }

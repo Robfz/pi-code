@@ -16,6 +16,7 @@ use harness::Harness;
 #[path = "../../tests/harness/mod.rs"]
 mod harness;
 mod proxy;
+mod recording;
 
 mod composer;
 mod dialogs;
@@ -171,7 +172,7 @@ fn a_streamed_block_keeps_its_view_when_committed(cx: &mut TestAppContext) {
         let mut rows =
             (0..conversation.list.item_count()).map(|ix| conversation.row(ix).expect("a row per item"));
         let row = rows.next_back().filter(|row| matches!(row.kind, RowKind::Text { .. }))?;
-        Some(conversation.streamed_view(&row.key)?.entity_id())
+        Some(conversation.view(&row.key)?.entity_id())
     };
     run_until(&store, cx, |store| {
         store.session().unwrap().live.streaming.is_some() && answer(store).is_some()

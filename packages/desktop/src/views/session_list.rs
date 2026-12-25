@@ -80,7 +80,8 @@ impl Render for SessionList {
         v_flex()
             .size_full()
             .min_h_0()
-            .child(div().flex_1().min_h_0().child(List::new(&self.list).search_placeholder("Search").p_2()))
+            // With the list's own placeholder: one set here marks the list as changed at every render.
+            .child(div().flex_1().min_h_0().child(List::new(&self.list).p_2()))
             .children(error.map(|error| error_text(error, cx).px_4().py_2().text_xs()))
     }
 }

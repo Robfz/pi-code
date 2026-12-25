@@ -14,8 +14,9 @@ use pi_code_client::session::Session;
 use crate::conversation::Conversation;
 use crate::drafts::Drafts;
 
-/// Updates are applied at most once per frame.
-const FRAME: Duration = Duration::from_millis(16);
+/// Updates are applied at most this often: each draws the window, and text that streams at 30 frames
+/// a second reads no worse than at 60.
+const UPDATE_INTERVAL: Duration = Duration::from_millis(33);
 
 /// The state of the event stream.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,7 +27,8 @@ pub enum Connection {
     Reconnecting,
 }
 
-/// The agents, sessions or branches changed: something a list of conversations shows.
+/// The agents, sessions, branches or connection changed: what the list of conversations shows. The
+/// open conversation has the store's notifications to itself, as they come with every streamed word.
 pub struct OverviewChanged;
 
 impl EventEmitter<OverviewChanged> for Store {}
@@ -68,7 +70,7 @@ impl Store {
                 if applied.is_err() {
                     return;
                 }
-                cx.background_executor().timer(FRAME).await;
+                cx.background_executor().timer(UPDATE_INTERVAL).await;
             }
         })
         .detach();
@@ -130,7 +132,14 @@ impl Store {
         if self.is_open(&agent_id) {
             return;
         }
-        self.conversation = Some(Conversation::new(agent_id));
+        let conversation = Conversation::new(agent_id);
+        let store = cx.weak_entity();
+        conversation.list.set_item_measurement_readiness(move |ix, cx| {
+            let store = store.upgrade();
+            let conversation = store.as_ref().and_then(|store| store.read(cx).conversation.as_ref());
+            conversation.is_none_or(|conversation| conversation.is_measurable(ix, cx))
+        });
+        self.conversation = Some(conversation);
         self.refetch();
         self.ack();
         cx.notify();
@@ -185,12 +194,15 @@ impl Store {
     }
 
     fn update_from(&mut self, updates: impl Iterator<Item = Update>, cx: &mut Context<Self>) {
+        let connection = self.connection;
+        let mut conversation_changed = false;
         let mut transcript_changed = false;
         let mut overview_changed = false;
         for update in updates {
             match update {
                 Update::Frame { generation, frame } if self.client.is_current_stream(generation) => {
                     self.connection = Connection::Live;
+                    conversation_changed |= self.concerns_open(&frame);
                     overview_changed |= !matches!(
                         *frame,
                         StreamFrame::Event { .. } | StreamFrame::Resync { .. } | StreamFrame::Unknown
@@ -215,28 +227,45 @@ impl Store {
                     self.client.connect(Some((&snapshot.agent.id, snapshot.seq)));
                     conversation.refetching = false;
                     conversation.session = Some(Session::from(*snapshot));
+                    conversation_changed = true;
                     transcript_changed = true;
                 }
                 Update::Gone { request } if self.client.is_current_request(request) => {
                     self.conversation = None;
+                    conversation_changed = true;
                 }
                 Update::Unreadable { request, error } if self.client.is_current_request(request) => {
                     if let Some(conversation) = &mut self.conversation {
                         // What it had is out of date from here on.
                         conversation.session = None;
                         conversation.error = Some(error.to_string().into());
+                        conversation_changed = true;
                     }
                 }
                 _ => {}
             }
         }
-        if let Some(conversation) = &mut self.conversation {
-            conversation.sync(transcript_changed, cx);
+        if conversation_changed {
+            if let Some(conversation) = &mut self.conversation {
+                conversation.sync(transcript_changed, cx);
+            }
+            cx.notify();
         }
-        if overview_changed {
+        if overview_changed || self.connection != connection {
             cx.emit(OverviewChanged);
         }
-        cx.notify();
+    }
+
+    /// Whether the frame can change the open conversation.
+    fn concerns_open(&self, frame: &StreamFrame) -> bool {
+        match frame {
+            StreamFrame::Event { agent_id, .. }
+            | StreamFrame::Resync { agent_id }
+            | StreamFrame::AgentClosed { agent_id } => self.is_open(agent_id),
+            StreamFrame::Agent { agent } => self.is_open(&agent.id),
+            StreamFrame::Baseline { .. } => true,
+            StreamFrame::Catalog { .. } | StreamFrame::Branch { .. } | StreamFrame::Unknown => false,
+        }
     }
 
     /// Drops the drafts of closed conversations. The open one may be newer than the agents listed.

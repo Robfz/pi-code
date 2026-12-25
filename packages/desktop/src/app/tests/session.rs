@@ -4,7 +4,7 @@ use futures_lite::future::block_on;
 use gpui_kit::Window;
 use gpui_kit::component::notification::NotificationDelivery;
 use gpui_kit::component::{Theme, WindowExt as _};
-use pi_code_client::protocol::{Entry, EntryBody, Message};
+use pi_code_client::protocol::{AgentInfo, Entry, EntryBody, Message};
 
 use super::*;
 
@@ -167,10 +167,22 @@ fn forking_and_cloning(cx: &mut TestAppContext) {
     };
     assert_eq!(store.read_with(cx, |store, _| shown(store)), ("session.jsonl".into(), 5));
 
+    let tool = store.update(cx, |store, cx| {
+        let conversation = store.conversation.as_ref().unwrap();
+        let is_tool = |ix: &usize| matches!(conversation.row(*ix).unwrap().kind, RowKind::Tool { .. });
+        let ix = (0..5).find(is_tool).unwrap();
+        let key = conversation.row(ix).unwrap().key.clone();
+        store.toggle(ix, key.clone(), cx);
+        key
+    });
+    let is_expanded = |store: &Store| store.conversation.as_ref().unwrap().is_expanded(&tool);
+    assert!(store.read_with(cx, |store, _| is_expanded(store)));
+
     let message = "Fix it, and have a reviewer look at the change.";
     choose_in_menu(cx, "Fork");
     click(cx, message);
     run_until(&store, cx, |store| shown(store) == ("forked.jsonl".into(), 2));
+    assert!(!store.read_with(cx, |store, _| is_expanded(store)), "another branch");
     wait(cx, |cx| was_notified(cx, "Forked into a new session") && !dialog_is_open(cx));
     // The message is in the composer, ready to be changed.
     cx.simulate_input("!");
@@ -237,7 +249,7 @@ fn restarting(cx: &mut TestAppContext) {
 
     choose_in_menu(cx, "Restart");
     run_until(&store, cx, |store| {
-        let agent = &store.agents[&id];
-        agent.started_at != exited.started_at && agent.status == "exited"
+        let restarted = |agent: &AgentInfo| agent.started_at != exited.started_at && agent.status == "exited";
+        store.agents.get(&id).is_some_and(restarted)
     });
 }

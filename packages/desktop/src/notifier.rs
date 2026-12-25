@@ -2,10 +2,9 @@
 //! clicked, and the Dock badge. What to tell is decided in `notifications.rs`.
 
 use gpui_kit::*;
-use pi_code_client::session::Session;
 
 use crate::macos;
-use crate::notifications::{AttentionLog, notice};
+use crate::notifications::{AttentionLog, detail, notice};
 use crate::store::{Connection, OverviewChanged, Store};
 
 pub struct Notifier {
@@ -47,12 +46,20 @@ impl Notifier {
         let changes = self.attention.update(&store.agents, self.seen.as_deref());
         self.badge = changes.badge;
         macos::set_dock_badge(self.badge);
-        for id in changes.raised {
+        let raised = if macos::can_notify() { changes.raised } else { Vec::new() };
+        for id in raised {
             let agent = store.agents[&id].clone();
-            let snapshot = store.api.agent_snapshot(&id);
+            let open = store.conversation.as_ref().filter(|c| c.agent_id == id && !c.refetching);
+            let session = open.and_then(|conversation| conversation.session.as_ref());
+            let known = session.and_then(|session| detail(&agent, session));
+            let answer = (session.is_none() && agent.attention == "finished")
+                .then(|| store.api.last_assistant_text(&id));
             cx.spawn(async move |this, cx| {
-                let session = snapshot.await.ok().map(|snapshot| Session::from(*snapshot));
-                let notice = notice(&agent, session.as_ref());
+                let detail = match answer {
+                    Some(answer) => answer.await.ok().flatten(),
+                    None => known,
+                };
+                let notice = notice(&agent, detail);
                 macos::authorize_notifications().await;
                 this.update(cx, |this, cx| {
                     // macOS drops the badge until the user allows notifications.

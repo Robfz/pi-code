@@ -4,6 +4,7 @@
 use super::dialogs::{dialog, draw_until, no_dialog};
 use super::sessions::{click, has_dialog, wait_for_rows};
 use super::*;
+use crate::store::Connection;
 
 fn picker_is_open(cx: &mut VisualTestContext) -> bool {
     cx.update(|window, _| window.try_find("command").is_some())
@@ -198,6 +199,8 @@ fn opening_a_conversation_withdraws_its_notification(cx: &mut TestAppContext) {
     let (store, cx) = open_window(&harness, cx);
     cx.update(|window, _| window.activate_window());
     select(&store, cx, other);
+    // What the first list of agents says is old news.
+    run_until(&store, cx, |store| store.connection == Connection::Live);
     send_prompt(&store, cx, asking);
     wait(cx, |cx| !cx.delivered_system_notifications().is_empty());
 

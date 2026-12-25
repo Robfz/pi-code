@@ -1,0 +1,88 @@
+//! Recordings for fake pi written by a test, for the harness to run by path.
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use serde_json::{Value, json};
+
+/// A recording, removed at the end of the test.
+pub struct Recording(PathBuf);
+
+impl Recording {
+    /// A session of messages, given with their role, with nothing to run.
+    pub fn session(messages: &[(&str, String)]) -> Self {
+        let entries = messages.iter().enumerate().map(|(ix, (role, text))| entry(ix, role, text));
+        Self::write(&[], entries.collect())
+    }
+
+    /// A run that ends with `answer`, which is also what pi says its last answer was.
+    pub fn run(answer: &str) -> Self {
+        let message = |ix, role, text| entry(ix, role, text)["message"].clone();
+        let (user, assistant) = (message(0, "user", "Go"), message(1, "assistant", answer));
+        let lines = [
+            ("in", json!({ "id": "c1", "type": "prompt", "message": "Go" })),
+            ("out", json!({ "id": "c1", "type": "response", "command": "prompt", "success": true })),
+            ("out", json!({ "type": "agent_start" })),
+            ("out", json!({ "type": "message_start", "message": user })),
+            ("out", json!({ "type": "message_end", "message": user })),
+            ("out", json!({ "type": "message_start", "message": assistant })),
+            ("out", json!({ "type": "message_end", "message": assistant })),
+            ("in", json!({ "id": "q8", "type": "get_entries" })),
+            (
+                "out",
+                json!({ "id": "q8", "type": "response", "command": "get_entries", "success": true,
+                    "data": { "entries": [entry(0, "user", "Go"), entry(1, "assistant", answer)], "leafId": "m1" } }),
+            ),
+            ("out", json!({ "type": "agent_end", "messages": [] })),
+            ("out", json!({ "type": "agent_settled" })),
+            ("in", json!({ "id": "q9", "type": "get_last_assistant_text" })),
+            (
+                "out",
+                json!({ "id": "q9", "type": "response", "command": "get_last_assistant_text", "success": true,
+                    "data": { "text": answer } }),
+            ),
+        ];
+        Self::write(&lines, Vec::new())
+    }
+
+    pub fn path(&self) -> &str {
+        self.0.to_str().unwrap()
+    }
+
+    /// What pi says at the start is `dev/composer.jsonl`'s, but for the entries.
+    fn write(lines: &[(&str, Value)], entries: Vec<Value>) -> Self {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let start = include_str!("../../../dev/composer.jsonl").lines().take(8);
+        let mut start: Vec<Value> = start.map(|line| serde_json::from_str(line).unwrap()).collect();
+        let leaf = entries.last().map_or(Value::Null, |entry| entry["id"].clone());
+        start[3]["line"]["data"] = json!({ "entries": entries, "leafId": leaf });
+        let lines = lines
+            .iter()
+            .enumerate()
+            .map(|(ix, (dir, line))| json!({ "t": 100 + ix, "dir": dir, "line": line }));
+        let text: String = start.into_iter().chain(lines).map(|line| format!("{line}\n")).collect();
+        let name =
+            format!("recording-{}-{}.jsonl", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+        let path = std::env::temp_dir().join(name);
+        fs::write(&path, text).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn entry(ix: usize, role: &str, text: &str) -> Value {
+    let message = json!({
+        "role": role, "content": [{ "type": "text", "text": text }], "stopReason": "stop",
+        "timestamp": 1_790_000_000_000_u64 + ix as u64,
+    });
+    json!({
+        "type": "message", "id": format!("m{ix}"), "parentId": ix.checked_sub(1).map(|ix| format!("m{ix}")),
+        "timestamp": "2026-09-21T14:13:21.000Z", "message": message,
+    })
+}

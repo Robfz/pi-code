@@ -24,6 +24,7 @@ mod views;
 
 use std::path::PathBuf;
 
+use gpui_kit::component::Theme;
 use gpui_kit::*;
 use pi_code_client::api::Api;
 
@@ -51,7 +52,10 @@ fn main() {
         let options =
             WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
         gpui_kit::open_window(options, cx, move |window, cx| {
-            gpui_kit::component::Theme::sync_system_appearance(Some(window), cx);
+            Theme::sync_system_appearance(Some(window), cx);
+            window
+                .observe_window_appearance(|window, cx| Theme::sync_system_appearance(Some(window), cx))
+                .detach();
             window.set_window_title("Pi Code");
             cx.new(|cx| app::PiCode::new(Api::new(&url), agent, window, cx))
         })

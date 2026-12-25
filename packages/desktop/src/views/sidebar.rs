@@ -5,7 +5,9 @@ use gpui_kit::*;
 
 use super::project_picker::ProjectPicker;
 use super::session_list::SessionList;
-use crate::store::{Connection, Store};
+use crate::store::{Connection, OverviewChanged, Store};
+
+pub const SIDEBAR_WIDTH: Pixels = px(280.);
 
 actions!(
     sidebar,
@@ -22,7 +24,7 @@ pub struct Sidebar {
 
 impl Sidebar {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.observe(&store, |_, _, cx| cx.notify()).detach();
+        cx.subscribe(&store, |_, _, _: &OverviewChanged, cx| cx.notify()).detach();
         let sessions = cx.new(|cx| SessionList::new(store.clone(), window, cx));
         Self { store, sessions }
     }
@@ -67,6 +69,8 @@ impl Sidebar {
 
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        super::renders::count(&super::renders::SIDEBAR);
         let sidebar = cx.theme().sidebar;
         // The list fades out over the footer.
         let fade = div().absolute().bottom_0().left_0().right_0().h_6().bg(linear_gradient(
@@ -76,9 +80,7 @@ impl Render for Sidebar {
         ));
         let new = ProjectPicker::button("new-conversation", self.store.clone()).w_full();
         v_flex()
-            .w(px(280.))
-            .h_full()
-            .flex_none()
+            .size_full()
             .bg(sidebar)
             .border_r_1()
             .border_color(cx.theme().border)

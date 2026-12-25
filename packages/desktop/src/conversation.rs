@@ -13,6 +13,17 @@ use pi_code_client::session::Session;
 
 use crate::rows::{self, Row, RowKind, ToolOutcome};
 
+/// Views are released this many rows from the viewport. More than a window shows, whose rows would
+/// otherwise be parsed again at every frame.
+const FAR: usize = 100;
+
+/// The view of a text, held to outlive the frames that draw it.
+struct HeldView {
+    /// The row it is in.
+    ix: usize,
+    view: Entity<TextViewState>,
+}
+
 pub struct Conversation {
     pub agent_id: String,
     /// None until the first snapshot lands.
@@ -30,8 +41,9 @@ pub struct Conversation {
     expanded: HashSet<SharedString>,
     /// Ids of the dialogs answered here, which the server may not have resolved yet.
     answered: HashSet<String>,
-    /// Views of the blocks that streamed since the conversation was opened, by row key.
-    streamed: HashMap<SharedString, Entity<TextViewState>>,
+    /// The views of streaming texts and of the long ones near the viewport, by the text's key (see
+    /// `texts`). A streamed text's outlives its commit.
+    views: HashMap<SharedString, HeldView>,
 }
 
 impl Conversation {
@@ -50,7 +62,7 @@ impl Conversation {
             results: HashMap::new(),
             expanded: HashSet::new(),
             answered: HashSet::new(),
-            streamed: HashMap::new(),
+            views: HashMap::new(),
         }
     }
 
@@ -90,9 +102,45 @@ impl Conversation {
             && session.is_some_and(|s| s.agent.status != "exited" && !s.live.run.active)
     }
 
-    /// The view of a block that streamed here.
-    pub fn streamed_view(&self, key: &SharedString) -> Option<&Entity<TextViewState>> {
-        self.streamed.get(key)
+    /// The Markdown texts that the row at `ix` shows, each with its key.
+    pub fn texts(&self, ix: usize) -> Vec<(SharedString, SharedString)> {
+        let Some(row) = self.row(ix) else { return Vec::new() };
+        let part = |name: &str| SharedString::from(format!("{}:{name}", row.key));
+        match &row.kind {
+            RowKind::Text { text } => vec![(row.key.clone(), text.clone())],
+            RowKind::Bash { output, .. } => vec![(row.key.clone(), fence("", output))],
+            RowKind::Tool { args, .. } if self.is_expanded(&row.key) => {
+                let outcome = self.outcome(&row.key);
+                let patch = outcome.as_ref().and_then(|outcome| outcome.patch.as_ref());
+                let input = patch.map_or_else(|| fence("json", args), |patch| fence("diff", patch));
+                let output = outcome.map(|outcome| outcome.output).filter(|output| !output.is_empty());
+                let output = output.map(|output| (part("out"), fence("", &output)));
+                [(part("in"), input)].into_iter().chain(output).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The view held for the text `key`.
+    pub fn view(&self, key: &SharedString) -> Option<&Entity<TextViewState>> {
+        self.views.get(key).map(|held| &held.view)
+    }
+
+    /// Holds the view of the text `key` in the row at `ix`, until that is far from the viewport.
+    pub fn hold_view(&mut self, ix: usize, key: SharedString, view: Entity<TextViewState>) {
+        self.views.insert(key, HeldView { ix, view });
+    }
+
+    /// Whether the row at `ix` has its final height: a long text is parsed in the background, and
+    /// empty until then.
+    pub fn is_measurable(&self, ix: usize, cx: &App) -> bool {
+        !self.views.values().any(|held| held.ix == ix && held.view.read(cx).is_parsing())
+    }
+
+    /// Drops the views of the committed rows far from the viewport.
+    pub fn release_far_views(&mut self) {
+        let (top, committed) = (self.list.logical_scroll_top().item_ix, self.committed.len());
+        self.views.retain(|_, held| held.ix >= committed || held.ix.abs_diff(top) <= FAR);
     }
 
     pub fn is_expanded(&self, key: &SharedString) -> bool {
@@ -113,20 +161,23 @@ impl Conversation {
             self.sync_committed(cx);
         }
         self.sync_live(cx);
+        // Also here: a window out of sight isn't drawn, however long the run.
+        self.release_far_views();
     }
 
     /// Brings the committed rows up to the active branch: appends when it grew, else rebuilds.
     fn sync_committed(&mut self, cx: &mut App) {
         let Some(session) = &self.session else { return };
         let branch = session.active_branch();
-        let grew = !self.branch.is_empty()
-            && branch.len() >= self.branch.len()
+        let grew = branch.len() >= self.branch.len()
             && self.branch.iter().zip(&branch).all(|(id, entry)| *id == entry.id);
         let old_len = self.committed.len();
         if !grew {
             self.branch.clear();
             self.committed.clear();
             self.results.clear();
+            self.expanded.clear();
+            self.views.clear();
         }
         let first = self.branch.len();
         let mut answered = Vec::new();
@@ -148,9 +199,10 @@ impl Conversation {
         // Rows that streamed keep their place (and measured height) when they are committed. The last
         // of a text can arrive along with its entry.
         let added = &self.committed[old_len..];
-        for row in added {
-            if let (RowKind::Text { text }, Some(view)) = (&row.kind, self.streamed.get(&row.key)) {
-                view.update(cx, |view, cx| view.set_text(text, cx));
+        for (row, ix) in added.iter().zip(old_len..) {
+            if let (RowKind::Text { text }, Some(held)) = (&row.kind, self.views.get_mut(&row.key)) {
+                held.ix = ix;
+                held.view.update(cx, |view, cx| view.set_text(text, cx));
             }
         }
         let kept = added.iter().zip(&self.live).take_while(|(a, b)| a.key == b.key).count();
@@ -177,13 +229,16 @@ impl Conversation {
         if same < self.live.len() || same < next.len() {
             self.list.splice(base + same..base + self.live.len(), next.len() - same);
         }
-        for row in &next {
+        for (row, ix) in next.iter().zip(base..) {
             if let RowKind::Text { text } = &row.kind {
-                match self.streamed.get(&row.key) {
-                    Some(view) => view.update(cx, |view, cx| view.set_text(text, cx)),
+                match self.views.get_mut(&row.key) {
+                    Some(held) => {
+                        held.ix = ix;
+                        held.view.update(cx, |view, cx| view.set_text(text, cx));
+                    }
                     None => {
                         let view = cx.new(|cx| TextViewState::markdown(text, cx));
-                        self.streamed.insert(row.key.clone(), view);
+                        self.views.insert(row.key.clone(), HeldView { ix, view });
                     }
                 }
             }
@@ -199,4 +254,11 @@ impl Conversation {
             }
         }
     }
+}
+
+/// A fenced code block whose fence is longer than any run of backticks in `text`.
+fn fence(language: &str, text: &str) -> SharedString {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let ticks = "`".repeat(longest.max(2) + 1);
+    format!("{ticks}{language}\n{text}\n{ticks}").into()
 }

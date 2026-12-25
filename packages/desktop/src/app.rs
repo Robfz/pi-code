@@ -1,5 +1,7 @@
 //! The window: conversations on the left, one conversation on the right.
 
+use std::time::Duration;
+
 use gpui_kit::component::button::Button;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, Theme, h_flex, v_flex};
@@ -10,7 +12,8 @@ use crate::conversation::Conversation;
 use crate::notifier::Notifier;
 use crate::store::Store;
 use crate::views::{
-    Dock, Header, Notices, ProjectPicker, SearchSessions, Sidebar, Transcript, error_text, window_title,
+    Dock, HEADER_HEIGHT, Header, Notices, ProjectPicker, SIDEBAR_WIDTH, SearchSessions, Sidebar, Transcript,
+    error_text, window_title,
 };
 
 #[cfg(test)]
@@ -25,10 +28,16 @@ pub struct PiCode {
     _notifier: Entity<Notifier>,
 }
 
+/// The caret stops blinking when nothing was typed for this long.
+const CARET_IDLE: Duration = Duration::from_secs(5);
+
 pub fn init(cx: &mut App) {
     gpui_kit::init(cx);
+    let theme = Theme::global_mut(cx);
     // Clear of the session menu.
-    Theme::global_mut(cx).notification.placement = Anchor::TopCenter;
+    theme.notification.placement = Anchor::TopCenter;
+    // Every blink draws the window, and while it is drawn macOS keeps over 100 MB of graphics memory.
+    theme.cursor_blink = theme.cursor_blink.with_idle_timeout(CARET_IDLE);
 }
 
 impl PiCode {
@@ -73,6 +82,11 @@ impl Render for PiCode {
         let store = self.store.read(cx);
         let main = v_flex().flex_1().min_w_0().h_full();
         let muted = cx.theme().muted_foreground;
+        // Every frame renders this view. A cached one is only rendered when it changed, so typing in
+        // the composer doesn't render the transcript, nor a streamed answer the sidebar.
+        let fixed = || StyleRefinement::default().flex_none();
+        let sidebar = self.sidebar.clone().cached(fixed().w(SIDEBAR_WIDTH).h_full());
+        let header = self.header.clone().cached(fixed().w_full().h(HEADER_HEIGHT));
         let main = match &store.conversation {
             None => main.child(
                 v_flex()
@@ -112,14 +126,13 @@ impl Render for PiCode {
             // The composer of an empty conversation sits in the middle.
             Some(conversation) if conversation.is_empty() => {
                 let room = || div().flex_1().min_h_0();
-                let main = main.child(self.header.clone()).child(room()).child(self.dock.clone());
+                let main = main.child(header).child(room()).child(self.dock.clone());
                 Dock::accept_files(&self.dock, main.child(room()), cx)
             }
             Some(_) => {
-                // Cached, so typing in the composer doesn't render the transcript.
                 let transcript =
                     self.transcript.clone().cached(StyleRefinement::default().w_full().flex_1().min_h_0());
-                let main = main.child(self.header.clone()).child(transcript).child(self.dock.clone());
+                let main = main.child(header).child(transcript).child(self.dock.clone());
                 Dock::accept_files(&self.dock, main, cx)
             }
         };
@@ -131,7 +144,7 @@ impl Render for PiCode {
             .items_start()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .child(self.sidebar.clone())
+            .child(sidebar)
             .child(main)
     }
 }

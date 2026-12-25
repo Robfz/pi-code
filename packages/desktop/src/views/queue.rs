@@ -52,6 +52,14 @@ impl Queue {
     }
 }
 
+/// One line that tells a queued message: its pull request, else the first line typed, else of a file.
+fn label(text: &str) -> SharedString {
+    let message = UserMessage::split(text);
+    let first_line = |text: &str| text.trim_start().lines().next().map(str::to_owned);
+    let label = message.pr.or_else(|| first_line(message.body)).or_else(|| first_line(text));
+    label.unwrap_or_default().into()
+}
+
 impl Render for Queue {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let list = v_flex().gap_1();
@@ -65,7 +73,6 @@ impl Render for Queue {
         let theme = cx.theme();
         list.pb_2()
             .children(messages.into_iter().map(|(kind, text)| {
-                let label = UserMessage::split(text).pr.unwrap_or_else(|| text.clone());
                 h_flex()
                     .gap_2()
                     .px_2p5()
@@ -80,7 +87,7 @@ impl Render for Queue {
                             .text_color(theme.muted_foreground)
                             .child(kind),
                     )
-                    .child(div().min_w_0().truncate().child(label.replace('\n', " ")))
+                    .child(div().min_w_0().truncate().child(label(text)))
             }))
             .child(
                 h_flex().justify_end().child(
@@ -93,5 +100,19 @@ impl Render for Queue {
                         .on_click(cx.listener(|this, _, window, cx| this.stop_and_edit(window, cx))),
                 ),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::label;
+    use pi_code_client::user_message::format_file_block;
+
+    #[test]
+    fn labels() {
+        assert_eq!(label("Look\nat this"), "Look");
+        let file = format_file_block("a.ts", "x");
+        assert_eq!(label(&format!("{file}\nExplain\nit")), "Explain");
+        assert_eq!(label(&file), "<file name=\"a.ts\" length=\"1\">");
     }
 }

@@ -8,7 +8,11 @@ use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{MouseButton, Role, SystemNotificationResponse, TestAppContext, VisualTestContext};
 
 use super::harness::Harness;
-use super::{attention, open_window, press, run_until, select, send_prompt, shows, type_text, wait};
+use super::proxy::Proxy;
+use super::recording::Recording;
+use super::{
+    attention, open_window, open_window_on, press, run_until, select, send_prompt, shows, type_text, wait,
+};
 
 /// The accessible names of the sidebar's rows: title, place and status.
 fn rows(cx: &mut VisualTestContext) -> Vec<String> {
@@ -151,7 +155,7 @@ fn search_finds_folders_and_titles(cx: &mut TestAppContext) {
     ];
     wait_for_rows(cx, &all);
 
-    click(cx, "Search");
+    click(cx, "Search...");
     type_text(cx, "PROJECTS/p-1");
     wait_for_rows(cx, &all[2..]);
     press(cx, "cmd-a");
@@ -216,13 +220,15 @@ fn closing_asks_when_a_draft_is_lost(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn attention_out_of_sight_notifies(cx: &mut TestAppContext) {
-    let harness = Harness::start(&["short-answer", "short-answer", "short-answer"]);
+    let answer = Recording::run("All **done**.");
+    let harness = Harness::start(&["short-answer", "short-answer", answer.path()]);
+    let proxy = Proxy::new(&harness);
     let [old, on_screen, away] = [0, 1, 2].map(|i| harness.conversations[i].id());
     drop(harness.api.prompt(old, "Go", &[], None));
     harness.wait_for(old, |s| s.agent.attention == "finished");
     cx.update(|cx| cx.set_app_identity("test", "Test"));
 
-    let (store, cx) = open_window(&harness, cx);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
     cx.update(|window, _| window.activate_window());
     select(&store, cx, on_screen);
     send_prompt(&store, cx, on_screen);
@@ -235,8 +241,8 @@ fn attention_out_of_sight_notifies(cx: &mut TestAppContext) {
     let shown = cx.shown_system_notifications();
     assert_eq!(shown.len(), 1);
     assert_eq!((shown[0].tag.as_ref(), shown[0].title.as_ref()), (away, "p-3"));
-    let answer = harness.snapshot(away).transcript.entries;
-    assert!(!shown[0].body.is_empty() && shown[0].body != "Run finished", "{answer:?}");
+    assert_eq!(shown[0].body.as_ref(), "All **done**.");
+    assert_eq!(proxy.snapshots(), 1, "only the open conversation's");
 
     // Clicking it opens the conversation, which outdates it.
     let response = SystemNotificationResponse { tag: away.to_owned().into(), action_id: None };

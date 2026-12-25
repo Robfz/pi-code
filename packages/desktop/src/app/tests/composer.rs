@@ -21,7 +21,8 @@ use super::proxy::Proxy;
 use super::{is_running, open_window, open_window_on, press, run_until, select, shows, type_text, wait};
 use crate::drafts::Draft;
 use crate::store::Store;
-use crate::views::{RENDERS, SearchSessions};
+use crate::views::SearchSessions;
+use crate::views::renders::TRANSCRIPT;
 
 fn click(cx: &mut VisualTestContext, id: &'static str) {
     cx.update(|window, cx| {
@@ -277,11 +278,11 @@ fn typing_does_not_render_the_transcript(cx: &mut TestAppContext) {
     let (store, cx) = open_window(&harness, cx);
     select(&store, cx, harness.conversations[0].id());
     cx.simulate_input("a");
-    let before = RENDERS.get();
+    let before = TRANSCRIPT.get();
     cx.simulate_input("bcd");
     cx.simulate_keystrokes("left right backspace");
     assert_eq!(draft(&store, cx).text, "abc");
-    assert_eq!(RENDERS.get(), before);
+    assert_eq!(TRANSCRIPT.get(), before);
 }
 
 #[gpui::test]

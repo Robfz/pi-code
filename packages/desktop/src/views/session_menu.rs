@@ -11,28 +11,16 @@ use super::session_dialogs;
 use crate::session_actions::SessionActions;
 use crate::store::Store;
 
-pub struct SessionMenu {
-    store: Entity<Store>,
-}
-
-impl SessionMenu {
-    pub fn new(store: Entity<Store>, cx: &mut Context<Self>) -> Self {
-        cx.observe(&store, |_, _, cx| cx.notify()).detach();
-        Self { store }
-    }
-}
-
-impl Render for SessionMenu {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let store = self.store.clone();
-        Button::new("session-menu")
-            .ghost()
-            .small()
-            .icon(IconName::EllipsisVertical)
-            .tooltip("Session menu")
-            .disabled(store.read(cx).is_asking())
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| build(menu, &store, cx))
-    }
+/// The menu's button. Off while the conversation is asking.
+pub fn session_menu(store: &Entity<Store>, asking: bool) -> impl IntoElement + use<> {
+    let store = store.clone();
+    Button::new("session-menu")
+        .ghost()
+        .small()
+        .icon(IconName::EllipsisVertical)
+        .tooltip("Session menu")
+        .disabled(asking)
+        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| build(menu, &store, cx))
 }
 
 /// With its key, which is the composer's: a menu item's own hint takes a binding that works anywhere.

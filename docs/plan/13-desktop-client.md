@@ -2,7 +2,7 @@
 
 `packages/desktop`: a gpui (Rust) client for macOS with everything the web client does on desktop. The web client stays, for the phone and the browser.
 
-Why native: streaming the same conversation takes 9–17% of a core against 40–47% for the web client in its own Edge, and 66–94 MB settled against 89–112 MB for the page alone.
+Why native: streaming the same conversation takes 16–17% of a core against 40–47% for the web client in its own Edge, and 94–99 MB settled against 89–112 MB for the page alone. Idle it takes no CPU and 64–81 MB.
 
 Out of scope: phone screens, share target, service worker, web push. Notifications come from `agent` frames, so they only arrive while the app runs.
 
@@ -13,12 +13,12 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 - `client.rs`: snapshots and the SSE stream, on threads, decoded there, one channel to the UI. An event that can't be read counts as missed: the snapshot is fetched again. A snapshot that can't be read shows its error, with a retry.
 - `json.rs`: every decode of the server's JSON goes through it: pi's cut texts can hold half a surrogate pair, which serde refuses.
 - `rows.rs`: transcript → list rows. A block keeps its key from streaming to committed, so its view and height survive the commit.
-- `store.rs`: the `Store` entity: agents, sessions, branches, connection, open conversation, and acks. Views hold it, observe it, and send commands through `store.api`.
-- `drafts.rs`: the `Drafts` entity (`store.drafts`): composer text, selection and attachments per conversation. Whatever else puts text in the composer goes through it (`replace`). Apart from the store, so typing re-renders nothing else; the transcript is a cached view for the same reason. A message being sent stays in its file until the server has it; one that fails goes back ahead of the draft.
+- `store.rs`: the `Store` entity: agents, sessions, branches, connection, open conversation, and acks. Views hold it and send commands through `store.api`. It notifies when the open conversation changed, which is with every streamed word, and emits `OverviewChanged` for the rest: a view listens to what it shows.
+- `drafts.rs`: the `Drafts` entity (`store.drafts`): composer text, selection and attachments per conversation. Whatever else puts text in the composer goes through it (`replace`). Apart from the store, so typing re-renders nothing else. A message being sent stays in its file until the server has it; one that fails goes back ahead of the draft.
 - `user_message.rs`, `slash.rs`, `attachments.rs`: what a prompt is made of. `views/composer/`: the composer, its completions and the client's own slash commands.
-- `conversation.rs`: the open conversation's session, rows and list. The list is told exactly which rows changed; never reset it on an event.
+- `conversation.rs`: the open conversation's session, rows and list. The list is told exactly which rows changed; never reset it on an event. It also holds the views of the texts that stream and of the long ones near the viewport: `TextView` parses over 4 KB in the background, so these are parsed ahead, and the list doesn't record a row's height before (`is_measurable`).
 - `session_actions.rs`: what the session menu, its dialogs, the model picker and the slash commands do to a session, with errors as notifications.
-- `views/`: `sidebar`, `header`, `transcript`, `dock`, each an entity. `app.rs` only composes them. `views/mod.rs` has what they share: the column, the raised card, status colours as text, errors.
+- `views/`: `sidebar`, `header`, `transcript`, `dock`, each an entity. `app.rs` only composes them. Every frame renders all but the cached ones, which are those with a fixed size: the first three. `views/mod.rs` has what they share: the column, the raised card, status colours as text, errors.
 - `views/dock.rs`: from top to bottom, the run's status, the queue, widgets and statuses, the agent's state, a dialog or the composer, widgets. While a dialog or the trust prompt waits (`Store::is_asking`), it takes the composer's place, and the session menu is off.
 - Focus: opening a conversation focuses its composer; a question takes the focus from it; a modal dialog keeps it from both. A dialog that takes the focus from a text field takes no keys until none came for 0.6 s, so typing doesn't answer it. When the focused element goes, `Dock::take_focus` gives the focus to the question waiting, else to the composer. Popovers restore what had it before.
 - Escape belongs to what has the focus, and does one thing: clears a search, closes the popover, the completions or the modal dialog, cancels the extension's dialog, or, in the composer, stops the run. The composer's keys are bound around its input only, so the model picker inside its card has its own.
@@ -33,6 +33,7 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 - UI checks: build with `--features gpui-kit/driver,gpui-kit/driver-in-release` into another `CARGO_TARGET_DIR`, run with `GPUI_KIT_DRIVER=stdin` (or `socket:<path>`), and send `click 150 50`, `click label:Save`, `type text`, `key cmd-a`, `resize 800 600`, `appearance dark`, `screenshot /tmp/x.png`, `quit`. Look at the screenshots, light and dark, down to 800x600.
 - Notifications need a bundle: `dev/bundle.sh` makes `target/Pi Code.app`. The plain binary, or an app under `/tmp`, runs without them. The Dock badge works in the plain binary; in the app it needs the notification permission, asked for at the first notification.
 - `--data-dir <folder>` moves what the app writes (drafts); always pass it with a test server. Nothing is written in tests, which don't set `DataDir`.
+- What costs is drawing: every update draws the window, so the store applies them at most 30 times a second. While it is drawn, macOS keeps over 100 MB of graphics memory for it, returned some seconds after the last frame: nothing may draw an idle window, which is why the caret stops blinking after 5 s. Measure with `ps -o time` and `footprint` on a release build, against `long-stream@1`, with the window in front.
 - gpui-kit is pinned at 1.1.0; its source is in `~/.cargo/registry/src`.
 
 ## Phase 1 — usable daily (done)

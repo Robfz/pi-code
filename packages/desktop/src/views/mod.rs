@@ -27,11 +27,9 @@ use gpui_kit::*;
 pub use dialogs::TYPING_PAUSE;
 pub use dock::Dock;
 pub use extension_ui::{Notices, window_title};
-pub use header::Header;
+pub use header::{HEADER_HEIGHT, Header};
 pub use project_picker::ProjectPicker;
-pub use sidebar::{SearchSessions, Sidebar};
-#[cfg(test)]
-pub use transcript::RENDERS;
+pub use sidebar::{SIDEBAR_WIDTH, SearchSessions, Sidebar};
 pub use transcript::Transcript;
 
 /// Centres `content` in the column that the header, the transcript and the dock share.
@@ -79,4 +77,20 @@ pub fn show_error(error: impl ToString, window: &mut Window, cx: &mut App) {
 pub fn folder(cwd: &str) -> String {
     let segments: Vec<&str> = cwd.rsplit('/').filter(|s| !s.is_empty()).take(2).collect();
     segments.into_iter().rev().collect::<Vec<_>>().join("/")
+}
+
+/// How often each of these views was rendered in this test.
+#[cfg(test)]
+pub mod renders {
+    use std::cell::Cell;
+
+    thread_local! {
+        pub static HEADER: Cell<usize> = const { Cell::new(0) };
+        pub static SIDEBAR: Cell<usize> = const { Cell::new(0) };
+        pub static TRANSCRIPT: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub fn count(view: &'static std::thread::LocalKey<Cell<usize>>) {
+        view.set(view.get() + 1);
+    }
 }

@@ -61,29 +61,36 @@ pub struct Notice {
     pub body: String,
 }
 
-/// What to say about an agent that needs attention. Without its session, only the kind.
-pub fn notice(agent: &AgentInfo, session: Option<&Session>) -> Notice {
+/// What an agent's session says about why it needs attention: the question, the error or the answer.
+pub fn detail(agent: &AgentInfo, session: &Session) -> Option<String> {
+    match agent.attention.as_str() {
+        "input" => question(session),
+        "failed" => error(session),
+        _ => answer(session),
+    }
+}
+
+/// What to say about an agent that needs attention. Without a detail, only the kind.
+pub fn notice(agent: &AgentInfo, detail: Option<String>) -> Notice {
     let name = agent.session_name.as_deref().filter(|name| !name.is_empty());
     let title = truncate(name.unwrap_or_else(|| base_name(&agent.cwd)), TITLE_MAX_CHARS);
-    let (body, fallback) = match agent.attention.as_str() {
-        "input" => (session.and_then(question), "Input needed"),
-        "failed" => (session.and_then(error), "Run failed"),
-        _ => (session.and_then(answer), "Run finished"),
+    let trust = || format!("Trust project {}?", base_name(&agent.cwd));
+    let detail = detail.or_else(|| (agent.status == "awaiting_trust").then(trust));
+    let fallback = match agent.attention.as_str() {
+        "input" => "Input needed",
+        "failed" => "Run failed",
+        _ => "Run finished",
     };
-    let body = truncate(&body.unwrap_or_default(), BODY_MAX_CHARS);
+    let body = truncate(&detail.unwrap_or_default(), BODY_MAX_CHARS);
     Notice {
         title: if title.is_empty() { "Pi Code".into() } else { title },
         body: if body.is_empty() { fallback.into() } else { body },
     }
 }
 
-/// The dialog asked last, else the trust prompt.
+/// The dialog asked last.
 fn question(session: &Session) -> Option<String> {
-    if let Some(dialog) = session.live.dialogs.last() {
-        return dialog.request.get("title")?.as_str().map(str::to_owned);
-    }
-    let agent = &session.agent;
-    (agent.status == "awaiting_trust").then(|| format!("Trust project {}?", base_name(&agent.cwd)))
+    session.live.dialogs.last()?.request.get("title")?.as_str().map(str::to_owned)
 }
 
 fn last_assistant(session: &Session) -> Option<&AssistantMessage> {
@@ -198,7 +205,7 @@ mod tests {
         }))
         .unwrap();
         let session = Session::from(snapshot);
-        notice(&session.agent, Some(&session)).body
+        notice(&session.agent, detail(&session.agent, &session)).body
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! The open conversation's rows.
 
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::text::TextView;
+use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -10,6 +10,11 @@ use pi_code_client::live::ToolStatus;
 use super::{column, text_tone};
 use crate::rows::RowKind;
 use crate::store::Store;
+
+/// `TextView` parses a longer text in the background, and is empty meanwhile: in bytes.
+const LONG: usize = 4096;
+/// Long texts are parsed this many rows ahead of the viewport.
+const AHEAD: usize = 40;
 
 pub struct Transcript {
     store: Entity<Store>,
@@ -21,15 +26,44 @@ impl Transcript {
         Self { store }
     }
 
+    /// Holds the views of the long texts in the row at `ix`, brought up to them.
+    fn hold_views(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(conversation) = &self.store.read(cx).conversation else { return };
+        let texts = conversation.texts(ix).into_iter().map(|(key, text)| {
+            let view = conversation.view(&key).cloned();
+            (key, text, view)
+        });
+        for (key, text, view) in texts.collect::<Vec<_>>() {
+            let view = match view {
+                Some(view) => {
+                    view.update(cx, |view, cx| view.set_text(&text, cx));
+                    view
+                }
+                None if text.len() > LONG => {
+                    let view = cx.new(|cx| TextViewState::markdown(&text, cx));
+                    // A row out of sight is measured again too, once its text is parsed.
+                    cx.observe(&view, |_, _, cx| cx.notify()).detach();
+                    view
+                }
+                None => continue,
+            };
+            self.store.update(cx, |store, _| {
+                if let Some(conversation) = &mut store.conversation {
+                    conversation.hold_view(ix, key, view);
+                }
+            });
+        }
+    }
+
     fn render_row(&self, ix: usize, cx: &App) -> AnyElement {
         let Some(conversation) = &self.store.read(cx).conversation else { return div().into_any_element() };
         let Some(row) = conversation.row(ix) else { return div().into_any_element() };
         let theme = cx.theme();
         let muted = theme.muted_foreground;
-        let markdown = |text: &SharedString| match conversation.streamed_view(&row.key) {
+        let texts = conversation.texts(ix).into_iter().map(|(key, text)| match conversation.view(&key) {
             Some(view) => TextView::new(view),
-            None => TextView::markdown(row.key.clone(), text.clone()),
-        };
+            None => TextView::markdown(key, text),
+        });
         let toggle = {
             let (store, key) = (self.store.clone(), row.key.clone());
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -57,14 +91,14 @@ impl Transcript {
                     el.child(div().text_xs().text_color(muted).child(format!("{images} image(s), not shown")))
                 })
                 .into_any_element(),
-            RowKind::Text { text } => markdown(text).into_any_element(),
+            RowKind::Text { .. } => div().children(texts).into_any_element(),
             RowKind::Thinking { text, live } => v_flex()
                 .gap_1()
                 .text_color(muted)
                 .child(summary_line().on_click(toggle).child(if *live { "Thinking…" } else { "Thought" }))
                 .when(expanded, |el| el.child(div().pl_5().text_sm().child(text.clone())))
                 .into_any_element(),
-            RowKind::Tool { name, summary, args } => {
+            RowKind::Tool { name, summary, .. } => {
                 let outcome = conversation.outcome(&row.key);
                 let (label, color) = match outcome.as_ref().map(|o| o.status) {
                     Some(ToolStatus::Running) => ("running", theme.info),
@@ -97,32 +131,19 @@ impl Transcript {
                             })),
                     )
                     .when(expanded, |el| {
-                        let patch = outcome.as_ref().and_then(|o| o.patch.clone());
-                        let input = match &patch {
-                            Some(patch) => fence("diff", patch),
-                            None => fence("json", args),
-                        };
-                        let output = outcome.as_ref().map(|o| o.output.clone()).filter(|o| !o.is_empty());
                         let images = outcome.as_ref().map_or(0, |o| o.images);
-                        el.child(TextView::markdown(SharedString::from(format!("{}:in", row.key)), input))
-                            .children(output.map(|output| {
-                                TextView::markdown(
-                                    SharedString::from(format!("{}:out", row.key)),
-                                    fence("", &output),
-                                )
-                            }))
-                            .when(images > 0, |el| {
-                                el.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(muted)
-                                        .child(format!("{images} image(s), not shown")),
-                                )
-                            })
+                        el.children(texts).when(images > 0, |el| {
+                            el.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(format!("{images} image(s), not shown")),
+                            )
+                        })
                     })
                     .into_any_element()
             }
-            RowKind::Bash { command, output, failed } => v_flex()
+            RowKind::Bash { command, failed, .. } => v_flex()
                 .gap_1()
                 .child(
                     div()
@@ -131,7 +152,7 @@ impl Transcript {
                         .when(*failed, |el| el.text_color(text_tone(theme.danger, cx)))
                         .child(format!("$ {command}")),
                 )
-                .child(TextView::markdown(row.key.clone(), fence("", output)))
+                .children(texts)
                 .into_any_element(),
             RowKind::Error { text } => {
                 div().text_sm().text_color(text_tone(theme.danger, cx)).child(text.clone()).into_any_element()
@@ -144,27 +165,27 @@ impl Transcript {
     }
 }
 
-#[cfg(test)]
-thread_local! {
-    /// How often a transcript was rendered in this test.
-    pub static RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-/// A fenced code block whose fence is longer than any run of backticks in `text`.
-fn fence(language: &str, text: &str) -> String {
-    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
-    let ticks = "`".repeat(longest.max(2) + 1);
-    format!("{ticks}{language}\n{text}\n{ticks}")
-}
-
 impl Render for Transcript {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
-        RENDERS.set(RENDERS.get() + 1);
+        super::renders::count(&super::renders::TRANSCRIPT);
         let this = cx.entity();
         let area = div().size_full();
+        self.store.update(cx, |store, _| {
+            if let Some(conversation) = &mut store.conversation {
+                conversation.release_far_views();
+            }
+        });
         let Some(conversation) = &self.store.read(cx).conversation else { return area };
-        let rows = list(conversation.list.clone(), move |ix, _, cx| this.read(cx).render_row(ix, cx));
-        area.vertical_scrollbar(&conversation.list).child(rows.size_full())
+        let list_state = conversation.list.clone();
+        let top = list_state.logical_scroll_top().item_ix;
+        for ix in top.saturating_sub(AHEAD)..(top + AHEAD).min(list_state.item_count()) {
+            self.hold_views(ix, cx);
+        }
+        let rows = list(list_state.clone(), move |ix, _, cx| {
+            this.update(cx, |this, cx| this.hold_views(ix, cx));
+            this.read(cx).render_row(ix, cx)
+        });
+        area.vertical_scrollbar(&list_state).child(rows.size_full())
     }
 }

@@ -15,11 +15,17 @@ pub fn set_dock_badge(count: usize) {
     NSApplication::sharedApplication(main_thread).dockTile().setBadgeLabel(label.as_deref());
 }
 
+/// Whether macOS takes notifications from this process: only from one in a bundle.
+pub fn can_notify() -> bool {
+    // Tests have gpui's test platform instead.
+    cfg!(test) || NSBundle::mainBundle().bundleIdentifier().is_some()
+}
+
 /// Resolves once the user has allowed or refused notifications; macOS asks only the first time.
 /// gpui asks too, but not for the badge, which macOS then hides.
+/// Needs `can_notify`: the notification center aborts a process that isn't in a bundle.
 pub async fn authorize_notifications() {
-    // The notification center aborts a process that isn't in a bundle.
-    if NSBundle::mainBundle().bundleIdentifier().is_none() {
+    if cfg!(test) {
         return;
     }
     let (sender, answered) = async_channel::bounded(1);
