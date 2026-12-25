@@ -115,10 +115,47 @@ What it leaves out: line references don't open yet (3); emphasis and links that 
 - A list in an answer starts at the column's edge instead of the label column: the kit has one indent for all levels.
 - A paragraph with a reference costs some 15 µs at every frame, in sight or not: the kit lays it out anew each time.
 
-Next: a PR.
+## Phase 3 — review
+
+The review pane beside the transcript, as `docs/design/07-code-review.md` and `10-pr-review.md` describe it for desktop, and references that open in it. R1 comes first and alone; R2–R5 are independent of each other; R6 joins them.
+
+Decided for the whole phase:
+
+- The pane and the conversation share the room beside the sidebar equally, and the split can't be moved. In a window narrower than 1024px the pane takes the conversation's place; closing it, or adding a reference, brings the conversation back.
+- Every file starts expanded and no diff waits behind "Show anyway", whatever its size: only the lines in sight are laid out. The web's limits are for views that are mounted whole.
+- Context expands in Changes as well as in PRs, by 40 lines, and the file is read when it is asked for. Lines that don't fit the hunks around them, as the file changed since, load the diff again instead.
+- A reference in the composer is one unit: coloured, deleted whole, and the caret doesn't go into it.
+- Sending a message that names pull requests opens the pane on the last one, as on the web.
+- Nothing is drawn while the pane is open and nothing changes, and a streamed word doesn't render the pane.
+
+### R1 — Foundation
+- Stream: `prs` of the baseline and its frame; a git status read as null apart from one not read yet; a signal at every `git_status` and snapshot, changed or not.
+- `api.rs`: `git/diff`, `git/branches`, `git/fetch`, `files/content`, and the routes of `prs`.
+- `refs.rs`: what a line reference says, `format_code_ref`, the numbers a message names, compared with the protocol's by the oracle. `Drafts::insert_reference`.
+- `review.rs`: the pane's state by conversation, and what opens it. An open pane and its tab are kept across launches.
+- `views/lines.rs`: a click or a drag on the line numbers, marked lines, the place of a line, the size of the text.
+- `views/review.rs`: the pane with its tabs, the Review toggle in the header, and the stack of files under sticky headers that Changes and PRs share. The transcript keeps its place when its width changes, and a text selection stays on its side.
+- `dev/harness.ts`: a folder with changes, branches and an origin, and one with pull requests and a fake `gh`.
+
+### R2 — Changes
+- Uncommitted and Branch, the base's picker, Include uncommitted, Fetch, the totals, the file list, the empty states and errors.
+- Loaded again at every `git_status`, without losing the reader's place or what is collapsed. Expansion of the context around hunks, for PRs too.
+
+### R3 — Files
+- The search, and the viewer of a file on disk or in a commit: its lines marked and scrolled to, references from it, and a message for each file that can't be shown.
+
+### R4 — Pull requests
+- Tabs with their state and a close button; the header with Refresh and Outdated; the description; the diff between the pinned commits; polling.
+- The pull requests that a sent message names.
+
+### R5 — Composer and transcript
+- References in the composer. References to lines and pull requests that open from answers and user messages.
+- Selecting lines in the diffs of the transcript; the rows of the files card and its Review changes; `/diff`; Review changes in the session menu.
+
+### R6 — Together
+- What crosses the parts, tested in the window; reviews; measurements, also of `long-stream@1` with the pane open on a large diff.
 
 ## Later phases
 
-3. Review: diffs, file viewer, PR tabs, line comments into the composer.
 4. Navigation: sidebar groups, pins and filters, palette, keyboard (`docs/design/10-keyboard.md`), `/tree`, worktrees, delete.
 5. Finish: themes, settings, outline, signed `.app` with an icon.
