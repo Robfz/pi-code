@@ -145,8 +145,9 @@ impl MarkdownPlugin for Chips {
             .aria_label(label.clone())
             .on_click(move |_, window, cx| {
                 if ref_text::open(&store, &reference, window, cx) {
-                    // The press gave the focus to the text. Without it, the composer gets it back.
-                    window.blur(cx);
+                    // The press gives the focus to the text, in a deferred call too. When nothing has it,
+                    // the composer gets it back.
+                    window.defer(cx, |window, cx| window.blur(cx));
                 }
             })
             .px(size * 0.38)
