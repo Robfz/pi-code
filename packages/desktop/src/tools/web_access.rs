@@ -1,14 +1,35 @@
 //! The web tools: `web_search`, `source_check`, `fetch_content` and `get_search_content`.
 
+mod links;
+mod scrolled;
+
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::Button;
+use gpui_kit::component::v_flex;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
 
-use super::{Target, ToolCall, ToolLabel, ToolRenderer, plural, strings, truncate};
+use super::parts::{MAX_IMAGE, note, output_block, section};
+use super::{Body, NamedText, Target, ToolCall, ToolLabel, ToolRenderer, plural, strings, truncate};
+use crate::views::images::images;
+use crate::views::look::{Look, MICRO, MICRO_LINE};
+use crate::views::{body_card, selectable};
+pub use links::{is_web_url, review};
+use links::{link, listed_sources, source_list, sources_in_text};
+pub use scrolled::scrolled_markdown;
 
 const MAX_TARGET: usize = 120;
+
+/// The names of the Markdown in the bodies.
+const SUMMARY: &str = "summary";
+const RESULTS: &str = "results";
+/// The section with them.
+const ALL_RESULTS: &str = "all-results";
+const CONTENT: &str = "content";
+
+/// The highest that results and pages are in a body.
+pub const MAX_RESULTS: Pixels = px(384.);
+const MAX_CONTENT: Pixels = px(512.);
 
 fn text(text: &str) -> Option<Target> {
     Some(Target::Text(truncate(text, MAX_TARGET)))
@@ -27,14 +48,98 @@ fn source_count(call: &ToolCall, key: &str) -> Option<String> {
     Some(format!("· {}", plural(count as usize, "source", "sources")))
 }
 
+/// What a call that is done found: its text and its details. None when it failed, which its details can
+/// say too.
+fn found(call: &ToolCall) -> Option<(SharedString, &Value)> {
+    let text = call.output()?;
+    let details = call.details().unwrap_or(&Value::Null);
+    let has_error = details["error"].as_str().is_some_and(|error| !error.is_empty());
+    (!has_error).then(|| (text.into(), details))
+}
+
+fn shared(value: &Value) -> Option<SharedString> {
+    value.as_str().filter(|text| !text.is_empty()).map(|text| text.to_owned().into())
+}
+
+/// The card of a web tool's body, in the size of its texts.
+fn card(content: Div, cx: &App) -> AnyElement {
+    body_card(cx).text_size(MICRO).line_height(MICRO_LINE).child(content).into_any_element()
+}
+
+/// How far a running call is.
+fn progress(call: &ToolCall, cx: &App) -> Option<Div> {
+    let text = call.partial.as_ref().map(|partial| partial.content.text()).unwrap_or_default();
+    let details = call.details().unwrap_or(&Value::Null);
+    let phase = details["phase"].as_str().filter(|phase| !phase.is_empty()).unwrap_or("Working…");
+    let text = match details["progress"].as_f64() {
+        _ if !text.is_empty() => text.into(),
+        Some(progress) => format!("{phase} ({}%)", (progress * 100.).round()).into(),
+        None => SharedString::from(phase.to_owned()),
+    };
+    call.status.is_active().then(|| note(text, cx))
+}
+
+fn error(call: &ToolCall, body: &Body, cx: &App) -> impl IntoElement + use<> {
+    let text = call.result.as_ref().map(|result| result.content.text()).unwrap_or_default();
+    let text = if text.is_empty() { "Failed (no output)" } else { &*text };
+    output_block(body.id("error"), text, true, cx)
+}
+
+fn review_of(call: &ToolCall, body: &Body, cx: &App) -> Option<Div> {
+    call.curator_url.as_ref().map(|url| review(body.id("review"), url, cx))
+}
+
+/// The whole text of a result under a title that opens it.
+fn whole_text(title: &'static str, text: SharedString, body: &Body, cx: &mut App) -> Div {
+    section(body, ALL_RESULTS, title, false, cx, |cx| scrolled_markdown(RESULTS, text, MAX_RESULTS, body, cx))
+}
+
+fn queries(call: &ToolCall) -> Vec<&str> {
+    let mut queries = strings(&call.args, "queries");
+    if queries.is_empty() {
+        queries.extend(call.arg("query").filter(|query| !query.is_empty()));
+    }
+    queries
+}
+
+/// The queries of a call with several.
+fn query_list(call: &ToolCall, body: &Body, cx: &App) -> Option<Div> {
+    let queries = queries(call);
+    let lines = queries.iter().enumerate().map(|(ix, query)| {
+        selectable(&body.id(&format!("query-{ix}")), &SharedString::from(format!("\"{query}\"")))
+    });
+    (queries.len() > 1).then(|| v_flex().gap_0p5().text_color(Look::of(cx).muted).children(lines))
+}
+
+/// A query of a search that says what each found.
+struct Answer {
+    query: SharedString,
+    /// None when there is a summary of all.
+    text: Option<SharedString>,
+    error: Option<SharedString>,
+}
+
+fn answers(details: &Value) -> impl Iterator<Item = Answer> {
+    let has_summary = shared(&details["summary"]["text"]).is_some();
+    details["curatedQueries"].as_array().into_iter().flatten().map(move |answer| {
+        let error = shared(&answer["error"]);
+        Answer {
+            query: format!("\"{}\"", answer["query"].as_str().unwrap_or_default()).into(),
+            text: shared(&answer["answer"]).filter(|_| !has_summary && error.is_none()),
+            error,
+        }
+    })
+}
+
+fn answer_name(ix: usize) -> String {
+    format!("answer-{ix}")
+}
+
 pub struct WebSearch;
 
 impl ToolRenderer for WebSearch {
     fn label(&self, call: &ToolCall) -> ToolLabel {
-        let mut queries = strings(&call.args, "queries");
-        if queries.is_empty() {
-            queries.extend(call.arg("query").filter(|query| !query.is_empty()));
-        }
+        let queries = queries(call);
         let target = match queries[..] {
             [] => None,
             [query] => Some(Target::Text(format!("\"{}\"", truncate(query, MAX_TARGET)))),
@@ -43,6 +148,64 @@ impl ToolRenderer for WebSearch {
         ToolLabel::new(IconName::Globe, call.verb("Searching web", "Searched web", "Web search failed"))
             .target(target)
             .meta(source_count(call, "totalResults"))
+    }
+
+    fn markdown(&self, call: &ToolCall, body: &Body, cx: &App) -> Vec<NamedText> {
+        let Some((text, details)) = found(call) else { return Vec::new() };
+        let summary = shared(&details["summary"]["text"]);
+        let has_summary = summary.is_some();
+        let mut texts: Vec<NamedText> = summary.map(|text| (SUMMARY.into(), text)).into_iter().collect();
+        let mut has_answers = false;
+        for (ix, answer) in answers(details).enumerate() {
+            has_answers = true;
+            texts.extend(answer.text.map(|text| (answer_name(ix).into(), text)));
+        }
+        if !has_summary && !has_answers && body.is_open(ALL_RESULTS, false, cx) {
+            texts.push((RESULTS.into(), text));
+        }
+        texts
+    }
+
+    fn body(&self, call: &ToolCall, body: &Body, _: &mut Window, cx: &mut App) -> AnyElement {
+        let look = Look::of(cx);
+        let review = review_of(call, body, cx);
+        if call.result.is_none() {
+            let parts = v_flex().gap_2().children(query_list(call, body, cx));
+            return card(parts.children(progress(call, cx)).children(review), cx);
+        }
+        let Some((text, details)) = found(call) else {
+            return card(v_flex().gap_2().children(review).child(error(call, body, cx)), cx);
+        };
+        let parts = v_flex().gap_3().children(review).children(query_list(call, body, cx));
+        let summary = shared(&details["summary"]["text"]);
+        let has_summary = summary.is_some();
+        let parts = parts.children(summary.map(|summary| {
+            let title = div().font_weight(FontWeight::MEDIUM).text_color(look.muted).child("Summary");
+            v_flex().gap_1().child(title).child(body.markdown(SUMMARY, summary, cx))
+        }));
+        let lists = body.keep("sources", cx, |_| match details["curatedQueries"].as_array() {
+            Some(answers) if !answers.is_empty() => answers.iter().map(listed_sources).collect(),
+            _ => vec![sources_in_text(&text)],
+        });
+        let answers: Vec<_> = answers(details).zip(&*lists).enumerate().collect();
+        if answers.is_empty() {
+            let sources = lists.first().and_then(|sources| source_list("source", sources, body, cx));
+            let results = (!has_summary).then(|| whole_text("Full results", text, body, cx));
+            return card(parts.children(sources).children(results), cx);
+        }
+        let answers = answers.into_iter().map(|(ix, (answer, sources))| {
+            let error = answer.error.map(|error| {
+                div().text_color(look.error_text).child(selectable(&body.id(&format!("error-{ix}")), &error))
+            });
+            let query = selectable(&body.id(&format!("asked-{ix}")), &answer.query);
+            v_flex()
+                .gap_1()
+                .child(query.font_weight(FontWeight::MEDIUM))
+                .children(error)
+                .children(answer.text.map(|text| body.markdown(&answer_name(ix), text, cx)))
+                .children(source_list(&format!("source-{ix}"), sources, body, cx))
+        });
+        card(parts.children(answers), cx)
     }
 }
 
@@ -54,21 +217,89 @@ impl ToolRenderer for SourceCheck {
             .target(call.arg("claim").and_then(text))
             .meta(source_count(call, "sourceCount"))
     }
+
+    fn markdown(&self, call: &ToolCall, body: &Body, cx: &App) -> Vec<NamedText> {
+        let Some((text, details)) = found(call) else { return Vec::new() };
+        let summary = shared(&details["artifact"]["summary"]).map(|summary| (SUMMARY.into(), summary));
+        let artifact = body.is_open(ALL_RESULTS, false, cx).then(|| (RESULTS.into(), text));
+        summary.into_iter().chain(artifact).collect()
+    }
+
+    fn body(&self, call: &ToolCall, body: &Body, _: &mut Window, cx: &mut App) -> AnyElement {
+        let review = review_of(call, body, cx);
+        if call.result.is_none() {
+            return card(v_flex().gap_2().children(progress(call, cx)).children(review), cx);
+        }
+        let Some((text, details)) = found(call) else { return card(div().child(error(call, body, cx)), cx) };
+        let artifact = &details["artifact"];
+        let summary = shared(&artifact["summary"]).map(|summary| body.markdown(SUMMARY, summary, cx));
+        let sources = body.keep("sources", cx, |_| {
+            let listed = listed_sources(artifact);
+            if listed.is_empty() { sources_in_text(&text) } else { listed }
+        });
+        let passages = details["passageCount"].as_u64();
+        let passages = passages
+            .map(|count| note(format!("{} extracted", plural(count as usize, "passage", "passages")), cx));
+        let parts = v_flex().gap_3().children(review).children(summary);
+        let parts = parts.children(source_list("source", &sources, body, cx)).children(passages);
+        card(parts.child(whole_text("Full artifact", text, body, cx)), cx)
+    }
+}
+
+fn fetched_urls(call: &ToolCall) -> Vec<&str> {
+    let mut urls = strings(&call.args, "urls");
+    if urls.is_empty() {
+        urls.extend(call.arg("url").filter(|url| !url.is_empty()));
+    }
+    urls
+}
+
+fn content_markdown(call: &ToolCall) -> Vec<NamedText> {
+    let text = found(call).map(|(text, _)| text).filter(|text| !text.is_empty());
+    text.map(|text| (CONTENT.into(), text)).into_iter().collect()
+}
+
+/// The pages' URLs over what they hold: images, among them the frames of a video, and text.
+fn content_body(
+    call: &ToolCall,
+    urls: &[&str],
+    body: &Body,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let links = urls.iter().enumerate().map(|(ix, url)| {
+        let url = SharedString::from((*url).to_owned());
+        div().flex().child(link(body.id(&format!("url-{ix}")), &url, url.clone(), cx))
+    });
+    let links = (!urls.is_empty()).then(|| v_flex().gap_0p5().children(links));
+    let parts = v_flex().gap_2().children(links);
+    let Some(result) = &call.result else { return card(parts.children(progress(call, cx)), cx) };
+    let Some((text, details)) = found(call) else { return card(parts.child(error(call, body, cx)), cx) };
+    let is_cut = details["truncated"] == true;
+    let images = images(body, &result.content, MAX_IMAGE, window, cx);
+    let text = (!text.is_empty()).then(|| scrolled_markdown(CONTENT, text, MAX_CONTENT, body, cx));
+    let parts = parts.children(images).children(text);
+    card(parts.when(is_cut, |parts| parts.child(note("Content truncated", cx))), cx)
 }
 
 pub struct FetchContent;
 
 impl ToolRenderer for FetchContent {
     fn label(&self, call: &ToolCall) -> ToolLabel {
-        let urls = strings(&call.args, "urls");
+        let urls = fetched_urls(call);
         let target = match urls.len() {
             2.. => Some(Target::Text(format!("{} URLs", urls.len()))),
-            _ => {
-                let url = urls.first().copied().or_else(|| call.arg("url"));
-                detail(call, "title").or(url).and_then(text)
-            }
+            _ => detail(call, "title").or(urls.first().copied()).and_then(text),
         };
         ToolLabel::new(IconName::Link, call.verb("Fetching", "Fetched", "Fetch failed")).target(target)
+    }
+
+    fn markdown(&self, call: &ToolCall, _: &Body, _: &App) -> Vec<NamedText> {
+        content_markdown(call)
+    }
+
+    fn body(&self, call: &ToolCall, body: &Body, window: &mut Window, cx: &mut App) -> AnyElement {
+        content_body(call, &fetched_urls(call), body, window, cx)
     }
 }
 
@@ -87,26 +318,21 @@ impl ToolRenderer for GetSearchContent {
         ToolLabel::new(IconName::Globe, call.verb("Getting content", "Got content", "Get content failed"))
             .target(target.and_then(|target| text(&target)))
     }
-}
 
-/// Opens the page where the user picks the sources of a search that waits for it. Only a web page:
-/// the URL comes from an extension.
-pub fn review_button(id: SharedString, url: &SharedString) -> Option<impl IntoElement + use<>> {
-    let url = url.clone();
-    let is_web = ["https://", "http://"].iter().any(|scheme| url.starts_with(scheme));
-    is_web.then(|| {
-        Button::new(id)
-            .outline()
-            .small()
-            .icon(IconName::ExternalLink)
-            .label("Review in curator")
-            .on_click(move |_, _, cx| cx.open_url(&url))
-    })
+    fn markdown(&self, call: &ToolCall, _: &Body, _: &App) -> Vec<NamedText> {
+        content_markdown(call)
+    }
+
+    fn body(&self, call: &ToolCall, body: &Body, window: &mut Window, cx: &mut App) -> AnyElement {
+        let url = call.details().and_then(|details| details["url"].as_str()).or_else(|| call.arg("url"));
+        let url = url.filter(|url| !url.is_empty());
+        content_body(call, url.as_slice(), body, window, cx)
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use pi_code_client::turns::CallStatus::{Done, Running};
+    use pi_code_client::turns::CallStatus::{Done, Failed, Running};
     use serde_json::json;
 
     use super::super::testing::{call, line, with_result};
@@ -120,6 +346,10 @@ mod tests {
             ("fetch_content", json!({ "url": "https://a.example" }), Done, "Fetched https://a.example"),
             ("fetch_content", json!({ "urls": ["a", "b"] }), Running, "Fetching 2 URLs"),
             ("get_search_content", json!({ "queryIndex": 1 }), Done, "Got content query #1"),
+            ("get_search_content", json!({ "urlIndex": 0 }), Running, "Getting content URL #0"),
+            ("web_search", json!({ "query": "gpui" }), Failed, "Web search failed \"gpui\""),
+            ("source_check", json!({ "claim": "x\ny" }), Failed, "Check failed x"),
+            ("fetch_content", json!({}), Failed, "Fetch failed"),
         ] {
             assert_eq!(line(&call(name, args, status)), expected);
         }
@@ -128,5 +358,9 @@ mod tests {
         assert_eq!(line(&search), "Searched web \"gpui\" · 1 source");
         let fetch = call("fetch_content", json!({ "url": "https://a.example" }), Done);
         assert_eq!(line(&with_result(fetch, "", json!({ "title": "A page" }))), "Fetched A page");
+        // The error's first line is added to these by the row.
+        let failed = call("web_search", json!({ "query": "gpui" }), Failed);
+        let failed = with_result(failed, "No provider", json!({ "totalResults": 1 }));
+        assert_eq!(line(&failed), "Web search failed \"gpui\"");
     }
 }

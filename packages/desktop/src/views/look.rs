@@ -28,6 +28,7 @@ pub const STEP_LINE: Pixels = px(20.);
 pub const META: Pixels = px(13.);
 /// Paths, the counts of a diff.
 pub const MICRO: Pixels = px(12.);
+pub const MICRO_LINE: Pixels = px(16.);
 const MONO: Pixels = px(12.5);
 
 /// The colour roles.

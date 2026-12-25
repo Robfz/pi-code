@@ -10,6 +10,8 @@ use super::transcript::{draw, scroll};
 use super::*;
 use crate::views::renders::{ROWS, TICKS};
 
+mod web_tools;
+
 /// A conversation whose events the test makes up.
 struct Live<'a> {
     store: Entity<Store>,

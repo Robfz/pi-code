@@ -23,6 +23,7 @@ use self::code::Highlighter;
 use self::source::{Change, Source};
 use super::look::{INSET, Look};
 use crate::store::Store;
+use crate::tools::web_access::is_web_url;
 
 /// Whether the references in a text are chips.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
@@ -150,9 +151,8 @@ impl Drawn {
 
 /// Whether a link may be followed. Those within the text are its footnotes'.
 fn is_safe(url: &str) -> bool {
-    let has_scheme =
-        |scheme: &str| url.get(..scheme.len()).is_some_and(|start| start.eq_ignore_ascii_case(scheme));
-    ["https://", "http://", "mailto:"].into_iter().any(has_scheme) || url.starts_with("#fn")
+    let is_mail = url.get(..7).is_some_and(|start| start.eq_ignore_ascii_case("mailto:"));
+    is_web_url(url) || is_mail || url.starts_with("#fn")
 }
 
 /// The Markdown `text`, in the size of the text around it. A long or streaming one has a view that the

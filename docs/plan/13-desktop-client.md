@@ -87,8 +87,11 @@ What it leaves out: the shimmer, the entrance and the height animations (they re
 ### E3 — Subagents
 - `web/src/tools/subagent.tsx`, `lib/subagent-details.ts`.
 
-### E4 — Web, MCP and extension messages
+### E4 — Web, MCP and extension messages (done)
 - `web/src/tools/{web-access,mcp,custom-messages}.tsx`, with the curator's Review button.
+- What opens in the browser goes through `is_web_url` (`tools/web_access/links.rs`), links in Markdown included: the URLs come from tools, extensions and fetched pages, and only http(s) is opened.
+- Results and pages of over 8 KB are laid out only where they are in sight (`tools/web_access/scrolled.rs`), in a box of a fixed height; shorter ones are as high as they need, up to it.
+- `dev/web-tools.jsonl` has a call or message of each kind, and a search that waits for its curator.
 
 ### E5 — Messages (done)
 - Attached files, skills and pull requests in user messages, images that open over the window, references, code blocks with copy, tables, images in Markdown, dividers.
