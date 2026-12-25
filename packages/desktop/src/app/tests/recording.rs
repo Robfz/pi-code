@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 pub struct Recording(PathBuf);
 
 impl Recording {
-    /// A session of messages, given with their role, with nothing to run.
+    /// A session of messages, given with their role or, for what else an answer can be, `thinking` or
+    /// `error`, with nothing to run.
     pub fn session(messages: &[(&str, String)]) -> Self {
         let entries = messages.iter().enumerate().map(|(ix, (role, text))| entry(ix, role, text));
         Self::write(&[], entries.collect())
@@ -77,10 +78,15 @@ impl Drop for Recording {
 }
 
 fn entry(ix: usize, role: &str, text: &str) -> Value {
-    let message = json!({
-        "role": role, "content": [{ "type": "text", "text": text }], "stopReason": "stop",
-        "timestamp": 1_790_000_000_000_u64 + ix as u64,
-    });
+    let mut message = match role {
+        "thinking" => {
+            json!({ "role": "assistant", "content": [{ "type": "thinking", "thinking": text }], "stopReason": "stop" })
+        }
+        "error" => json!({ "role": "assistant", "content": [], "stopReason": "error", "errorMessage": text }),
+        "custom" => json!({ "role": role, "customType": "note", "content": text, "display": true }),
+        _ => json!({ "role": role, "content": [{ "type": "text", "text": text }], "stopReason": "stop" }),
+    };
+    message["timestamp"] = json!(1_790_000_000_000_u64 + ix as u64);
     json!({
         "type": "message", "id": format!("m{ix}"), "parentId": ix.checked_sub(1).map(|ix| format!("m{ix}")),
         "timestamp": "2026-09-21T14:13:21.000Z", "message": message,

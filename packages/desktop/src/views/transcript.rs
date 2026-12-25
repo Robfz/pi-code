@@ -1,5 +1,6 @@
 //! The open conversation's rows.
 
+use gpui_kit::base::SelectableText;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::text::{TextView, TextViewState};
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
@@ -15,6 +16,11 @@ use crate::store::Store;
 const LONG: usize = 4096;
 /// Long texts are parsed this many rows ahead of the viewport.
 const AHEAD: usize = 40;
+
+/// Plain text that is selected and copied as it is, along with the texts of the rows around it.
+fn selectable(id: &SharedString, text: &SharedString) -> Div {
+    div().cursor_text().child(SelectableText::new(id.clone(), text.clone()).in_paint_order())
+}
 
 pub struct Transcript {
     store: Entity<Store>,
@@ -86,7 +92,7 @@ impl Transcript {
                 .p_3()
                 .rounded_lg()
                 .bg(theme.secondary)
-                .child(text.clone())
+                .child(selectable(&row.key, text))
                 .when(*images > 0, |el| {
                     el.child(div().text_xs().text_color(muted).child(format!("{images} image(s), not shown")))
                 })
@@ -96,7 +102,7 @@ impl Transcript {
                 .gap_1()
                 .text_color(muted)
                 .child(summary_line().on_click(toggle).child(if *live { "Thinking…" } else { "Thought" }))
-                .when(expanded, |el| el.child(div().pl_5().text_sm().child(text.clone())))
+                .when(expanded, |el| el.child(selectable(&row.key, text).pl_5().text_sm()))
                 .into_any_element(),
             RowKind::Tool { name, summary, .. } => {
                 let outcome = conversation.outcome(&row.key);
@@ -154,11 +160,12 @@ impl Transcript {
                 )
                 .children(texts)
                 .into_any_element(),
-            RowKind::Error { text } => {
-                div().text_sm().text_color(text_tone(theme.danger, cx)).child(text.clone()).into_any_element()
-            }
+            RowKind::Error { text } => selectable(&row.key, text)
+                .text_sm()
+                .text_color(text_tone(theme.danger, cx))
+                .into_any_element(),
             RowKind::Note { text } => {
-                div().text_xs().text_color(muted).child(text.clone()).into_any_element()
+                selectable(&row.key, text).text_xs().text_color(muted).into_any_element()
             }
         };
         column(body).py_1p5().into_any_element()
