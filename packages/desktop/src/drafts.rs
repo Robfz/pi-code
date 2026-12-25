@@ -53,6 +53,8 @@ pub struct Replaced {
     pub agent: String,
     /// The user asked for it, to go on from there.
     pub focus: bool,
+    /// What was put in the place of the selection, when nothing else changed.
+    pub inserted: Option<String>,
 }
 
 pub struct Drafts {
@@ -114,7 +116,7 @@ impl Drafts {
 
     fn set(&mut self, agent: &str, text: String, selection: Range<usize>, cx: &mut Context<Self>) {
         self.edit(agent, text, selection);
-        cx.emit(Replaced { agent: agent.to_owned(), focus: true });
+        cx.emit(Replaced { agent: agent.to_owned(), focus: true, inserted: None });
         cx.notify();
     }
 
@@ -132,9 +134,11 @@ impl Drafts {
         let (before, after) = (&text[..selection.start], &text[selection.end..]);
         let ahead = if before.chars().next_back().is_none_or(is_space) { "" } else { " " };
         let behind = if after.chars().next().is_some_and(is_space) { "" } else { " " };
-        let before = format!("{before}{ahead}{reference}{behind}");
-        let (text, caret) = (format!("{before}{after}"), caret_at(before.len()));
-        self.set(agent, text, caret, cx);
+        let inserted = format!("{ahead}{reference}{behind}");
+        let (text, caret) = (format!("{before}{inserted}{after}"), caret_at(before.len() + inserted.len()));
+        self.edit(agent, text, caret);
+        cx.emit(Replaced { agent: agent.to_owned(), focus: true, inserted: Some(inserted) });
+        cx.notify();
     }
 
     /// Steps through `history`, newest first, older from the start of the text or newer from its end.
@@ -213,7 +217,7 @@ impl Drafts {
         draft.text = text;
         draft.history_index = None;
         self.save();
-        cx.emit(Replaced { agent: agent.to_owned(), focus: false });
+        cx.emit(Replaced { agent: agent.to_owned(), focus: false, inserted: None });
         cx.notify();
     }
 

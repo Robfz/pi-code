@@ -1,16 +1,12 @@
 //! What the user said: a bubble on the column's right edge, with what was attached above the text.
 
-use std::ops::Range;
-
 use gpui_kit::assets::IconName;
-use gpui_kit::base::SelectableText;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::paths::split_path;
 use pi_code_client::protocol::Content;
-use pi_code_client::refs::find_refs;
 use pi_code_client::user_message::{UserMessage, pieces};
 
 use super::RowContext;
@@ -20,6 +16,7 @@ use crate::tools::{Body, NamedText};
 use crate::views::images::thumbnails;
 use crate::views::lines::Lines;
 use crate::views::look::{BODY, BODY_LINE, LABEL_COLUMN, Look, META};
+use crate::views::ref_text::RefText;
 use crate::views::{ScrollBox, StepLine};
 use crate::visible::visible;
 
@@ -53,29 +50,9 @@ struct Parts {
     /// The number, title and state of pull requests.
     prs: Vec<[SharedString; 3]>,
     /// Without what is too long.
-    text: Text,
+    text: RefText,
     /// The length of the whole text, when that is longer.
     whole: Option<usize>,
-}
-
-/// A text with its references.
-struct Text {
-    text: SharedString,
-    refs: Vec<Range<usize>>,
-}
-
-impl Text {
-    fn new(text: &str) -> Self {
-        let refs = find_refs(text).into_iter().map(|(range, _)| range).collect();
-        Self { text: text.to_owned().into(), refs }
-    }
-
-    fn render(&self, id: SharedString, look: &Look) -> Div {
-        let refs = self.refs.iter().map(|range| (range.clone(), look.link.into()));
-        div()
-            .cursor_text()
-            .child(SelectableText::new(id, self.text.clone()).in_paint_order().highlights(refs))
-    }
 }
 
 impl Parts {
@@ -91,7 +68,7 @@ impl Parts {
             skill: message.skill.map(|skill| visible(skill.name.to_owned())),
             files: message.files.iter().map(|file| visible(file.name.clone())).collect(),
             prs: prs.collect(),
-            text: Text::new(shown),
+            text: RefText::new(shown),
             whole: (shown.len() < message.body.len()).then_some(message.body.len()),
         }
     }
@@ -181,7 +158,9 @@ pub fn render(
         .when(is_wide, |bubble| bubble.w_full())
         .children(images)
         .children(attached)
-        .when(!parts.text.text.is_empty(), |bubble| bubble.child(parts.text.render(row.key.clone(), &look)))
+        .when(!parts.text.text.is_empty(), |bubble| {
+            bubble.child(parts.text.render(row.key.clone(), &row.store, cx))
+        })
         .children(more);
     aside(bubble)
 }
@@ -196,7 +175,7 @@ pub fn more(
     cx: &mut App,
 ) -> AnyElement {
     let look = Look::of(cx);
-    let text = row.body.keep("text", cx, |_| Text::new(text));
+    let text = row.body.keep("text", cx, |_| RefText::new(text));
     let less = is_last.then(|| {
         let (store, message) = (row.store.clone(), message.clone());
         toggle(row.body.id("show-less"), "Show less".into(), move |_, _, cx| {
@@ -204,8 +183,11 @@ pub fn more(
             store.update(cx, |store, cx| store.set_open(&message, key, false, cx));
         })
     });
-    let bubble =
-        bubble(&look, pending).w_full().gap_2().child(text.render(row.key.clone(), &look)).children(less);
+    let bubble = bubble(&look, pending)
+        .w_full()
+        .gap_2()
+        .child(text.render(row.key.clone(), &row.store, cx))
+        .children(less);
     aside(if is_last { bubble.pb_3().rounded_b(px(24.)) } else { bubble })
 }
 

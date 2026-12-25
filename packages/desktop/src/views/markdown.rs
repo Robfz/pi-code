@@ -33,15 +33,17 @@ use crate::web_url::WebUrl;
 pub enum References {
     #[default]
     Plain,
-    /// `repo` is the conversation's on GitHub, whose pull requests can be opened there.
-    Chips { repo: Option<SharedString> },
+    /// They open in the review pane of `store`. `repo` is the conversation's on GitHub, whose pull requests can
+    /// be opened there too.
+    Chips { store: WeakEntity<Store>, repo: Option<SharedString> },
 }
 
 impl References {
     /// Those of what the assistant says in the open conversation.
-    pub fn of_answers(store: &Store) -> Self {
-        let status = store.session().and_then(|session| session.git_status.status());
-        Self::Chips { repo: status.and_then(|status| status.repo.clone()).map(Into::into) }
+    pub fn of_answers(store: &Entity<Store>, cx: &App) -> Self {
+        let status = store.read(cx).session().and_then(|session| session.git_status.status());
+        let repo = status.and_then(|status| status.repo.clone()).map(Into::into);
+        Self::Chips { store: store.downgrade(), repo }
     }
 }
 
@@ -291,7 +293,8 @@ fn make_style(size: Pixels, color: Hsla, look: &Look, cx: &App) -> TextViewStyle
 #[cfg(test)]
 mod tests {
     use gpui_kit::{
-        Context, Entity, IntoElement, Render, SharedString, TestAppContext, VisualTestContext, Window,
+        Context, Entity, IntoElement, Render, SharedString, TestAppContext, VisualTestContext, WeakEntity,
+        Window,
     };
 
     use gpui_kit::base::text::CodeBlock;
@@ -316,9 +319,8 @@ mod tests {
         cx: &'a mut TestAppContext,
     ) -> (Entity<Shown>, &'a mut VisualTestContext) {
         let text = text.to_owned().into();
-        cx.add_window_view(|window, cx| {
-            Shown(MarkdownView::new(&text, streams, References::Chips { repo: None }, window, cx))
-        })
+        let references = References::Chips { store: WeakEntity::new_invalid(), repo: None };
+        cx.add_window_view(|window, cx| Shown(MarkdownView::new(&text, streams, references, window, cx)))
     }
 
     /// What is shown of it, once drawn.

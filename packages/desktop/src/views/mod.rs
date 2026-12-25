@@ -20,6 +20,7 @@ mod model_picker;
 pub mod panels;
 mod project_picker;
 mod queue;
+mod ref_text;
 pub mod review;
 mod scroll_box;
 mod session_dialogs;
