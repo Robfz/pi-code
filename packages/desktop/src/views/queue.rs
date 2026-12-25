@@ -7,6 +7,7 @@ use gpui_kit::*;
 use pi_code_client::user_message::UserMessage;
 
 use super::show_error;
+use crate::drafts;
 use crate::store::Store;
 
 pub struct Queue {
@@ -30,13 +31,10 @@ impl Queue {
             let result = async {
                 let queue = api.clear_queue(&agent).await?;
                 drafts.update(cx, |drafts, cx| {
-                    let current = drafts.get(&agent).map(|draft| draft.text.clone());
-                    let texts: Vec<String> = [queue.steering, queue.follow_up, current.into_iter().collect()]
-                        .into_iter()
-                        .flatten()
-                        .filter(|text| !text.trim().is_empty())
-                        .collect();
-                    drafts.replace(&agent, texts.join("\n\n"), cx);
+                    let current = drafts.get(&agent).map_or("", |draft| draft.text.as_str());
+                    let queued = queue.steering.iter().chain(&queue.follow_up).map(String::as_str);
+                    let text = drafts::join(queued.chain([current]));
+                    drafts.replace(&agent, text, cx);
                 });
                 api.abort(&agent).await
             }

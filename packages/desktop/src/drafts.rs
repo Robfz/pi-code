@@ -1,10 +1,11 @@
 //! Composer drafts, one per conversation: a port of `packages/web/src/store/drafts.ts`. Text and
-//! selection are written to a file on every change, so they survive a restart; attachments last as
-//! long as the app.
+//! selection are written to a file on every change, so they survive a restart, as does the text of a
+//! message until the server has it; attachments last as long as the app.
 
 use std::collections::HashMap;
 use std::fs;
 use std::io;
+use std::mem;
 use std::ops::Range;
 use std::path::PathBuf;
 
@@ -30,6 +31,19 @@ pub struct Draft {
     pub history_index: Option<usize>,
     /// The last `set_editor_text` request seen, 0 when there was none yet.
     editor_text_seen: Option<u64>,
+    /// The messages on their way to the server, oldest first.
+    sending: Vec<Sent>,
+    /// The messages that failed to be sent and that `text` started with when the last one did, oldest
+    /// first.
+    returned: Vec<(u64, String)>,
+}
+
+#[derive(Clone)]
+struct Sent {
+    /// Grows with every message.
+    id: u64,
+    text: String,
+    attachments: Vec<Attachment>,
 }
 
 /// What is written of a draft.
@@ -39,12 +53,24 @@ struct Stored {
     selection: Range<usize>,
 }
 
-/// The conversation's text was changed by something else than typing in the composer.
-pub struct Replaced(pub String);
+/// A conversation's text was changed by something else than typing in the composer.
+pub struct Replaced {
+    pub agent: String,
+    /// The user asked for it, to go on from there.
+    pub focus: bool,
+}
 
 pub struct Drafts {
     drafts: HashMap<String, Draft>,
+    next_id: u64,
     file: Option<PathBuf>,
+}
+
+const BREAK: &str = "\n\n";
+
+/// The texts one under the other, without the blank ones.
+pub fn join<'a>(texts: impl IntoIterator<Item = &'a str>) -> String {
+    texts.into_iter().filter(|text| !text.trim().is_empty()).collect::<Vec<_>>().join(BREAK)
 }
 
 impl EventEmitter<Replaced> for Drafts {}
@@ -58,7 +84,7 @@ impl Drafts {
     pub fn new(origin: &str, cx: &App) -> Self {
         let name = format!("{}.json", utf8_percent_encode(origin, NON_ALPHANUMERIC));
         let file = cx.try_global::<DataDir>().map(|dir| dir.0.join("drafts").join(name));
-        Self { drafts: file.as_ref().map(read).unwrap_or_default(), file }
+        Self { drafts: file.as_ref().map(read).unwrap_or_default(), next_id: 0, file }
     }
 
     pub fn get(&self, agent: &str) -> Option<&Draft> {
@@ -94,7 +120,7 @@ impl Drafts {
 
     fn set(&mut self, agent: &str, text: String, selection: Range<usize>, cx: &mut Context<Self>) {
         self.edit(agent, text, selection);
-        cx.emit(Replaced(agent.to_owned()));
+        cx.emit(Replaced { agent: agent.to_owned(), focus: true });
         cx.notify();
     }
 
@@ -131,24 +157,57 @@ impl Drafts {
         true
     }
 
-    /// Empties the draft to send it.
-    pub fn take(&mut self, agent: &str, cx: &mut Context<Self>) -> Draft {
+    /// Empties the draft to send it. Returns the message's id, for `delivered` or `restore`.
+    pub fn take(&mut self, agent: &str, cx: &mut Context<Self>) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
         let draft = self.draft(agent);
-        let seen = draft.editor_text_seen;
-        let taken = std::mem::replace(draft, Draft { editor_text_seen: seen, ..Draft::default() });
-        self.set(agent, String::new(), 0..0, cx);
-        taken
+        let (text, attachments) = (mem::take(&mut draft.text), mem::take(&mut draft.attachments));
+        draft.sending.push(Sent { id, text, attachments });
+        draft.returned.clear();
+        self.replace(agent, String::new(), cx);
+        id
     }
 
-    /// Puts back what a failed send took, except where the draft was written to since.
-    pub fn restore(&mut self, agent: &str, taken: Draft, cx: &mut Context<Self>) {
-        let draft = self.draft(agent);
-        if draft.attachments.is_empty() {
-            draft.attachments = taken.attachments;
+    /// Forgets a message that the server has.
+    pub fn delivered(&mut self, agent: &str, id: u64) {
+        if let Some(draft) = self.drafts.get_mut(agent) {
+            draft.sending.retain(|sent| sent.id != id);
+            self.save();
         }
-        if draft.text.is_empty() {
-            self.replace(agent, taken.text, cx);
-        }
+    }
+
+    /// Puts a message that failed to be sent ahead of what was written since, under those sent before
+    /// it that failed too.
+    pub fn restore(&mut self, agent: &str, id: u64, cx: &mut Context<Self>) {
+        let Some(draft) = self.drafts.get_mut(agent) else { return };
+        let Some(ix) = draft.sending.iter().position(|sent| sent.id == id) else { return };
+        let sent = draft.sending.remove(ix);
+        draft.attachments.extend(sent.attachments);
+        // In the order they were attached.
+        draft.attachments.sort_by_key(|attachment| attachment.key);
+
+        let ahead = join(draft.returned.iter().map(|(_, text)| text.as_str()));
+        let written = match draft.text.strip_prefix(&ahead) {
+            Some("") => "",
+            Some(rest) if !ahead.is_empty() && rest.starts_with(BREAK) => &rest[BREAK.len()..],
+            _ => {
+                draft.returned.clear();
+                &draft.text
+            }
+        };
+        let under = draft.returned.partition_point(|(other, _)| *other < id);
+        draft.returned.insert(under, (id, sent.text));
+        let returned = |count| draft.returned[..count].iter().map(|(_, text)| text.as_str());
+        let text = join(returned(draft.returned.len()).chain([written]));
+        // The caret stays where it is in what surrounds the message.
+        let (start, grown) = (join(returned(under)).len(), text.len().saturating_sub(draft.text.len()));
+        let moved = |at: usize| if at >= start { at + grown } else { at };
+        draft.selection = moved(draft.selection.start)..moved(draft.selection.end);
+        draft.text = text;
+        draft.history_index = None;
+        self.save();
+        cx.emit(Replaced { agent: agent.to_owned(), focus: false });
         cx.notify();
     }
 
@@ -193,18 +252,24 @@ fn read(file: &PathBuf) -> HashMap<String, Draft> {
 }
 
 fn write(file: &PathBuf, drafts: &HashMap<String, Draft>) -> io::Result<()> {
-    let stored: HashMap<&str, Stored> = drafts
-        .iter()
-        .filter(|(_, draft)| !draft.text.is_empty())
-        .map(|(agent, Draft { text, selection, .. })| {
-            (agent.as_str(), Stored { text: text.clone(), selection: selection.clone() })
-        })
-        .collect();
+    let store = |draft: &Draft| {
+        let (text, selection) = if draft.sending.is_empty() {
+            (draft.text.clone(), draft.selection.clone())
+        } else {
+            let sending = draft.sending.iter().map(|sent| sent.text.as_str());
+            let text = join(sending.chain([draft.text.as_str()]));
+            let caret = caret_at(text.len());
+            (text, caret)
+        };
+        (!text.is_empty()).then_some(Stored { text, selection })
+    };
+    let stored: HashMap<&str, Stored> =
+        drafts.iter().filter_map(|(agent, draft)| Some((agent.as_str(), store(draft)?))).collect();
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
     }
-    // Renamed into place, so a crash can't leave half a file.
-    let partial = file.with_extension("tmp");
+    // Renamed into place, so a crash can't leave half a file. Another instance has its own.
+    let partial = file.with_extension(format!("{}.tmp", std::process::id()));
     fs::write(&partial, serde_json::to_vec(&stored)?)?;
     fs::rename(partial, file)
 }
@@ -239,8 +304,8 @@ mod tests {
         drafts.get(agent).map(|d| (d.text.clone(), d.selection.clone())).unwrap_or_default()
     }
 
-    fn file(name: &str) -> Attachment {
-        Attachment { key: 0, name: name.to_owned().into(), content: Content::Text("x".into()) }
+    fn file(key: u64) -> Attachment {
+        Attachment { key, name: "a.txt".into(), content: Content::Text("x".into()) }
     }
 
     #[gpui::test]
@@ -252,8 +317,9 @@ mod tests {
             drafts.edit("a", "héllo".into(), 1..3);
             drafts.edit("b", "two".into(), 0..0);
             drafts.edit("c", "sent".into(), 4..4);
-            drafts.take("c", cx);
-            drafts.attach("a", vec![file("a.txt")], cx);
+            let sent = drafts.take("c", cx);
+            drafts.delivered("c", sent);
+            drafts.attach("a", vec![file(0)], cx);
         });
         let second = drafts(cx);
         second.update(cx, |drafts, _| {
@@ -290,22 +356,76 @@ mod tests {
     }
 
     #[gpui::test]
-    fn a_failed_send_is_put_back_unless_written_over(cx: &mut TestAppContext) {
+    fn a_message_being_sent_survives_a_restart(cx: &mut TestAppContext) {
+        let folder = Folder::new("sending");
+        cx.update(|cx| cx.set_global(DataDir(folder.0.clone())));
+        let first = drafts(cx);
+        let sent = first.update(cx, |drafts, cx| {
+            drafts.edit("a", "sent".into(), 1..1);
+            let sent = drafts.take("a", cx);
+            assert_eq!(shown(drafts, "a").0, "");
+            sent
+        });
+        drafts(cx).read_with(cx, |drafts, _| assert_eq!(shown(drafts, "a"), ("sent".into(), 4..4)));
+        first.update(cx, |drafts, _| drafts.edit("a", "next".into(), 0..0));
+        drafts(cx).read_with(cx, |drafts, _| assert_eq!(shown(drafts, "a").0, "sent\n\nnext"));
+        first.update(cx, |drafts, _| drafts.delivered("a", sent));
+        drafts(cx).read_with(cx, |drafts, _| assert_eq!(shown(drafts, "a"), ("next".into(), 0..0)));
+    }
+
+    #[gpui::test]
+    fn a_failed_send_goes_ahead_of_what_was_written_since(cx: &mut TestAppContext) {
         drafts(cx).update(cx, |drafts, cx| {
             drafts.edit("a", "first".into(), 2..2);
-            drafts.attach("a", vec![file("a.txt")], cx);
-            let taken = drafts.take("a", cx);
+            drafts.attach("a", vec![file(1)], cx);
+            let sent = drafts.take("a", cx);
             assert_eq!(shown(drafts, "a"), (String::new(), 0..0));
             assert!(drafts.get("a").unwrap().attachments.is_empty());
-            drafts.restore("a", taken.clone(), cx);
+            drafts.restore("a", sent, cx);
             assert_eq!(shown(drafts, "a"), ("first".into(), 5..5));
             assert_eq!(drafts.get("a").unwrap().attachments.len(), 1);
 
-            drafts.take("a", cx);
-            drafts.edit("a", "second".into(), 6..6);
-            drafts.restore("a", taken, cx);
-            assert_eq!(shown(drafts, "a").0, "second");
-            assert_eq!(drafts.get("a").unwrap().attachments.len(), 1);
+            let sent = drafts.take("a", cx);
+            drafts.edit("a", "second".into(), 3..4);
+            drafts.attach("a", vec![file(2)], cx);
+            drafts.restore("a", sent, cx);
+            assert_eq!(shown(drafts, "a"), ("first\n\nsecond".into(), 10..11));
+            let keys: Vec<_> = drafts.get("a").unwrap().attachments.iter().map(|a| a.key).collect();
+            assert_eq!(keys, [1, 2]);
+            // Settled: neither has an effect any more.
+            drafts.restore("a", sent, cx);
+            drafts.delivered("a", sent);
+            assert_eq!(shown(drafts, "a").0, "first\n\nsecond");
+        });
+    }
+
+    #[gpui::test]
+    fn failed_sends_keep_their_order(cx: &mut TestAppContext) {
+        for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+            drafts(cx).update(cx, |drafts, cx| {
+                let sent = ["one", "two", "three"].map(|text| {
+                    drafts.edit("a", text.into(), 0..0);
+                    drafts.take("a", cx)
+                });
+                drafts.edit("a", "é typed".into(), 2..2);
+                for ix in order {
+                    drafts.restore("a", sent[ix], cx);
+                }
+                let (text, selection) = shown(drafts, "a");
+                assert_eq!(text, "one\n\ntwo\n\nthree\n\né typed", "{order:?}");
+                assert_eq!(&text[selection.start..], " typed");
+            });
+        }
+        // One edited since is part of what was written.
+        drafts(cx).update(cx, |drafts, cx| {
+            let sent = ["one", "two"].map(|text| {
+                drafts.edit("a", text.into(), 0..0);
+                drafts.take("a", cx)
+            });
+            drafts.restore("a", sent[0], cx);
+            drafts.edit("a", "one, edited".into(), 0..0);
+            drafts.restore("a", sent[1], cx);
+            assert_eq!(shown(drafts, "a").0, "two\n\none, edited");
         });
     }
 

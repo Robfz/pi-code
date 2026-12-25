@@ -23,6 +23,8 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::*;
 
+#[cfg(test)]
+pub use dialogs::TYPING_PAUSE;
 pub use dock::Dock;
 pub use extension_ui::{Notices, window_title};
 pub use header::Header;

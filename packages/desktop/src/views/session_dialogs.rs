@@ -1,4 +1,4 @@
-//! The dialogs of a conversation's session: rename, compact, fork, stats, and closing during a run.
+//! The dialogs of a conversation's session: rename, compact, fork, stats, and closing.
 
 use std::cell::OnceCell;
 use std::rc::Rc;
@@ -91,20 +91,28 @@ fn footer(busy: bool, confirm: Button) -> DialogFooter {
         .child(confirm.primary())
 }
 
-/// Asks before closing a conversation whose run that stops.
+/// Closes a conversation with `close`, after asking when that loses something: its run or its draft.
 pub fn confirm_close(
+    store: &Entity<Store>,
+    agent: &str,
+    running: bool,
     title: &str,
     window: &mut Window,
     cx: &mut App,
     close: impl Fn(&mut Window, &mut App) + 'static,
 ) {
+    let draft = store.read(cx).drafts.read(cx).get(agent);
+    let written = draft.is_some_and(|draft| !draft.text.trim().is_empty());
+    let attached = draft.map_or(0, |draft| draft.attachments.len());
+    let Some(loss) = closing_loses(running, written, attached) else { return close(window, cx) };
     let title = SharedString::from(format!("Close {title}?"));
+    let description = SharedString::from(format!("{loss} The conversation stays under Past."));
     let close = Rc::new(close);
     window.open_alert_dialog(cx, move |alert, _, _| {
         let close = close.clone();
         alert
             .title(title.clone())
-            .description("Its run stops. The conversation stays under Past.")
+            .description(description.clone())
             .confirm()
             .ok_text("Close")
             .ok_variant(ButtonVariant::Danger)
@@ -113,6 +121,25 @@ pub fn confirm_close(
                 true
             })
     });
+}
+
+/// What closing a conversation costs, given whether it is running and what its unsent draft has.
+fn closing_loses(running: bool, written: bool, attached: usize) -> Option<String> {
+    let files = match attached {
+        0 => None,
+        1 => Some("1 attachment".to_owned()),
+        count => Some(format!("{count} attachments")),
+    };
+    let draft = match (written, files) {
+        (false, None) => None,
+        (true, None) => Some("Its unsent message is lost.".to_owned()),
+        (true, Some(files)) => Some(format!("Its unsent message and {files} are lost.")),
+        (false, Some(files)) if attached == 1 => Some(format!("Its {files} is lost.")),
+        (false, Some(files)) => Some(format!("Its {files} are lost.")),
+    };
+    let run = running.then(|| "Its run stops.".to_owned());
+    let losses: Vec<_> = run.into_iter().chain(draft).collect();
+    (!losses.is_empty()).then(|| losses.join(" "))
 }
 
 // ---------------------------------------------------------------------------
@@ -356,5 +383,21 @@ impl Render for Stats {
             (None, Some(message)) => body.child(error_text(message.clone(), cx).text_sm()),
             (None, None) => body.child(loading()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::closing_loses;
+
+    #[test]
+    fn closing_says_what_is_lost() {
+        assert_eq!(closing_loses(false, false, 0), None);
+        let loses = |running, written, attached| closing_loses(running, written, attached).unwrap();
+        assert_eq!(loses(true, false, 0), "Its run stops.");
+        assert_eq!(loses(false, true, 0), "Its unsent message is lost.");
+        assert_eq!(loses(true, true, 1), "Its run stops. Its unsent message and 1 attachment are lost.");
+        assert_eq!(loses(false, false, 1), "Its 1 attachment is lost.");
+        assert_eq!(loses(false, false, 2), "Its 2 attachments are lost.");
     }
 }

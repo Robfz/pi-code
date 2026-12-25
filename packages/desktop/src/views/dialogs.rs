@@ -3,6 +3,11 @@
 //! An answer that reached the server hides its dialog right away; the server's `ui_resolved`
 //! removes it from the store. The server also resolves expired dialogs, so one whose countdown is
 //! at 0 stays until then: this machine's clock may be off.
+//!
+//! A dialog that takes the focus from a text field takes no keys until the typing stops, so what was
+//! meant for the field doesn't answer it.
+
+use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -22,6 +27,9 @@ use super::{card, show_error};
 use crate::conversation::Conversation;
 use crate::store::Store;
 
+/// Without a key for this long, the user stopped typing.
+pub const TYPING_PAUSE: Duration = Duration::from_millis(600);
+
 fn text(dialog: &PendingDialog, key: &str) -> SharedString {
     dialog.request.get(key).and_then(|value| value.as_str()).unwrap_or_default().to_owned().into()
 }
@@ -30,12 +38,14 @@ fn text(dialog: &PendingDialog, key: &str) -> SharedString {
 pub struct Dialogs {
     store: Entity<Store>,
     shown: Option<Entity<Dialog>>,
+    /// The unanswered dialogs of other conversations that were shown, with what was typed in them.
+    left: Vec<Entity<Dialog>>,
 }
 
 impl Dialogs {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_in(&store, window, |this, _, window, cx| this.sync(window, cx)).detach();
-        Self { store, shown: None }
+        Self { store, shown: None, left: Vec::new() }
     }
 
     /// Focuses the dialog, if there is one.
@@ -46,30 +56,51 @@ impl Dialogs {
     }
 
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let conversation = self.store.read(cx).conversation.as_ref();
+        let store = self.store.read(cx);
+        let conversation = store.conversation.as_ref();
         let mut waiting = conversation.into_iter().flat_map(Conversation::waiting_dialogs);
         let next = waiting.next();
         let more = waiting.count();
 
         if let Some(shown) = &self.shown {
             if next.is_some_and(|dialog| dialog.id() == Some(shown.read(cx).id.as_ref())) {
-                shown.update(cx, |shown, cx| {
-                    if shown.more != more {
-                        shown.more = more;
-                        cx.notify();
-                    }
-                });
+                shown.update(cx, |shown, cx| shown.set_more(more, cx));
                 return;
             }
         } else if next.is_none() {
             return;
         }
 
-        let next = next.cloned().zip(conversation.map(|conversation| conversation.agent_id.clone()));
-        self.shown = next.map(|(dialog, agent)| {
-            let store = self.store.clone();
-            cx.new(|cx| Dialog::new(store, agent, &dialog, more, window, cx))
+        // Until the snapshot lands, whether the conversation's dialogs still wait isn't known.
+        let known = conversation.filter(|c| c.session.is_some()).map(|c| c.agent_id.clone());
+        let next = next.cloned().zip(known.clone());
+        self.left.extend(self.shown.take());
+        let kept = next.as_ref().and_then(|(dialog, agent)| {
+            let is_next = |left: &Entity<Dialog>| {
+                let left = left.read(cx);
+                left.agent == *agent && dialog.id() == Some(left.id.as_ref())
+            };
+            self.left.iter().position(is_next).map(|ix| self.left.swap_remove(ix))
         });
+        let agents = &self.store.read(cx).agents;
+        self.left.retain(|left| {
+            let agent = &left.read(cx).agent;
+            known.as_ref() != Some(agent) && agents.contains_key(agent)
+        });
+        self.shown = match (kept, next) {
+            (Some(kept), _) => {
+                kept.update(cx, |kept, cx| {
+                    kept.set_more(more, cx);
+                    kept.take_focus(window, cx);
+                });
+                Some(kept)
+            }
+            (None, Some((dialog, agent))) => {
+                let store = self.store.clone();
+                Some(cx.new(|cx| Dialog::new(store, agent, &dialog, more, window, cx)))
+            }
+            (None, None) => None,
+        };
         cx.notify();
     }
 }
@@ -100,6 +131,8 @@ struct Dialog {
     /// An answer is on its way.
     busy: bool,
     focus: FocusHandle,
+    /// Until the user stops typing in the field that had the focus.
+    typing: Option<Task<()>>,
     tick: Option<Task<()>>,
 }
 
@@ -148,7 +181,7 @@ impl Dialog {
                 Body::Editor(editor)
             }
         };
-        let this = Self {
+        let mut this = Self {
             store,
             agent,
             id: text(dialog, "id"),
@@ -158,18 +191,46 @@ impl Dialog {
             more,
             busy: false,
             focus: cx.focus_handle(),
+            typing: None,
             tick: None,
         };
-        this.focus_body(window, cx);
+        this.take_focus(window, cx);
         this
     }
 
-    /// A modal dialog keeps the focus.
+    fn set_more(&mut self, more: usize, cx: &mut Context<Self>) {
+        if self.more != more {
+            self.more = more;
+            cx.notify();
+        }
+    }
+
+    /// Takes the focus when the dialog comes up, possibly in the middle of a word.
+    fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.typing = window.has_focused_input(cx).then(|| Self::wait_for_pause(window, cx));
+        self.focus_body(window, cx);
+    }
+
+    fn wait_for_pause(window: &Window, cx: &mut Context<Self>) -> Task<()> {
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(TYPING_PAUSE).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.typing = None;
+                if this.focus.is_focused(window) {
+                    this.focus_body(window, cx);
+                }
+            });
+        })
+    }
+
+    /// Focuses what takes the answer; while the user types, the dialog itself, which has no use for
+    /// text. A modal dialog keeps the focus.
     fn focus_body(&self, window: &mut Window, cx: &mut App) {
         if window.has_active_dialog(cx) {
             return;
         }
         let target = match &self.body {
+            _ if self.typing.is_some() => self.focus.clone(),
             Body::Select { options, .. } => options.first().map_or(&self.focus, |(_, focus)| focus).clone(),
             Body::Confirm { no, .. } => no.clone(),
             Body::Input(input) => input.focus_handle(cx),
@@ -222,6 +283,10 @@ impl Dialog {
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.typing.is_some() && self.focus.is_focused(window) {
+            self.typing = Some(Self::wait_for_pause(window, cx));
+            return cx.stop_propagation();
+        }
         // A key held since the previous dialog isn't for this one.
         if event.keystroke.modifiers.modified() || (event.is_held && event.keystroke.key == "escape") {
             return;

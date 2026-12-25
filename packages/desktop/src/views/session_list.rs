@@ -211,14 +211,27 @@ impl Rows {
             .loading(self.closing.contains(&id))
             .on_click(cx.listener(move |list, _, window, cx| {
                 cx.stop_propagation();
-                if streaming {
-                    let (list, id) = (cx.entity(), id.clone());
-                    confirm_close(&title, window, cx, move |window, cx| {
-                        list.update(cx, |list, cx| list.delegate_mut().close(id.clone(), window, cx));
-                    });
-                } else {
-                    list.delegate_mut().close(id.clone(), window, cx);
-                }
+                let store = list.delegate().store.clone();
+                let (list, agent) = (cx.entity(), id.clone());
+                // Closing takes the list, which is in use here.
+                window.defer(cx, {
+                    let title = title.clone();
+                    move |window, cx| {
+                        confirm_close(
+                            &store,
+                            &agent.clone(),
+                            streaming,
+                            &title,
+                            window,
+                            cx,
+                            move |window, cx| {
+                                list.update(cx, |list, cx| {
+                                    list.delegate_mut().close(agent.clone(), window, cx)
+                                });
+                            },
+                        );
+                    }
+                });
             }))
     }
 }

@@ -40,6 +40,8 @@ pub(super) struct Completion {
     pub(super) active: usize,
     /// Closed with Escape, until something else is completed.
     pub(super) dismissed: bool,
+    /// The files are the previous query's: this one's haven't arrived.
+    pub(super) outdated: bool,
     commands: Option<Commands>,
     /// The file search of the current trigger.
     search: Option<Task<()>>,
@@ -65,7 +67,26 @@ impl Completion {
     fn set_items(&mut self, items: Vec<Item>) {
         self.items = items;
         self.active = 0;
+        self.outdated = false;
         self.scroll.scroll_to_item(0);
+    }
+
+    /// Moves the highlight to the command `name`, if it is there.
+    fn highlight(&mut self, name: Option<&str>) {
+        let is_it =
+            |item: &Item| matches!(item, Item::Command(command) if Some(command.name.as_str()) == name);
+        if let Some(index) = self.items.iter().position(is_it) {
+            self.active = index;
+            self.scroll.scroll_to_item(index);
+        }
+    }
+
+    /// The command highlighted.
+    fn active_command(&self) -> Option<&str> {
+        match self.items.get(self.active)? {
+            Item::Command(command) => Some(&command.name),
+            Item::File(_) => None,
+        }
     }
 }
 
@@ -107,6 +128,7 @@ impl Composer {
             // The files of the previous query stay until this one's arrive.
             Some(Trigger::File(mention)) => {
                 self.completion.search = Some(self.search_files(mention.query.clone(), cx));
+                self.completion.outdated = true;
             }
         }
         self.completion.trigger = trigger;
@@ -138,7 +160,9 @@ impl Composer {
                 this.completion.commands = result.ok().map(|list| Commands { asked_at: now, list });
                 if let Some(Trigger::Command(query)) = &this.completion.trigger {
                     let query = query.clone();
+                    let highlighted = this.completion.active_command().map(str::to_owned);
                     this.suggest_commands(&query);
+                    this.completion.highlight(highlighted.as_deref());
                     cx.notify();
                 }
             });
@@ -170,7 +194,7 @@ impl Composer {
             (Some(Item::Command(command)), _) => {
                 if let Some(builtin) = command.builtin.filter(|command| command.argument_hint.is_none()) {
                     if let Some(agent) = &self.agent {
-                        self.drafts.update(cx, |drafts, cx| drafts.take(agent, cx));
+                        self.drafts.update(cx, |drafts, cx| drafts.replace(agent, String::new(), cx));
                     }
                     return self.run_builtin(builtin, "", window, cx);
                 }

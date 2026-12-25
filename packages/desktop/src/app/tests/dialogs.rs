@@ -4,11 +4,13 @@ use std::fs;
 
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::{App, TestAppContext, VisualTestContext, Window};
+use pi_code_client::api::DialogAnswer;
 use serde_json::json;
 
 use super::harness::Harness;
 use super::proxy::Proxy;
 use super::*;
+use crate::views::TYPING_PAUSE;
 
 /// Draws the window until it is as `expected`.
 #[track_caller]
@@ -22,6 +24,13 @@ fn has(window: &Window, label: &str) -> bool {
 
 /// Draws until the dialog titled `title` is there and takes answers.
 pub fn dialog(cx: &mut VisualTestContext, title: &str) {
+    dialog_comes_up(cx, title);
+    cx.executor().advance_clock(TYPING_PAUSE);
+    cx.run_until_parked();
+}
+
+/// Draws until the dialog titled `title` is there.
+fn dialog_comes_up(cx: &mut VisualTestContext, title: &str) {
     draw_until(cx, |window, _| {
         let shown = window.try_find("dialog").is_some_and(|dialog| dialog.label() == Some(title));
         shown && window.within("dialog").find("close").disabled() != Some(true)
@@ -86,7 +95,7 @@ fn every_recorded_dialog_is_answered(cx: &mut TestAppContext) {
         ]
     );
     // The command is done: its result is a notice, its status and widgets are gone.
-    assert_eq!(toasts(cx), 3);
+    run_until(&store, cx, |store| store.session().unwrap().live.notices.len() == 3);
     cx.update(|window, _| assert!(!has(window, "s0 status text") && !has(window, "s0 below")));
 }
 
@@ -198,4 +207,84 @@ fn retry_error_and_compaction(cx: &mut TestAppContext) {
     draw_until(cx, |window, _| has(window, "Compacting context") && !failed(window));
     drop(api.abort(id));
     draw_until(cx, |window, _| window.try_find("live-status").is_none());
+}
+
+#[gpui::test]
+fn keys_meant_for_a_text_field_do_not_answer_a_dialog(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["dev/dialogs.jsonl"]);
+    let proxy = Proxy::new(&harness);
+    let conversation = &harness.conversations[0];
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    select(&store, cx, conversation.id());
+    type_text(cx, "mid");
+    drop(harness.api.prompt(conversation.id(), conversation.prompt(), &[], None));
+    dialog_comes_up(cx, "Which environment?");
+    // Goes on for longer than the pause, without one.
+    for _ in 0..4 {
+        press(cx, "2 enter space");
+        cx.executor().advance_clock(TYPING_PAUSE / 2);
+        press(cx, "escape");
+        cx.executor().advance_clock(TYPING_PAUSE / 2);
+    }
+    thread::sleep(Duration::from_millis(100));
+    dialog_comes_up(cx, "Which environment?");
+    assert!(proxy.answers().is_empty(), "{:?}", proxy.answers());
+    dialog(cx, "Which environment?");
+    press(cx, "2");
+
+    // No text field had the focus: answered at once.
+    dialog_comes_up(cx, "Run the migrations?");
+    press(cx, "right enter");
+    dialog_comes_up(cx, "Release name");
+    // It takes text from the start, as the button it follows didn't.
+    type_text(cx, "v1");
+    press(cx, "enter");
+    dialog(cx, "Release notes");
+    press(cx, "escape");
+    draw_until(cx, no_dialog);
+    assert_eq!(
+        proxy.answers(),
+        [
+            json!({ "value": "production" }),
+            json!({ "confirmed": true }),
+            json!({ "value": "v1" }),
+            json!({ "cancelled": true }),
+        ]
+    );
+}
+
+#[gpui::test]
+fn text_typed_on_into_a_dialog_is_left_out_and_what_it_has_is_kept(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["dev/dialogs.jsonl", "history"]);
+    let conversation = &harness.conversations[0];
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, conversation.id());
+    drop(harness.api.prompt(conversation.id(), conversation.prompt(), &[], None));
+    let live = harness.wait_for(conversation.id(), |s| s.live.dialogs.len() == 4).live;
+    for dialog in &live.dialogs[..2] {
+        drop(harness.api.answer_dialog(conversation.id(), dialog.id().unwrap(), DialogAnswer::Cancelled));
+    }
+    harness.wait_for(conversation.id(), |s| s.live.dialogs.len() == 2);
+    let typed = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let field = window.find_all_by_label("Release name").pop().unwrap();
+            field.value().unwrap_or_default().to_string()
+        })
+    };
+    dialog_comes_up(cx, "Release name");
+    cx.simulate_input("ent");
+    cx.simulate_keystrokes("enter");
+    dialog(cx, "Release name");
+    assert_eq!(typed(cx), "");
+    cx.simulate_input("v1.2");
+    assert_eq!(typed(cx), "v1.2");
+
+    select(&store, cx, harness.conversations[1].id());
+    draw_until(cx, no_dialog);
+    select(&store, cx, conversation.id());
+    dialog(cx, "Release name");
+    assert_eq!(typed(cx), "v1.2");
+    cx.simulate_input("!");
+    assert_eq!(typed(cx), "v1.2!");
 }

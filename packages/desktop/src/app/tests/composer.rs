@@ -21,7 +21,7 @@ use super::proxy::Proxy;
 use super::{is_running, open_window, open_window_on, press, run_until, select, shows, type_text, wait};
 use crate::drafts::Draft;
 use crate::store::Store;
-use crate::views::RENDERS;
+use crate::views::{RENDERS, SearchSessions};
 
 fn click(cx: &mut VisualTestContext, id: &'static str) {
     cx.update(|window, cx| {
@@ -294,4 +294,106 @@ fn a_starting_agent_takes_input_once_it_is_ready(cx: &mut TestAppContext) {
     run_until(&store, cx, |store| store.open_agent().unwrap().status == "ready");
     type_text(cx, "hi");
     assert_eq!(text(&store, cx), "hi");
+}
+
+#[gpui::test]
+fn a_failed_send_goes_ahead_of_the_next_message_without_the_focus(cx: &mut TestAppContext) {
+    let mut harness = Harness::start(&["dev/composer.jsonl"]);
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, harness.conversations[0].id());
+    harness.stop();
+    paste_image(cx);
+    wait_for_attachments(&store, cx, 1);
+    // The answers are only seen once the app runs on.
+    cx.update(|window, cx| window.input("one", cx));
+    cx.update(|window, cx| window.press("enter", cx));
+    cx.update(|window, cx| window.input("two", cx));
+    cx.update(|window, cx| window.press("enter", cx));
+    cx.update(|window, cx| window.input("three", cx));
+    cx.update(|window, cx| window.dispatch_action(Box::new(SearchSessions), cx));
+    wait(cx, |cx| cx.update(|window, cx| window.notifications(cx).len()) == 2);
+    type_text(cx, "found");
+    assert_eq!(text(&store, cx), "one\n\ntwo\n\nthree");
+    assert_eq!(draft(&store, cx).attachments.len(), 1);
+}
+
+#[gpui::test]
+fn a_command_from_the_menu_leaves_the_attachments(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["dev/composer.jsonl"]);
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, harness.conversations[0].id());
+    paste_image(cx);
+    wait_for_attachments(&store, cx, 1);
+    type_text(cx, "/quit");
+    press(cx, "enter");
+    assert_eq!(cx.update(|window, cx| window.notifications(cx).len()), 1, "/quit ran");
+    assert_eq!(text(&store, cx), "");
+    assert_eq!(draft(&store, cx).attachments.len(), 1);
+}
+
+#[gpui::test]
+fn files_go_where_they_were_picked_for(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["dev/composer.jsonl", "short-answer"]);
+    let [first, second] = [0, 1].map(|i| harness.conversations[i].id());
+    let file = Path::new(&harness.conversations[0].cwd).join("notes.txt");
+    fs::write(&file, "note").unwrap();
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, first);
+    click(cx, "attach");
+    select(&store, cx, second);
+    cx.simulate_path_prompt_response(|_| Some(vec![file]));
+    let attached = |cx: &mut VisualTestContext, agent: &str| {
+        store.read_with(cx, |store, cx| store.drafts.read(cx).get(agent).map_or(0, |d| d.attachments.len()))
+    };
+    wait(cx, |cx| attached(cx, first) + attached(cx, second) == 1);
+    assert_eq!((attached(cx, first), attached(cx, second)), (1, 0));
+}
+
+#[gpui::test]
+fn a_message_waits_for_its_images(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["dev/composer.jsonl"]);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    select(&store, cx, harness.conversations[0].id());
+    type_text(cx, "What is this?");
+    let image = Image::from_bytes(ImageFormat::Png, png());
+    cx.write_to_clipboard(ClipboardItem::new_image(&image));
+    // Enter comes while the image is being read.
+    cx.update(|window, cx| window.press("secondary-v", cx));
+    cx.update(|window, cx| window.press("enter", cx));
+    wait_for_attachments(&store, cx, 1);
+    assert_eq!(text(&store, cx), "What is this?");
+    assert!(proxy.commands().is_empty());
+    press(cx, "enter");
+    wait(cx, |_| !proxy.commands().is_empty());
+    assert_eq!(proxy.commands()[0]["images"].as_array().unwrap().len(), 1);
+}
+
+#[gpui::test]
+fn the_highlighted_command_stays_when_pi_commands_arrive(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["dev/composer.jsonl"]);
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, harness.conversations[0].id());
+    // The last of the client's own, before pi's `commit` goes ahead of it.
+    cx.update(|window, cx| window.input("/co", cx));
+    cx.update(|window, cx| window.press("up", cx));
+    wait(cx, |cx| shows(cx, "/commit"));
+    press(cx, "enter");
+    assert_eq!(text(&store, cx), "");
+    assert_eq!(cx.update(|window, cx| window.notifications(cx).len()), 1, "/scoped-models ran");
+}
+
+#[gpui::test]
+fn enter_sends_what_is_typed_past_the_files_found(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["dev/composer.jsonl"]);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    select(&store, cx, harness.conversations[0].id());
+    type_text(cx, "see @lib/util");
+    wait(cx, |cx| shows(cx, "src/lib/util.ts"));
+    cx.update(|window, cx| window.input("s", cx));
+    cx.update(|window, cx| window.press("tab", cx));
+    cx.update(|window, cx| window.press("enter", cx));
+    wait(cx, |_| !proxy.commands().is_empty());
+    assert_eq!(proxy.commands()[0]["message"], "see @lib/utils");
 }

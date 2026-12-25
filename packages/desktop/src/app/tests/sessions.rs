@@ -4,7 +4,7 @@ use std::fs;
 
 use futures_lite::future::block_on;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
+use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{MouseButton, Role, SystemNotificationResponse, TestAppContext, VisualTestContext};
 
 use super::harness::Harness;
@@ -189,6 +189,26 @@ fn closing_asks_only_during_a_run(cx: &mut TestAppContext) {
     assert!(store.read_with(cx, |store, _| store.agents.contains_key(running)));
 
     click(cx, &close);
+    wait(cx, has_dialog);
+    click(cx, "Close");
+    run_until(&store, cx, |store| store.agents.is_empty() && store.conversation.is_none());
+}
+
+#[gpui::test]
+fn closing_asks_when_a_draft_is_lost(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["history"]);
+    let id = harness.conversations[0].id();
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, id);
+    type_text(cx, "unsent");
+    click(cx, "Close New conversation");
+    wait(cx, has_dialog);
+    click(cx, "Cancel");
+    wait(cx, |cx| !has_dialog(cx));
+    assert!(store.read_with(cx, |store, _| store.agents.contains_key(id)));
+
+    cx.update(|window, cx| window.click("session-menu", cx));
+    click(cx, "Close conversation");
     wait(cx, has_dialog);
     click(cx, "Close");
     run_until(&store, cx, |store| store.agents.is_empty() && store.conversation.is_none());

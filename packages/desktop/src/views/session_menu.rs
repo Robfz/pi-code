@@ -97,14 +97,13 @@ fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
         .when(running, |menu| menu.separator().item(stop_item(cx).on_click(action(SessionActions::stop_run))))
 }
 
-/// Closes the open conversation, after asking when that stops a run.
+/// Closes the open conversation, after asking when that loses something.
 fn close(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
     let Some(session) = store.read(cx).session() else { return };
     let actions = SessionActions { store: store.clone(), agent_id: session.agent.id.clone() };
-    if !session.live.run.active {
+    let running = session.live.run.active;
+    let (agent, title) = (actions.agent_id.clone(), store.read(cx).title(&session.agent));
+    session_dialogs::confirm_close(store, &agent, running, &title, window, cx, move |window, cx| {
         actions.close(window, cx).detach();
-        return;
-    }
-    let title = store.read(cx).title(&session.agent);
-    session_dialogs::confirm_close(&title, window, cx, move |window, cx| actions.close(window, cx).detach());
+    });
 }

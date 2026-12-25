@@ -49,6 +49,8 @@ pub struct Composer {
     model_picker: Entity<ModelPicker>,
     /// The conversation whose run is being stopped.
     stopping: Option<String>,
+    /// The conversations that files are being read for, once for each time some were added.
+    attaching: Vec<String>,
 }
 
 fn supports_images(session: &Session) -> bool {
@@ -64,9 +66,9 @@ impl Composer {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, MAX_ROWS));
         cx.observe_in(&store, window, Self::sync).detach();
         cx.observe(&drafts, |_, _, cx| cx.notify()).detach();
-        cx.subscribe_in(&drafts, window, |this, _, Replaced(agent), window, cx| {
+        cx.subscribe_in(&drafts, window, |this, _, Replaced { agent, focus }, window, cx| {
             if this.agent.as_ref() == Some(agent) {
-                this.show_draft(window, cx);
+                this.show_draft(*focus, window, cx);
             }
         })
         .detach();
@@ -80,6 +82,7 @@ impl Composer {
             agent: None,
             completion: Completion::default(),
             stopping: None,
+            attaching: Vec::new(),
         };
         this.sync(this.store.clone(), window, cx);
         this
@@ -95,7 +98,7 @@ impl Composer {
         if self.agent != agent {
             self.agent = agent;
             self.completion = Completion::default();
-            self.show_draft(window, cx);
+            self.show_draft(true, window, cx);
         }
         let placeholder = match self.is_ready(cx) {
             false => "Waiting for pi…",
@@ -129,9 +132,9 @@ impl Composer {
         Some(SessionActions { store: self.store.clone(), agent_id: self.agent.clone()? })
     }
 
-    /// Puts the conversation's draft in the input, and focuses it unless a question or a modal
+    /// Puts the conversation's draft in the input. `focus` focuses it unless a question or a modal
     /// dialog has the focus.
-    fn show_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_draft(&mut self, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(agent) = &self.agent else { return };
         let draft = self.drafts.read(cx).get(agent);
         let (text, selection) = draft.map(|d| (d.text.clone(), d.selection.clone())).unwrap_or_default();
@@ -139,7 +142,7 @@ impl Composer {
             input.set_value(text, window, cx);
             input.set_selected_range(selection, cx);
         });
-        if !self.store.read(cx).is_asking() && !window.has_active_dialog(cx) {
+        if focus && !self.store.read(cx).is_asking() && !window.has_active_dialog(cx) {
             self.focus(window, cx);
         }
         self.completion.close();
@@ -174,9 +177,15 @@ impl Composer {
         draft.is_some_and(|draft| !draft.text.trim().is_empty() || !draft.attachments.is_empty())
     }
 
-    /// Whether a run is active is only known once the snapshot landed.
+    fn is_attaching(&self) -> bool {
+        self.agent.as_ref().is_some_and(|agent| self.attaching.contains(agent))
+    }
+
+    /// Whether a run is active is only known once the snapshot landed. The files being read are part
+    /// of the message.
     fn can_send(&self, cx: &App) -> bool {
-        self.is_ready(cx) && self.store.read(cx).session().is_some() && self.has_draft(cx)
+        let has_session = self.store.read(cx).session().is_some();
+        self.is_ready(cx) && has_session && self.has_draft(cx) && !self.is_attaching()
     }
 
     /// Sends the draft: as a prompt, or during a run to steer it or, with `queue`, to follow it. `!`
@@ -198,7 +207,7 @@ impl Composer {
             if let Some((name, args)) = parse_slash(&typed)
                 && let Some(command) = find_builtin(name)
             {
-                self.drafts.update(cx, |drafts, cx| drafts.take(&agent, cx));
+                self.drafts.update(cx, |drafts, cx| drafts.replace(&agent, String::new(), cx));
                 return self.run_builtin(command, args, window, cx);
             }
         }
@@ -225,14 +234,16 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let taken = self.drafts.update(cx, |drafts, cx| drafts.take(&agent, cx));
+        let id = self.drafts.update(cx, |drafts, cx| drafts.take(&agent, cx));
         cx.spawn_in(window, async move |this, cx| {
-            if let Err(error) = request.await {
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.drafts.update(cx, |drafts, cx| drafts.restore(&agent, taken, cx));
+            let result = request.await;
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(_) => this.drafts.update(cx, |drafts, _| drafts.delivered(&agent, id)),
+                Err(error) => {
+                    this.drafts.update(cx, |drafts, cx| drafts.restore(&agent, id, cx));
                     show_error(error, window, cx);
-                });
-            }
+                }
+            });
         })
         .detach();
     }
@@ -254,16 +265,37 @@ impl Composer {
         cx.notify();
     }
 
+    /// The open conversation, if it takes files now, and whether these can be images.
+    fn attach_target(&self, cx: &App) -> Option<(String, bool)> {
+        let images = self.store.read(cx).session().map(supports_images)?;
+        Some((self.agent.clone().filter(|_| self.is_ready(cx))?, images))
+    }
+
     /// Attaches files to the open conversation's draft; each that can't be is an error.
     pub fn attach(&mut self, files: Vec<Source>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(agent) = self.agent.clone().filter(|_| self.is_ready(cx)) else { return };
-        let Some(images) = self.store.read(cx).session().map(supports_images) else { return };
+        if let Some(target) = self.attach_target(cx) {
+            self.attach_to(target, files, window, cx);
+        }
+    }
+
+    fn attach_to(
+        &mut self,
+        (agent, images): (String, bool),
+        files: Vec<Source>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.attaching.push(agent.clone());
+        cx.notify();
         let prepared = cx.background_spawn(async move {
             files.into_iter().map(|file| Attachment::prepare(file, images)).collect::<Vec<_>>()
         });
         cx.spawn_in(window, async move |this, cx| {
             let (files, errors): (Vec<_>, Vec<_>) = prepared.await.into_iter().partition(Result::is_ok);
             let _ = this.update_in(cx, |this, window, cx| {
+                if let Some(done) = this.attaching.iter().position(|attaching| *attaching == agent) {
+                    this.attaching.swap_remove(done);
+                }
                 let files = files.into_iter().flatten().collect();
                 this.drafts.update(cx, |drafts, cx| drafts.attach(&agent, files, cx));
                 for error in errors.into_iter().filter_map(Result::err) {
@@ -274,13 +306,17 @@ impl Composer {
         .detach();
     }
 
+    /// Asks for files. They go to this conversation, also when another one is open by then.
     fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(target) = self.attach_target(cx) else { return };
         let options = PathPromptOptions { files: true, directories: false, multiple: true, prompt: None };
         let picked = cx.prompt_for_paths(options);
         cx.spawn_in(window, async move |this, cx| {
             if let Ok(Ok(Some(paths))) = picked.await {
                 let files = paths.into_iter().map(Source::Path).collect();
-                let _ = this.update_in(cx, |this, window, cx| this.attach(files, window, cx));
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.attach_to(target, files, window, cx);
+                });
             }
         })
         .detach();
@@ -313,9 +349,10 @@ impl Composer {
         }
     }
 
-    /// Enter: picks the highlighted completion, else sends.
+    /// Enter: picks the highlighted completion, else sends. Files found for less than what is typed
+    /// by now aren't picked.
     fn submit(&mut self, queue: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_completing(window, cx) {
+        if self.is_completing(window, cx) && !self.completion.outdated {
             self.pick(self.completion.active, window, cx);
         } else {
             self.send(queue, window, cx);
@@ -324,10 +361,10 @@ impl Composer {
 
     fn on_tab(&mut self, _: &IndentInline, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        if self.is_completing(window, cx) {
-            self.pick(self.completion.active, window, cx);
-        } else {
+        if !self.is_completing(window, cx) {
             window.focus_next(cx);
+        } else if !self.completion.outdated {
+            self.pick(self.completion.active, window, cx);
         }
     }
 
@@ -391,6 +428,7 @@ impl Composer {
         };
         let send = |id, title| {
             let button = round(id, title).icon(IconName::ArrowUp).disabled(!can_send);
+            let button = button.loading(self.is_attaching());
             let button = if can_send { button.primary() } else { button.secondary() };
             button.on_click(cx.listener(|this, _, window, cx| this.send(false, window, cx)))
         };

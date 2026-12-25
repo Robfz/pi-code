@@ -14,13 +14,13 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 - `json.rs`: every decode of the server's JSON goes through it: pi's cut texts can hold half a surrogate pair, which serde refuses.
 - `rows.rs`: transcript → list rows. A block keeps its key from streaming to committed, so its view and height survive the commit.
 - `store.rs`: the `Store` entity: agents, sessions, branches, connection, open conversation, and acks. Views hold it, observe it, and send commands through `store.api`.
-- `drafts.rs`: the `Drafts` entity (`store.drafts`): composer text, selection and attachments per conversation. Whatever else puts text in the composer goes through it (`replace`). Apart from the store, so typing re-renders nothing else; the transcript is a cached view for the same reason.
+- `drafts.rs`: the `Drafts` entity (`store.drafts`): composer text, selection and attachments per conversation. Whatever else puts text in the composer goes through it (`replace`). Apart from the store, so typing re-renders nothing else; the transcript is a cached view for the same reason. A message being sent stays in its file until the server has it; one that fails goes back ahead of the draft.
 - `user_message.rs`, `slash.rs`, `attachments.rs`: what a prompt is made of. `views/composer/`: the composer, its completions and the client's own slash commands.
 - `conversation.rs`: the open conversation's session, rows and list. The list is told exactly which rows changed; never reset it on an event.
 - `session_actions.rs`: what the session menu, its dialogs, the model picker and the slash commands do to a session, with errors as notifications.
 - `views/`: `sidebar`, `header`, `transcript`, `dock`, each an entity. `app.rs` only composes them. `views/mod.rs` has what they share: the column, the raised card, status colours as text, errors.
 - `views/dock.rs`: from top to bottom, the run's status, the queue, widgets and statuses, the agent's state, a dialog or the composer, widgets. While a dialog or the trust prompt waits (`Store::is_asking`), it takes the composer's place, and the session menu is off.
-- Focus: opening a conversation focuses its composer; a question takes the focus from it; a modal dialog keeps it from both. When the focused element goes, `Dock::take_focus` gives the focus to the question waiting, else to the composer. Popovers restore what had it before.
+- Focus: opening a conversation focuses its composer; a question takes the focus from it; a modal dialog keeps it from both. A dialog that takes the focus from a text field takes no keys until none came for 0.6 s, so typing doesn't answer it. When the focused element goes, `Dock::take_focus` gives the focus to the question waiting, else to the composer. Popovers restore what had it before.
 - Escape belongs to what has the focus, and does one thing: clears a search, closes the popover, the completions or the modal dialog, cancels the extension's dialog, or, in the composer, stops the run. The composer's keys are bound around its input only, so the model picker inside its card has its own.
 - `overview.rs`: the sidebar's rows, their order, titles and statuses, without UI. `views/session_list.rs` lists them and opens and closes conversations; `views/project_picker.rs` starts them.
 - `notifications.rs`: which change notifies, its wording and the badge's count, without UI. `notifier.rs` applies it, and withdraws a conversation's notification once it is on screen in the active window; `macos.rs` has what gpui lacks.
@@ -50,6 +50,7 @@ What it leaves out, besides the later phases:
 - A conversation closed elsewhere gives way to the start screen, without the web's "Conversation closed" and Reopen; its session is under Past.
 - During a dialog the transcript can still be scrolled and read; on the web the whole column is inert.
 - One conversation is kept at a time: going back to another one loads its snapshot again.
+- Two instances with the same data folder share the drafts file without reading each other's changes: the last one to write wins.
 - In a window narrower than 960px the context meter shows only the percentage; its stats have the rest.
 
 ## Later phases
