@@ -50,6 +50,12 @@ fn card(cx: &App) -> Div {
         .shadow_lg()
 }
 
+/// A status colour as text: the theme's are for dots and fills, too light for text on a light
+/// background.
+fn text_tone(color: Hsla, cx: &App) -> Hsla {
+    if cx.theme().is_dark() { color } else { Hsla { l: color.l * 0.65, ..color } }
+}
+
 /// Why something the user asked for didn't work, announced to assistive technology.
 fn error_text(error: SharedString, cx: &App) -> impl IntoElement + Styled + use<> {
     div()
@@ -58,7 +64,7 @@ fn error_text(error: SharedString, cx: &App) -> impl IntoElement + Styled + use<
         .role(Role::Alert)
         .aria_label(error.clone())
         .flex_none()
-        .text_color(cx.theme().danger)
+        .text_color(text_tone(cx.theme().danger, cx))
         .child(error)
 }
 

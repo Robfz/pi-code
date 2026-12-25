@@ -90,7 +90,7 @@ impl Render for Dock {
             .children(session.and_then(statuses))
             .child(self.agent_state.clone())
             .child(self.dialogs.clone())
-            .children((!asking).then(|| self.composer.clone()))
+            .children((!asking).then(|| div().pb_2().child(self.composer.clone())))
             .children(session.and_then(|session| widgets("belowEditor", session, cx)));
         column(panels).flex_none().pt_2().pb_2()
     }

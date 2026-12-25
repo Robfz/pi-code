@@ -16,54 +16,40 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 - `drafts.rs`: the `Drafts` entity (`store.drafts`): composer text, selection and attachments per conversation. Whatever else puts text in the composer goes through it (`replace`). Apart from the store, so typing re-renders nothing else; the transcript is a cached view for the same reason.
 - `user_message.rs`, `slash.rs`, `attachments.rs`: what a prompt is made of. `views/composer/`: the composer, its completions and the client's own slash commands.
 - `conversation.rs`: the open conversation's session, rows and list. The list is told exactly which rows changed; never reset it on an event.
-- `session_actions.rs`: what the session menu, its dialogs and the model picker do to a session, with errors as notifications. A fork's text reaches the composer as the store's `ReplaceDraft` event.
-- `views/`: `sidebar`, `header`, `transcript`, `dock` (the panels under the transcript, over the `status` line), each an entity. `app.rs` only composes them.
+- `session_actions.rs`: what the session menu, its dialogs, the model picker and the slash commands do to a session, with errors as notifications.
+- `views/`: `sidebar`, `header`, `transcript`, `dock`, each an entity. `app.rs` only composes them. `views/mod.rs` has what they share: the column, the raised card, status colours as text, errors.
+- `views/dock.rs`: from top to bottom, the run's status, the queue, widgets and statuses, the agent's state, a dialog or the composer, widgets. While a dialog or the trust prompt waits (`Store::is_asking`), it takes the composer's place, and the session menu is off.
+- Focus: opening a conversation focuses its composer; a question takes the focus from it; a modal dialog keeps it from both. When the focused element goes, `Dock::take_focus` gives the focus to the question waiting, else to the composer. Popovers restore what had it before.
+- Escape belongs to what has the focus, and does one thing: clears a search, closes the popover, the completions or the modal dialog, cancels the extension's dialog, or, in the composer, stops the run. The composer's keys are bound around its input only, so the model picker inside its card has its own.
 - `overview.rs`: the sidebar's rows, their order, titles and statuses, without UI. `views/session_list.rs` lists them and opens and closes conversations; `views/project_picker.rs` starts them.
-- `notifications.rs`: which change notifies, its wording and the badge's count, without UI. `notifier.rs` applies it; `macos.rs` has what gpui lacks.
+- `notifications.rs`: which change notifies, its wording and the badge's count, without UI. `notifier.rs` applies it, and withdraws a conversation's notification once it is on screen in the active window; `macos.rs` has what gpui lacks.
 - Look: the web client's layout and colours with gpui-kit's controls.
 
 ## Working on it
 
-- `cargo test`, `cargo clippy --all-targets`, `cargo fmt` in `packages/desktop`; Rust comes from mise. Build with `--release`.
-- Test against the e2e harness (fake pi), never the real server: it has live sessions. `node dev/harness.ts [<fixture>[@<speed>] …]` starts one with a conversation per fixture and prints its URL and agent ids; `tests/harness/mod.rs` does it from Rust, for `tests/api.rs` and `src/app/tests.rs` (the window, headless). Don't run `e2e/global-setup.ts` for this: it rebuilds `packages/web/dist`.
-- UI checks: build with `--features gpui-kit/driver,gpui-kit/driver-in-release` into another `CARGO_TARGET_DIR`, run with `GPUI_KIT_DRIVER=stdin`, and send `click 150 50`, `scroll 750 500 0 900`, `screenshot /tmp/x.png`, `quit`. Look at the screenshots.
+- `cargo test --release`, `cargo clippy --release --all-targets`, `cargo fmt` in `packages/desktop`; Rust comes from mise.
+- Test against the e2e harness (fake pi), never the real server: it has live sessions. `node dev/harness.ts [<fixture>[@<speed>] …]` starts one with a conversation per fixture and prints its URL and agent ids; `tests/harness/mod.rs` does it from Rust, for `tests/api.rs` and `src/app/tests.rs` (the window, headless; `flows.rs` has what crosses features). Don't run `e2e/global-setup.ts` for this: it rebuilds `packages/web/dist`.
+- UI checks: build with `--features gpui-kit/driver,gpui-kit/driver-in-release` into another `CARGO_TARGET_DIR`, run with `GPUI_KIT_DRIVER=stdin` (or `socket:<path>`), and send `click 150 50`, `click label:Save`, `type text`, `key cmd-a`, `resize 800 600`, `appearance dark`, `screenshot /tmp/x.png`, `quit`. Look at the screenshots, light and dark, down to 800x600.
 - Notifications need a bundle: `dev/bundle.sh` makes `target/Pi Code.app`. The plain binary, or an app under `/tmp`, runs without them. The Dock badge works in the plain binary; in the app it needs the notification permission, asked for at the first notification.
 - `--data-dir <folder>` moves what the app writes (drafts); always pass it with a test server. Nothing is written in tests, which don't set `DataDir`.
 - gpui-kit is pinned at 1.1.0; its source is in `~/.cargo/registry/src`.
 
-## Phase 1 — usable daily
+## Phase 1 — usable daily (done)
 
-In order. D1 and D2 come first and alone; D3–D6 are independent of each other.
+- Commands: every route the client uses, with the contract's error codes; the conversation on screen is acked as `LiveRegistry.show`, `ack` and `resume` do.
+- Composer: send, steer, queue, stop, Stop & edit; a draft per agent (a session resumed after being closed is another agent, without the draft, as on the web); prompt history; `set_editor_text`; images and files pasted, dropped or picked; completion of slash commands and `@file`.
+- Dialogs with countdowns, the trust prompt, exited agents with stderr and restart, notices, widgets, statuses, the window's title.
+- Model and thinking picker, context meter, session menu (fork, clone, rename, compact, new conversation, restart, close, stop).
+- Sidebar: Needs you, Active and Past, search, project picker, resume, close, the connection.
+- Notifications and the Dock badge on finished, failed and input.
 
-### D1 — Module split and commands (done)
-- `app.rs` into a store (agents, sessions, open conversation), sidebar, transcript and status views.
-- `api.rs`: `rpc`, `ack`, `ui-responses`, `trust`, `restart`, open and close agent, with the contract's error codes (`web/src/lib/api.ts`).
-- Ack the conversation on screen as `LiveRegistry.show`, `ack` and `resume` do.
-- Done when: each command is tested against the harness, including an error response.
+What it leaves out, besides the later phases:
 
-### D2 — Composer (done)
-- Send, steer, follow-up, abort; queue display; drafts per conversation; history; `set_editor_text`.
-- Paste, drop and attach images, with the web's resize limits. Slash commands and `@file` completion.
-- Source: `web/src/features/conversation/composer*.tsx`, `slash-commands.ts`, `queue-display.tsx`, `store/drafts.ts`.
-- Left for the task that brings what it needs: `/resume` (D5); `/session`, `/fork` and `/name`, `/model`, `/thinking` without an argument (D4); `/tree`, `/diff`, colored and whole-deleted references, and opening the PRs a message names (phases 3 and 4).
-- Done when: a prompt, a steer, an abort and an image go through the harness, and a failed send keeps the draft.
-
-### D3 — Dialogs and agent state (done)
-- `select`, `confirm`, `input`, `editor` with countdowns; trust prompt; exited agent with stderr and restart; notices, widgets, statuses.
-- Source: `features/conversation/dialogs/`, `agent-state.tsx`, `extension-ui.tsx`.
-- Done when: the `extension-dialog` fixture can be answered, and an expired dialog goes away.
-
-### D4 — Model and thinking pickers, session menu (done)
-- Source: `model-picker.tsx`, `session-menu-items.ts`, `session-actions.ts`, `context-meter.tsx`.
-
-### D5 — New and past sessions (done)
-- Session list with search, project picker, new conversation, resume, close.
-- Source: `features/catalog/`.
-
-### D6 — Notifications (done)
-- Native notification and Dock badge on finished, failed and input, not for the conversation in front; clicking opens it.
-
-Then one review of the whole phase, and a PR.
+- `/tree` and `/diff` only say that they aren't available (3 and 4). References in the composer aren't coloured or deleted whole, and the PRs a message names don't open (3).
+- A conversation closed elsewhere gives way to the start screen, without the web's "Conversation closed" and Reopen; its session is under Past.
+- During a dialog the transcript can still be scrolled and read; on the web the whole column is inert.
+- One conversation is kept at a time: going back to another one loads its snapshot again.
+- In a window narrower than 960px the context meter shows only the percentage; its stats have the rest.
 
 ## Later phases
 

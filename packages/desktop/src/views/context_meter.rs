@@ -12,6 +12,8 @@ use crate::store::Store;
 
 /// From this percentage the context counts as nearly full.
 const HIGH: f64 = 80.;
+/// In a window narrower than this only the percentage shows: the model's name needs the room.
+const WIDE: Pixels = px(960.);
 
 pub struct ContextMeter {
     store: Entity<Store>,
@@ -25,7 +27,7 @@ impl ContextMeter {
 }
 
 impl Render for ContextMeter {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(session) = self.store.read(cx).session() else { return div().into_any_element() };
         let theme = cx.theme();
         let stats = session.stats.as_ref();
@@ -47,18 +49,16 @@ impl Render for ContextMeter {
             .disabled(!session.is_ready())
             .accessibility_label(format!("Session stats: {label}"))
             .tooltip("Session stats")
-            .child(
-                h_flex()
-                    .gap_2()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(usage)
-                    .when_some(percent, |el, percent| {
+            .child(h_flex().gap_2().text_xs().text_color(theme.muted_foreground).child(usage).when(
+                window.viewport_size().width >= WIDE,
+                |el| {
+                    el.when_some(percent, |el, percent| {
                         let bar = Progress::new("context-bar").xsmall().value(percent as f32).color(color);
                         el.child(div().w(px(40.)).child(bar))
                     })
-                    .children(cost.map(|cost| h_flex().gap_2().child("·").child(cost))),
-            )
+                    .children(cost.map(|cost| h_flex().gap_2().child("·").child(cost)))
+                },
+            ))
             .on_click(cx.listener(|this, _, window, cx| {
                 session_dialogs::open_stats(&this.store, window, cx);
             }))

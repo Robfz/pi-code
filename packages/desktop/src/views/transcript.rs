@@ -7,7 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::live::ToolStatus;
 
-use super::column;
+use super::{column, text_tone};
 use crate::rows::RowKind;
 use crate::store::Store;
 
@@ -69,7 +69,7 @@ impl Transcript {
                 let (label, color) = match outcome.as_ref().map(|o| o.status) {
                     Some(ToolStatus::Running) => ("running", theme.info),
                     Some(ToolStatus::Done) => ("", muted),
-                    Some(ToolStatus::Error) => ("failed", theme.danger),
+                    Some(ToolStatus::Error) => ("failed", text_tone(theme.danger, cx)),
                     None => ("", muted),
                 };
                 let duration = outcome.as_ref().and_then(|o| o.duration_ms).filter(|ms| *ms >= 1000.);
@@ -128,13 +128,13 @@ impl Transcript {
                     div()
                         .text_sm()
                         .font_family(theme.mono_font_family.clone())
-                        .when(*failed, |el| el.text_color(theme.danger))
+                        .when(*failed, |el| el.text_color(text_tone(theme.danger, cx)))
                         .child(format!("$ {command}")),
                 )
                 .child(TextView::markdown(row.key.clone(), fence("", output)))
                 .into_any_element(),
             RowKind::Error { text } => {
-                div().text_sm().text_color(theme.danger).child(text.clone()).into_any_element()
+                div().text_sm().text_color(text_tone(theme.danger, cx)).child(text.clone()).into_any_element()
             }
             RowKind::Note { text } => {
                 div().text_xs().text_color(muted).child(text.clone()).into_any_element()

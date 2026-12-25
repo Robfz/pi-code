@@ -67,16 +67,23 @@ impl Sidebar {
 
 impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let sidebar = cx.theme().sidebar;
+        // The list fades out over the footer.
+        let fade = div().absolute().bottom_0().left_0().right_0().h_6().bg(linear_gradient(
+            180.,
+            linear_color_stop(sidebar.opacity(0.), 0.),
+            linear_color_stop(sidebar, 1.),
+        ));
         let new = ProjectPicker::button("new-conversation", self.store.clone()).w_full();
         v_flex()
             .w(px(280.))
             .h_full()
             .flex_none()
-            .bg(cx.theme().sidebar)
+            .bg(sidebar)
             .border_r_1()
             .border_color(cx.theme().border)
             .child(h_flex().flex_none().px_2().pt_3().pb_2().child(new))
-            .child(div().flex_1().min_h_0().child(self.sessions.clone()))
+            .child(div().relative().flex_1().min_h_0().child(self.sessions.clone()).child(fade))
             .child(self.render_footer(cx))
     }
 }

@@ -8,9 +8,9 @@ use pi_code_client::protocol::AgentInfo;
 use pi_code_client::session::Session;
 
 use super::clock::next_second;
-use super::column;
 use super::live_status::working_dots;
 use super::session_menu::SessionMenu;
+use super::{column, text_tone};
 use crate::overview::{Status, base_name, project_path};
 use crate::store::Store;
 
@@ -34,8 +34,8 @@ impl Header {
             Status::Working => {
                 line.text_color(theme.muted_foreground).child(working_dots(since, cx)).child("Working")
             }
-            Status::Input => line.text_color(theme.warning).child("Waiting for you"),
-            Status::Failed => line.text_color(theme.danger).child("Failed"),
+            Status::Input => line.text_color(text_tone(theme.warning, cx)).child("Waiting for you"),
+            Status::Failed => line.text_color(text_tone(theme.danger, cx)).child("Failed"),
             Status::Finished | Status::Closed | Status::Idle => return None,
         })
     }

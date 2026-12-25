@@ -12,7 +12,7 @@ use gpui_kit::*;
 
 use super::clock::now_ms;
 use super::session_dialogs::confirm_close;
-use super::{error_text, show_error};
+use super::{error_text, show_error, text_tone};
 use crate::format::relative_time;
 use crate::overview::{Overview, Row, RowAgent, Status};
 use crate::store::{Connection, OverviewChanged, Store};
@@ -321,8 +321,8 @@ impl ListDelegate for Rows {
         let current = self.current.as_ref() == Some(&row.key);
         let status = if self.opening.as_ref() == Some(&row.key) { Status::Working } else { row.status };
         let lead = match status {
-            Status::Input => Some(("Waiting for you", theme.warning)),
-            Status::Failed => Some(("Failed", theme.danger)),
+            Status::Input => Some(("Waiting for you", text_tone(theme.warning, cx))),
+            Status::Failed => Some(("Failed", text_tone(theme.danger, cx))),
             _ => None,
         };
         let close = row.agent.as_ref().map(|agent| {

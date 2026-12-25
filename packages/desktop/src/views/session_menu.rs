@@ -3,7 +3,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -36,7 +36,7 @@ impl Render for SessionMenu {
 }
 
 /// With its key, which is the composer's: a menu item's own hint takes a binding that works anywhere.
-fn stop_item() -> PopupMenuItem {
+fn stop_item(cx: &App) -> PopupMenuItem {
     PopupMenuItem::element(|_, cx| {
         h_flex()
             .flex_1()
@@ -46,7 +46,7 @@ fn stop_item() -> PopupMenuItem {
             .child(div().text_xs().text_color(cx.theme().muted_foreground).child("Esc"))
     })
     .accessibility_label("Stop run")
-    .icon(IconName::Square)
+    .icon(Icon::new(IconName::Square).text_color(cx.theme().danger))
 }
 
 fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
@@ -94,7 +94,7 @@ fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
             menu.item(item("Restart", IconName::RotateCcw).on_click(action(SessionActions::restart)))
         })
         .item(item("Close conversation", IconName::X).danger().on_click(dialog(close)))
-        .when(running, |menu| menu.separator().item(stop_item().on_click(action(SessionActions::stop_run))))
+        .when(running, |menu| menu.separator().item(stop_item(cx).on_click(action(SessionActions::stop_run))))
 }
 
 /// Closes the open conversation, after asking when that stops a run.

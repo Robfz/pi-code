@@ -405,7 +405,7 @@ impl Composer {
                     .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx))),
             )
             // Gives up its spare room before the model's name is cut.
-            .child(div().flex_1().flex_shrink_0().child(self.context_meter.clone()))
+            .child(h_flex().flex_1().flex_shrink_0().child(self.context_meter.clone()))
             .child(div().min_w_0().child(self.model_picker.clone()))
             .when(!running, |row| row.child(send("send", "Send")))
             .when(running && !self.has_draft(cx), |row| {
