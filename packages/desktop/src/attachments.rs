@@ -13,7 +13,8 @@ use base64::prelude::BASE64_STANDARD;
 use gpui_kit::{ImageFormat, RenderImage, SharedString};
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, Frame, ImageDecoder as _, ImageReader, Rgb, RgbImage};
+use image::metadata::Orientation;
+use image::{DynamicImage, Frame, ImageDecoder as _, ImageReader, Limits, Rgb, RgbImage};
 use pi_code_client::api;
 use pi_code_client::user_message::format_file_block;
 
@@ -158,9 +159,26 @@ fn prepare_image(name: &str, mime_type: &str, bytes: Vec<u8>) -> Result<Content,
     Ok(Content::Image { image, thumbnail })
 }
 
-/// Decodes an image upright, as its orientation says.
-fn decode(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
+/// The width and height of an image that is upright, without decoding it.
+pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut decoder = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
+    let is_turned = matches!(
+        decoder.orientation().ok()?,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    );
+    let (width, height) = decoder.dimensions();
+    Some(if is_turned { (height, width) } else { (width, height) })
+}
+
+/// Decodes an image upright, as its orientation says. Fails for one of more pixels than fit in memory.
+pub fn decode(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
     let mut decoder = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?.into_decoder()?;
+    let mut limits = Limits::default();
+    limits.reserve(decoder.total_bytes())?;
+    decoder.set_limits(limits)?;
     let orientation = decoder.orientation()?;
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
@@ -180,7 +198,12 @@ fn on_white(image: DynamicImage) -> RgbImage {
 }
 
 fn thumbnail(image: &DynamicImage) -> Arc<RenderImage> {
-    let mut pixels = image.resize_to_fill(THUMBNAIL_EDGE, THUMBNAIL_EDGE, FilterType::Triangle).into_rgba8();
+    render_image(image.resize_to_fill(THUMBNAIL_EDGE, THUMBNAIL_EDGE, FilterType::Triangle))
+}
+
+/// The image as gpui draws it.
+pub fn render_image(image: DynamicImage) -> Arc<RenderImage> {
+    let mut pixels = image.into_rgba8();
     // gpui draws BGRA.
     for pixel in pixels.pixels_mut() {
         pixel.0.swap(0, 2);

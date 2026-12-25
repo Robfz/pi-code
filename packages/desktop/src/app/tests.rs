@@ -24,6 +24,7 @@ mod recording;
 mod composer;
 mod dialogs;
 mod flows;
+mod images;
 mod place;
 mod recent;
 mod selection;

@@ -9,6 +9,7 @@ mod dialogs;
 mod dock;
 mod extension_ui;
 mod header;
+pub mod images;
 mod jump_to_end;
 mod linkify;
 pub mod look;
@@ -100,6 +101,8 @@ pub mod renders {
         pub static ROWS: Cell<usize> = const { Cell::new(0) };
         /// The seconds that the transcript waited for, to draw rows that count them.
         pub static TICKS: Cell<usize> = const { Cell::new(0) };
+        /// The images whose pixels are held.
+        pub static IMAGES: Cell<usize> = const { Cell::new(0) };
     }
 
     pub fn count(view: &'static std::thread::LocalKey<Cell<usize>>) {

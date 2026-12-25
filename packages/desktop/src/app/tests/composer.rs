@@ -54,15 +54,16 @@ fn text(store: &Entity<Store>, cx: &mut VisualTestContext) -> String {
     shown
 }
 
-fn png() -> Vec<u8> {
+/// An image of one colour.
+pub fn png(width: u32, height: u32) -> Vec<u8> {
     let mut bytes = Vec::new();
-    let image = DynamicImage::from(RgbImage::from_pixel(8, 4, image::Rgb([200, 30, 30])));
+    let image = DynamicImage::from(RgbImage::from_pixel(width, height, image::Rgb([200, 30, 30])));
     image.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
     bytes
 }
 
 fn paste_image(cx: &mut VisualTestContext) {
-    let image = Image::from_bytes(ImageFormat::Png, png());
+    let image = Image::from_bytes(ImageFormat::Png, png(8, 4));
     cx.write_to_clipboard(ClipboardItem::new_image(&image));
     press(cx, "secondary-v");
 }
@@ -157,7 +158,7 @@ fn images_are_pasted_dropped_and_picked(cx: &mut TestAppContext) {
     let (store, cx) = open_window_on(proxy.api.clone(), cx);
     select(&store, cx, conversation.id());
     let file = Path::new(&conversation.cwd).join("shot.png");
-    fs::write(&file, png()).unwrap();
+    fs::write(&file, png(8, 4)).unwrap();
 
     paste_image(cx);
     wait_for_attachments(&store, cx, 1);
@@ -176,7 +177,8 @@ fn images_are_pasted_dropped_and_picked(cx: &mut TestAppContext) {
     press(cx, "enter");
     run_until(&store, cx, is_running);
     assert!(draft(&store, cx).attachments.is_empty());
-    let image = json!({ "type": "image", "data": BASE64_STANDARD.encode(png()), "mimeType": "image/png" });
+    let image =
+        json!({ "type": "image", "data": BASE64_STANDARD.encode(png(8, 4)), "mimeType": "image/png" });
     let prompt = json!({ "type": "prompt", "message": "What is this?", "images": [image, image, image] });
     assert_eq!(proxy.commands(), [prompt]);
 }
@@ -357,7 +359,7 @@ fn a_message_waits_for_its_images(cx: &mut TestAppContext) {
     let (store, cx) = open_window_on(proxy.api.clone(), cx);
     select(&store, cx, harness.conversations[0].id());
     type_text(cx, "What is this?");
-    let image = Image::from_bytes(ImageFormat::Png, png());
+    let image = Image::from_bytes(ImageFormat::Png, png(8, 4));
     cx.write_to_clipboard(ClipboardItem::new_image(&image));
     // Enter comes while the image is being read.
     cx.update(|window, cx| window.press("secondary-v", cx));

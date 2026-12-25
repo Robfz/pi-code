@@ -7,9 +7,12 @@ use pi_code_client::protocol::Content;
 use pi_code_client::user_message::UserMessage;
 
 use super::RowContext;
-use crate::tools::parts::note;
+use crate::views::images::images;
 use crate::views::look::{BODY, BODY_LINE, LABEL_COLUMN, Look};
 use crate::views::selectable;
+
+/// The largest an image is.
+const MAX_IMAGE: Size<Pixels> = size(px(528.), px(80.));
 
 /// Longest text shown, in bytes.
 const MAX_TEXT: usize = 20_000;
@@ -18,12 +21,12 @@ pub fn render(
     row: &RowContext,
     content: &Content,
     pending: bool,
-    _: &mut Window,
+    window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let look = Look::of(cx);
     let text = clip_message(&content.text());
-    let images = content.images().count();
+    let images = images(&row.body, content, MAX_IMAGE, window, cx);
     let bubble = v_flex()
         .max_w(px(560.))
         .min_w_0()
@@ -35,8 +38,9 @@ pub fn render(
         .text_size(BODY)
         .line_height(BODY_LINE)
         .when(pending, |bubble| bubble.opacity(0.7))
-        .when(!text.is_empty(), |bubble| bubble.child(selectable(&row.key, &text)))
-        .when(images > 0, |bubble| bubble.child(note(format!("{images} image(s), not shown"), cx)));
+        .gap_2()
+        .children(images)
+        .when(!text.is_empty(), |bubble| bubble.child(selectable(&row.key, &text)));
     div().flex().justify_end().pl(LABEL_COLUMN).child(bubble).into_any_element()
 }
 

@@ -11,6 +11,9 @@ use crate::views::{StepLine, selectable};
 /// Longest output shown, in bytes: what doesn't fit isn't laid out.
 const MAX_OUTPUT: usize = 20_000;
 
+/// The largest an image in a body is.
+pub const MAX_IMAGE: Size<Pixels> = size(px(656.), px(256.));
+
 /// A part of a body that opens under its title.
 pub fn section<E: IntoElement>(
     body: &Body,

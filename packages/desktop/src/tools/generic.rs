@@ -1,5 +1,5 @@
 //! Tools without a renderer of their own: the name, the first string argument as a hint, and a body
-//! with the arguments and the output as text.
+//! with the arguments and the output as text and images.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::v_flex;
@@ -7,9 +7,10 @@ use gpui_kit::*;
 use pi_code_client::turns::CallStatus;
 use serde_json::Value;
 
-use super::parts::{note, output_block, section};
+use super::parts::{MAX_IMAGE, note, output_block, section};
 use super::{Body, Target, ToolCall, ToolLabel, ToolRenderer, truncate};
 use crate::views::body_card;
+use crate::views::images::images;
 
 pub struct Generic;
 
@@ -27,7 +28,7 @@ impl ToolRenderer for Generic {
     }
 }
 
-pub fn body(call: &ToolCall, body: &Body, _: &mut Window, cx: &mut App) -> AnyElement {
+pub fn body(call: &ToolCall, body: &Body, window: &mut Window, cx: &mut App) -> AnyElement {
     let streaming = call.status == CallStatus::Streaming;
     let arguments = (call.args_text.as_ref().is_some_and(|text| !text.is_empty())
         || has_arguments(&call.args))
@@ -43,16 +44,19 @@ pub fn body(call: &ToolCall, body: &Body, _: &mut Window, cx: &mut App) -> AnyEl
         })
     });
     let payload = call.result.as_ref().or(call.partial.as_ref());
+    let images = payload.and_then(|payload| images(body, &payload.content, MAX_IMAGE, window, cx));
     let text = payload.map(|payload| payload.content.text()).unwrap_or_default();
     let output = if !text.is_empty() {
         Some(output_block(body.id("output"), &text, call.has_failed(), cx).into_any_element())
-    } else if call.result.is_some() {
+    } else if call.result.is_some() && images.is_none() {
         let none = if call.has_failed() { "Failed (no output)" } else { "No output" };
         Some(note(none, cx).into_any_element())
     } else {
         None
     };
-    body_card(cx).child(v_flex().gap_2().children(arguments).children(output)).into_any_element()
+    body_card(cx)
+        .child(v_flex().gap_2().children(arguments).children(images).children(output))
+        .into_any_element()
 }
 
 fn has_arguments(args: &Value) -> bool {
