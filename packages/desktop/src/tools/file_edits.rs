@@ -1,23 +1,29 @@
 //! `edit` and `write`: a line while they run or when they failed, then a card with the change.
 
+mod diff;
+
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
-use gpui_kit::base::SelectableText;
 use gpui_kit::component::{Icon, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::patch::{count_lines, line_count};
 use pi_code_client::paths::{cwd_relative, split_path};
 use pi_code_client::turns::{CallStatus, FileCounts};
+use serde_json::Value;
 
-use super::{Body, Target, ToolCall, ToolLabel, ToolRenderer, generic, plural};
-use crate::views::hoverable;
+use super::builtin::lines::Lines;
+use super::builtin::{error, note_body};
+use super::{Body, Target, ToolCall, ToolLabel, ToolRenderer, plural};
 use crate::views::look::{ICON, INSET, LABEL_COLUMN, LEAD_GAP, Look, META, MICRO, ROW};
+use crate::views::{body_card, hoverable};
 
-/// A patch of up to this many lines shows whole; of a longer one, the first `PREVIEW_LINES`.
+/// A change of up to this many lines shows whole; of a longer one, the first `PREVIEW_LINES`.
 const PREVIEW_MAX_LINES: usize = 12;
 const PREVIEW_LINES: usize = 8;
 
-/// The section of a card that shows the rest of a long patch.
+/// The section of a card that shows the rest of a long change.
 const FULL: &str = "full";
 
 pub struct Edit;
@@ -34,11 +40,27 @@ impl ToolRenderer for Edit {
         call.path().is_some() && patch(call).is_some()
     }
 
-    fn body(&self, call: &ToolCall, body: &Body, window: &mut Window, cx: &mut App) -> AnyElement {
-        match patch(call).filter(|_| self.is_card(call)) {
-            Some(patch) => diff_card(IconName::FilePen, call, &Change::from_patch(patch), body, cx),
-            None => generic::body(call, body, window, cx),
+    fn body(&self, call: &ToolCall, body: &Body, _: &mut Window, cx: &mut App) -> AnyElement {
+        let path = call.path().unwrap_or_default();
+        if let Some(patch) = patch(call) {
+            let change = body.keep("change", cx, |_| diff::from_patch(patch, path));
+            return match self.is_card(call) {
+                true => diff_card(IconName::FilePen, call, &change, body, cx),
+                false => diff_body(&change, body, cx),
+            };
         }
+        let Some(result) = &call.result else {
+            let edits = match edit_count(&call.args) {
+                0 => "Editing…".to_owned(),
+                count => format!("Applying {}…", plural(count, "edit", "edits")),
+            };
+            return note_body(edits, cx);
+        };
+        if call.has_failed() {
+            return error(call, body, cx);
+        }
+        let text = result.content.text();
+        note_body(if text.is_empty() { "Edited".to_owned() } else { text.to_string() }, cx)
     }
 }
 
@@ -56,10 +78,19 @@ impl ToolRenderer for Write {
         call.path().is_some() && written(call).is_some()
     }
 
-    fn body(&self, call: &ToolCall, body: &Body, window: &mut Window, cx: &mut App) -> AnyElement {
-        match written(call).filter(|_| self.is_card(call)) {
-            Some(content) => diff_card(IconName::FilePlus, call, &Change::from_content(content), body, cx),
-            None => generic::body(call, body, window, cx),
+    fn body(&self, call: &ToolCall, body: &Body, _: &mut Window, cx: &mut App) -> AnyElement {
+        if call.has_failed() && call.result.is_some() {
+            return error(call, body, cx);
+        }
+        let Some(content) = call.arg("content") else { return note_body("Writing…", cx) };
+        if content.is_empty() {
+            return note_body("Empty file", cx);
+        }
+        let path = call.path().unwrap_or_default();
+        let change = body.keep("change", cx, |_| diff::from_content(content, path));
+        match self.is_card(call) {
+            true => diff_card(IconName::FilePlus, call, &change, body, cx),
+            false => diff_body(&change, body, cx),
         }
     }
 }
@@ -75,61 +106,26 @@ fn written(call: &ToolCall) -> Option<&str> {
     call.arg("content").filter(|content| call.status == CallStatus::Done && !content.is_empty())
 }
 
-/// What a card shows of a change.
-struct Change<'a> {
-    text: &'a str,
-    /// The text is the file's content, all of it added, and not a patch.
-    is_content: bool,
-    counts: FileCounts,
-    /// Lines of the patch, hunk headers aside.
-    lines: usize,
+/// How many replacements an `edit` makes.
+fn edit_count(args: &Value) -> usize {
+    match args.get("edits").and_then(Value::as_array) {
+        Some(edits) => edits.len(),
+        None => usize::from(["oldText", "old_string"].iter().any(|key| args[key].is_string())),
+    }
 }
 
-impl<'a> Change<'a> {
-    fn from_patch(patch: &'a str) -> Self {
-        let text = patch.find("@@").map_or(patch, |start| &patch[start..]);
-        let lines = text.lines().filter(|line| !line.starts_with(['@', '\\'])).count();
-        Self { text, is_content: false, counts: count_lines(patch), lines }
-    }
+/// The lines of a change, and how much it is.
+type Change = (Rc<Lines>, FileCounts);
 
-    fn from_content(text: &'a str) -> Self {
-        let lines = line_count(text);
-        Self { text, is_content: true, counts: FileCounts { additions: lines, deletions: 0 }, lines }
-    }
+/// The change under the line of a call that isn't a card.
+fn diff_body(change: &Change, body: &Body, cx: &App) -> AnyElement {
+    body_card(cx).p_0().py_3().child(diff_lines(change, None, body, cx)).into_any_element()
+}
 
-    fn is_long(&self) -> bool {
-        self.lines > PREVIEW_MAX_LINES
-    }
-
-    /// The lines shown of the change: the first ones, unless all are asked for.
-    fn shown(&self, all: bool) -> impl Iterator<Item = String> {
-        let is_preview = self.is_long() && !all;
-        let header = usize::from(!self.is_content);
-        let mark = if self.is_content { "+" } else { "" };
-        let shown = if is_preview { PREVIEW_LINES + header } else { usize::MAX };
-        self.text.lines().take(shown).map(move |line| format!("{mark}{line}"))
-    }
-
-    /// The lines as one text, coloured by what they are.
-    fn render(&self, all: bool, id: SharedString, look: &Look) -> impl IntoElement + use<> {
-        let mut text = String::new();
-        let mut colors = Vec::new();
-        for line in self.shown(all) {
-            let start = text.len();
-            text.push_str(&line);
-            let color = match line.as_bytes().first() {
-                Some(b'+') => Some(look.added),
-                Some(b'-') => Some(look.removed),
-                Some(b'@') => Some(look.faint),
-                _ => None,
-            };
-            colors.extend(color.map(|color| (start..text.len(), HighlightStyle::color(color))));
-            text.push('\n');
-        }
-        text.pop();
-        let text = SelectableText::new(id, text).highlights(colors).in_paint_order();
-        look.mono(div()).cursor_text().px(INSET).pb_2().text_color(look.subtle).child(text)
-    }
+/// The lines of the change, or as many of the first ones.
+fn diff_lines(change: &Change, shown: Option<usize>, body: &Body, cx: &App) -> Div {
+    let look = Look::of(cx);
+    look.mono(div()).text_color(look.subtle).child(change.0.view(body.id("diff"), shown))
 }
 
 /// The file's icon, name, directory and counts over the change, whose end opens in place.
@@ -152,9 +148,11 @@ fn diff_card(icon: IconName, call: &ToolCall, change: &Change, body: &Body, cx: 
                     div().min_w_0().truncate().text_size(MICRO).text_color(look.faint).child(dir.to_owned()),
                 ),
         )
-        .child(diff_counts(change.counts, cx));
+        .child(diff_counts(change.1, cx));
     let is_full = body.is_open(FULL, false, cx);
-    let rest = change.is_long().then(|| {
+    let is_long = change.0.len() > PREVIEW_MAX_LINES;
+    let shown = (is_long && !is_full).then_some(PREVIEW_LINES);
+    let rest = is_long.then(|| {
         let (label, icon) = match is_full {
             true => ("Show less", IconName::ChevronUp),
             false => ("Show full diff", IconName::ChevronRight),
@@ -174,13 +172,15 @@ fn diff_card(icon: IconName, call: &ToolCall, change: &Change, body: &Body, cx: 
             .on_click(body.set_open(FULL, !is_full))
             .child(div().flex_1().child(label))
             .when(!is_full, |line| {
-                line.child(div().text_color(look.faint).child(plural(change.lines, "line", "lines")))
+                line.child(div().text_color(look.faint).child(plural(change.0.len(), "line", "lines")))
             })
             .child(Icon::new(icon).size(ICON).text_color(look.faint));
         hoverable(line, cx)
     });
     let card = v_flex().w_full().overflow_hidden().rounded(px(16.)).bg(look.fill);
-    card.child(header).child(change.render(is_full, body.id("diff"), &look)).children(rest).into_any_element()
+    // Room for the corners: what is in the card isn't cut to them.
+    let lines = diff_lines(change, shown, body, cx).when(!is_long, |lines| lines.pb_3());
+    card.child(header).child(lines).children(rest).into_any_element()
 }
 
 /// `+n −m`, without a side that is zero.

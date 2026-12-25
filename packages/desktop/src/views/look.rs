@@ -1,7 +1,10 @@
 //! The sizes and colours that `docs/design/09-ui-overhaul.md` names, for the transcript. Colours are
 //! taken from the kit's theme here and nowhere else, so another palette is set in one place.
 
+use std::sync::Arc;
+
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::*;
 
 use super::text_tone;
@@ -63,6 +66,8 @@ pub struct Look {
     pub added: Hsla,
     pub removed: Hsla,
     pub ultraspawn: Hsla,
+    /// Behind selected text.
+    pub selection: Hsla,
     mono_font: SharedString,
 }
 
@@ -92,8 +97,14 @@ impl Look {
             added: text_tone(theme.success, cx),
             removed: text_tone(theme.danger, cx),
             ultraspawn: text_tone(theme.magenta, cx),
+            selection: theme.selection,
             mono_font: theme.mono_font_family.clone(),
         }
+    }
+
+    /// The colours of code.
+    pub fn syntax(cx: &App) -> Arc<HighlightTheme> {
+        cx.theme().highlight_theme.clone()
     }
 
     /// Commands, code and file names.

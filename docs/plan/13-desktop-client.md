@@ -30,6 +30,8 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 - `views/transcript.rs`: the list, what is parsed ahead, and `RowContext`, which every row is drawn with. `views/transcript/`: a module per kind of row. Shared with the tools: `views/look.rs` (sizes and colour roles, the only place that reads the theme for the transcript), `step_line.rs` (the one-line row and the working dots), `tool_line.rs` (a call's step line, also for calls nested in a body), `blocks.rs` (the card of a body, selectable text), `markdown.rs` and `images.rs`.
 - `tools.rs`: a `ToolRenderer` per tool, named in `renderer`; without one, `tools/generic.rs`. `label` says what the line shows, `body` draws what is under it, `markdown` names its Markdown so that it is parsed ahead, `is_card` replaces the line, `opens_while_running` opens it. Each family has its file: `builtin`, `file_edits`, `subagent`, `web_access`, `mcp`; `custom_messages` draws the messages of extensions. `parts.rs` has what bodies share: sections, output, notes.
 - A body is drawn anew at every frame and holds nothing itself. `Body` reaches what outlives a frame: what is open in it (`is_open`, `set_open`), its Markdown, and what is costly to make (`keep`), which is dropped when the row changes or goes out of sight. Images go through it: decoded in the background at the size shown, only while in sight.
+- Code, output and diffs of any length: `tools/builtin/lines.rs` (`Lines`) finds where every line wraps when the width changes, so the height is right from the start, and lays out only the lines in sight. The text joins the window's selection by offsets, so what is copied reaches past what is in sight and has no line numbers. `syntax.rs` colours it in the background; colours never change a height. `tools/file_edits/diff.rs` makes `Lines` of a patch, parsed by `patch.rs`. The kit's `Diff` scrolls on its own in a fixed height, with a look that can't be changed, so it doesn't fit a row.
+- What scrolls inside a row is in a `ScrollBox`: a turn of the wheel belongs to what it starts to move, the box or the transcript, and doesn't pass from one to the other. An element with `overflow_y_scroll` would move both.
 - Time in the transcript: a row that shows something going on asks to be drawn again when the second passes, and the working dots move with it. Only rows in sight ask, so nothing is drawn for what is out of it, or idle.
 - `views/dock.rs`: from top to bottom, the queue, widgets and statuses, the agent's state, a dialog or the composer, widgets. While a dialog or the trust prompt waits (`Store::is_asking`), it takes the composer's place, and the session menu is off.
 - Focus: opening a conversation focuses its composer; a question takes the focus from it; a modal dialog keeps it from both. A dialog that takes the focus from a text field takes no keys until none came for 0.6 s, so typing doesn't answer it. When the focused element goes, `Dock::take_focus` gives the focus to the question waiting, else to the composer. Popovers restore what had it before.
@@ -77,8 +79,11 @@ What the web client shows, as `docs/design/09-ui-overhaul.md` ("Transcript") des
 
 What it leaves out: the shimmer, the entrance and the height animations (they redraw the window at the display's rate); entry labels; Review changes in the files card (3).
 
-### E2 — Built-in tools
+### E2 — Built-in tools (done)
 - `web/src/tools/{builtin,file-edits}.tsx`, `components/diff/`: `read`, `bash`, `grep`, `find`, `ls`, and diff cards for `edit` and `write`.
+- Unlike the web: `read` has line numbers and wraps, a strip says how many lines a patch leaves out instead of `@@`, a full diff of any size opens without asking, and the output of a running command follows its end.
+
+What it leaves out: selecting lines by their numbers and expanding the context around a hunk (3).
 
 ### E3 — Subagents
 - `web/src/tools/subagent.tsx`, `lib/subagent-details.ts`.
