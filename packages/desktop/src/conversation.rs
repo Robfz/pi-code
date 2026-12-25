@@ -19,6 +19,8 @@ pub struct Conversation {
     pub session: Option<Session>,
     /// A snapshot is in flight, which supersedes the agent's events.
     pub refetching: bool,
+    /// Why the snapshot, which arrived, can't be shown. No other is in flight then.
+    pub error: Option<SharedString>,
     pub list: ListState,
     committed: Vec<Row>,
     /// The branch `committed` was built from.
@@ -40,6 +42,7 @@ impl Conversation {
             agent_id,
             session: None,
             refetching: false,
+            error: None,
             list,
             committed: Vec::new(),
             branch: Vec::new(),
@@ -107,13 +110,13 @@ impl Conversation {
     /// Brings the rows and the list up to the session.
     pub fn sync(&mut self, transcript_changed: bool, cx: &mut App) {
         if transcript_changed {
-            self.sync_committed();
+            self.sync_committed(cx);
         }
         self.sync_live(cx);
     }
 
     /// Brings the committed rows up to the active branch: appends when it grew, else rebuilds.
-    fn sync_committed(&mut self) {
+    fn sync_committed(&mut self, cx: &mut App) {
         let Some(session) = &self.session else { return };
         let branch = session.active_branch();
         let grew = !self.branch.is_empty()
@@ -142,8 +145,14 @@ impl Conversation {
             self.list.reset(self.committed.len());
             return;
         }
-        // Rows that streamed keep their place (and measured height) when they are committed.
+        // Rows that streamed keep their place (and measured height) when they are committed. The last
+        // of a text can arrive along with its entry.
         let added = &self.committed[old_len..];
+        for row in added {
+            if let (RowKind::Text { text }, Some(view)) = (&row.kind, self.streamed.get(&row.key)) {
+                view.update(cx, |view, cx| view.set_text(text, cx));
+            }
+        }
         let kept = added.iter().zip(&self.live).take_while(|(a, b)| a.key == b.key).count();
         self.live.drain(..kept);
         self.list.remeasure_items(old_len..old_len + kept);

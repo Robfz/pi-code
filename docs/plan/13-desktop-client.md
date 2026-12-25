@@ -10,7 +10,8 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 
 - `protocol.rs`, `live.rs`, `session.rs`: port of `packages/protocol`. The server and every client must reduce events identically; `tests/oracle.rs` runs the TypeScript reducers and compares every step. A change to `live.ts` or `caches.ts` needs the same change here.
 - `api.rs`: one method per route (`web/src/lib/api.ts`). Each request runs on its own thread and returns a future to await in `cx.spawn`. Non-GET requests need `Origin` (the server's own URL) and `Content-Type: application/json`, even without a body.
-- `client.rs`: snapshots and the SSE stream, on threads, decoded there, one channel to the UI.
+- `client.rs`: snapshots and the SSE stream, on threads, decoded there, one channel to the UI. An event that can't be read counts as missed: the snapshot is fetched again. A snapshot that can't be read shows its error, with a retry.
+- `json.rs`: every decode of the server's JSON goes through it: pi's cut texts can hold half a surrogate pair, which serde refuses.
 - `rows.rs`: transcript → list rows. A block keeps its key from streaming to committed, so its view and height survive the commit.
 - `store.rs`: the `Store` entity: agents, sessions, branches, connection, open conversation, and acks. Views hold it, observe it, and send commands through `store.api`.
 - `drafts.rs`: the `Drafts` entity (`store.drafts`): composer text, selection and attachments per conversation. Whatever else puts text in the composer goes through it (`replace`). Apart from the store, so typing re-renders nothing else; the transcript is a cached view for the same reason.

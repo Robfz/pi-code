@@ -166,9 +166,16 @@ impl Store {
         }
     }
 
+    /// Asks again for the snapshot that couldn't be read.
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        self.refetch();
+        cx.notify();
+    }
+
     fn refetch(&mut self) {
         if let Some(conversation) = &mut self.conversation {
             conversation.refetching = true;
+            conversation.error = None;
             self.client.fetch_snapshot(&conversation.agent_id);
         }
     }
@@ -212,6 +219,13 @@ impl Store {
                 }
                 Update::Gone { request } if self.client.is_current_request(request) => {
                     self.conversation = None;
+                }
+                Update::Unreadable { request, error } if self.client.is_current_request(request) => {
+                    if let Some(conversation) = &mut self.conversation {
+                        // What it had is out of date from here on.
+                        conversation.session = None;
+                        conversation.error = Some(error.to_string().into());
+                    }
                 }
                 _ => {}
             }

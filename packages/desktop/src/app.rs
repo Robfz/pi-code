@@ -1,13 +1,17 @@
 //! The window: conversations on the left, one conversation on the right.
 
+use gpui_kit::component::button::Button;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, Theme, h_flex, v_flex};
 use gpui_kit::*;
 use pi_code_client::api::Api;
 
+use crate::conversation::Conversation;
 use crate::notifier::Notifier;
 use crate::store::Store;
-use crate::views::{Dock, Header, Notices, ProjectPicker, SearchSessions, Sidebar, Transcript, window_title};
+use crate::views::{
+    Dock, Header, Notices, ProjectPicker, SearchSessions, Sidebar, Transcript, error_text, window_title,
+};
 
 #[cfg(test)]
 mod tests;
@@ -30,12 +34,12 @@ pub fn init(cx: &mut App) {
 impl PiCode {
     pub fn new(api: Api, agent: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let store = cx.new(|cx| Store::new(api, cx));
-        store.update(cx, |store, cx| {
-            store.set_window_active(window.is_window_active(), cx);
-            if let Some(id) = agent {
-                store.select(id, cx);
-            }
-        });
+        store.update(cx, |store, cx| store.set_window_active(window.is_window_active(), cx));
+        if let Some(id) = agent {
+            // Showing a conversation asks for the window's dialogs, which it has once it is open.
+            let store = store.clone();
+            window.defer(cx, move |_, cx| store.update(cx, |store, cx| store.select(id, cx)));
+        }
         cx.observe_window_activation(window, |this, window, cx| {
             let active = window.is_window_active();
             this.store.update(cx, |store, cx| store.set_window_active(active, cx));
@@ -80,6 +84,19 @@ impl Render for PiCode {
                     .text_color(muted)
                     .child("Pick a conversation or start a new one")
                     .child(ProjectPicker::button("start-conversation", self.store.clone())),
+            ),
+            Some(Conversation { error: Some(error), .. }) => main.child(
+                v_flex()
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .gap_4()
+                    .px_6()
+                    .text_sm()
+                    .child(error_text(error.clone(), cx))
+                    .child(Button::new("retry").label("Try again").on_click(
+                        cx.listener(|this, _, _, cx| this.store.update(cx, |store, cx| store.retry(cx))),
+                    )),
             ),
             Some(conversation) if conversation.session.is_none() => main
                 .child(

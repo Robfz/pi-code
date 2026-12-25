@@ -57,7 +57,7 @@ fn text_tone(color: Hsla, cx: &App) -> Hsla {
 }
 
 /// Why something the user asked for didn't work, announced to assistive technology.
-fn error_text(error: SharedString, cx: &App) -> impl IntoElement + Styled + use<> {
+pub fn error_text(error: SharedString, cx: &App) -> impl IntoElement + Styled + use<> {
     div()
         .id("error")
         .test_support()

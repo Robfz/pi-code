@@ -8,8 +8,10 @@ use std::thread;
 use std::time::Duration;
 
 use async_channel::Sender;
+use serde::Deserialize;
 
-use crate::api::Api;
+use crate::api::{Api, ApiError};
+use crate::json;
 use crate::protocol::{Snapshot, StreamFrame};
 
 const RETRY_SECONDS: [u64; 4] = [1, 2, 5, 10];
@@ -32,6 +34,11 @@ pub enum Update {
     /// The agent no longer exists.
     Gone {
         request: u64,
+    },
+    /// The snapshot arrived, but this client can't read it. It isn't asked for again.
+    Unreadable {
+        request: u64,
+        error: ApiError,
     },
 }
 
@@ -61,7 +68,7 @@ impl Client {
         self.request.load(Ordering::Relaxed) == request
     }
 
-    /// Fetches the agent's snapshot, retrying until it lands, the agent is gone or another is asked for.
+    /// Fetches the agent's snapshot, retrying until the server answers or another is asked for.
     pub fn fetch_snapshot(&self, agent_id: &str) {
         let request = self.request.fetch_add(1, Ordering::Relaxed) + 1;
         let current = self.request.clone();
@@ -74,6 +81,7 @@ impl Client {
                 let update = match api.snapshot(&agent_id) {
                     Ok(snapshot) => Update::Snapshot { request, snapshot },
                     Err(error) if error.code() == Some("agent_not_found") => Update::Gone { request },
+                    Err(error @ ApiError::Decode(_)) => Update::Unreadable { request, error },
                     Err(error) => {
                         eprintln!("snapshot: {error:?}");
                         thread::sleep(retry_delay(failures));
@@ -101,7 +109,7 @@ impl Client {
                 .build();
             let mut last_id = String::new();
             let mut failures = 0;
-            let is_current = || current.load(Ordering::Relaxed) == generation;
+            let is_current = || current.load(Ordering::Relaxed) == generation && !updates.is_closed();
             while is_current() {
                 let mut request = agent.get(&url);
                 if !last_id.is_empty() {
@@ -110,18 +118,11 @@ impl Client {
                 match request.call() {
                     Ok(response) => {
                         failures = 0;
-                        read_events(BufReader::new(response.into_reader()), &mut last_id, |data| {
-                            if !is_current() {
-                                return false;
-                            }
-                            match serde_json::from_str(data) {
-                                Ok(frame) => {
-                                    updates.send_blocking(Update::Frame { generation, frame }).is_ok()
-                                }
-                                Err(error) => {
-                                    eprintln!("stream frame: {error}");
-                                    true
-                                }
+                        let reader = BufReader::new(response.into_reader());
+                        read_events(reader, &mut last_id, is_current, |data| {
+                            if let Some(frame) = decode_frame(data) {
+                                let frame = Box::new(frame);
+                                let _ = updates.send_blocking(Update::Frame { generation, frame });
                             }
                         });
                     }
@@ -137,42 +138,118 @@ impl Client {
     }
 }
 
-/// Reads server-sent events until the stream ends or `on_message` returns false. Named events
-/// (`ping`) are skipped.
-pub fn read_events(mut reader: impl BufRead, last_id: &mut String, mut on_message: impl FnMut(&str) -> bool) {
-    let mut line = String::new();
-    let mut data = String::new();
+/// A frame of the stream. An event this client can't read counts as missed, so the conversation's
+/// snapshot is fetched again; other frames are left out.
+fn decode_frame(data: &mut [u8]) -> Option<StreamFrame> {
+    #[derive(Deserialize)]
+    #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+    enum Unread {
+        Event { agent_id: String },
+    }
+    json::decode(data).inspect_err(|error| eprintln!("stream frame: {error}")).ok().or_else(|| {
+        json::decode(data).ok().map(|Unread::Event { agent_id }| StreamFrame::Resync { agent_id })
+    })
+}
+
+/// Reads server-sent events until the stream ends or, checked at every line, `is_wanted` says to
+/// stop. Named events (`ping`) are skipped. An event counts from the blank line that ends it: only
+/// then `last_id` is its id.
+pub fn read_events(
+    mut reader: impl BufRead,
+    last_id: &mut String,
+    is_wanted: impl Fn() -> bool,
+    mut on_message: impl FnMut(&mut [u8]),
+) {
+    let mut line = Vec::new();
+    let mut data = Vec::new();
+    let mut id = None;
     let mut named = false;
     loop {
         line.clear();
-        match reader.read_line(&mut line) {
+        match reader.read_until(b'\n', &mut line) {
             Ok(0) | Err(_) => return,
+            Ok(_) if !is_wanted() => return,
             Ok(_) => {}
         }
-        let field = line.trim_end_matches(['\r', '\n']);
+        // The stream ended within a line.
+        let Some(field) = line.strip_suffix(b"\n") else { return };
+        let field = field.strip_suffix(b"\r").unwrap_or(field);
         if field.is_empty() {
-            if !data.is_empty() && !named && !on_message(&data) {
-                return;
+            if let Some(id) = id.take() {
+                *last_id = id;
+            }
+            if !data.is_empty() && !named {
+                on_message(&mut data);
             }
             data.clear();
             named = false;
             continue;
         }
-        let (name, value) = field.split_once(':').unwrap_or((field, ""));
-        let value = value.strip_prefix(' ').unwrap_or(value);
+        let colon = field.iter().position(|byte| *byte == b':').unwrap_or(field.len());
+        let (name, value) = (&field[..colon], field.get(colon + 1..).unwrap_or_default());
+        let value = value.strip_prefix(b" ").unwrap_or(value);
         match name {
-            "data" => {
+            b"data" => {
                 if !data.is_empty() {
-                    data.push('\n');
+                    data.push(b'\n');
                 }
-                data.push_str(value);
+                data.extend_from_slice(value);
             }
-            "event" => named = value != "message",
-            "id" => {
-                last_id.clear();
-                last_id.push_str(value);
-            }
+            b"event" => named = value != b"message",
+            b"id" => id = Some(String::from_utf8_lossy(value).into_owned()),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    /// The messages in `stream` and the last id, stopping after `lines` lines.
+    fn read(stream: &str, lines: usize) -> (Vec<String>, String) {
+        let (left, mut last_id, mut messages) = (Cell::new(lines), String::from("0"), Vec::new());
+        let is_wanted = || left.replace(left.get().saturating_sub(1)) > 0;
+        read_events(stream.as_bytes(), &mut last_id, is_wanted, |data| {
+            messages.push(String::from_utf8(data.to_vec()).unwrap());
+        });
+        (messages, last_id)
+    }
+
+    #[test]
+    fn events_are_read() {
+        let stream = "id: 1\ndata: {\ndata: }\n\nevent: ping\ndata: x\n\n: note\r\nid:2\r\ndata:é\r\n\r\n";
+        assert_eq!(read(stream, 99), (vec!["{\n}".into(), "é".into()], "2".into()));
+    }
+
+    #[test]
+    fn an_event_cut_short_is_asked_for_again() {
+        for stream in
+            ["id: 1\ndata: a\n\nid: 2\n", "id: 1\ndata: a\n\nid: 2\ndata: b\n", "id: 1\ndata: a\n\nid: 2"]
+        {
+            assert_eq!(read(stream, 99), (vec!["a".into()], "1".into()), "{stream}");
+        }
+    }
+
+    #[test]
+    fn an_unwanted_stream_ends_at_any_line() {
+        let stream = "event: ping\ndata: x\n\ndata: a\n\n";
+        for lines in 0..5 {
+            assert!(read(stream, lines).0.is_empty());
+        }
+        assert_eq!(read(stream, 5).0, ["a"]);
+    }
+
+    #[test]
+    fn an_event_that_cannot_be_read_counts_as_missed() {
+        let frame = |json: &str| decode_frame(&mut json.as_bytes().to_vec());
+        let event = r#"{"type":"event","agentId":"a","seq":1,"event":{"type":"bash_output","id":"b","delta":"\ud83d"}}"#;
+        assert!(matches!(frame(event), Some(StreamFrame::Event { seq: 1, .. })));
+        let odd = event.replace("\"seq\":1", "\"seq\":\"one\"");
+        assert!(matches!(frame(&odd), Some(StreamFrame::Resync { agent_id }) if agent_id == "a"));
+        assert!(frame(r#"{"type":"agent","agent":1}"#).is_none());
+        assert!(frame("nonsense").is_none());
     }
 }

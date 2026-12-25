@@ -22,6 +22,7 @@ mod dialogs;
 mod flows;
 mod session;
 mod sessions;
+mod transcript;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 

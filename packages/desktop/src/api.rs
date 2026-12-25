@@ -2,7 +2,7 @@
 //! client uses. Every request runs on its own thread, from the moment its method is called.
 
 use std::fmt;
-use std::io::BufReader;
+use std::io::{self, Read as _};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::thread;
@@ -13,6 +13,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::json;
 use crate::live::Queue;
 use crate::protocol::{
     AgentInfo, CompactionResult, DirSuggestion, ForkMessage, ForkResult, Model, ProjectSummary, SessionStats,
@@ -70,11 +71,11 @@ impl ApiError {
             details: Map<String, Value>,
         }
         let reason = response.status_text().to_owned();
-        match serde_json::from_reader(BufReader::new(response.into_reader())) {
-            Ok(Envelope { error: Body { code, message, details } }) => {
+        match read_body(response).ok().and_then(|mut body| json::decode(&mut body).ok()) {
+            Some(Envelope { error: Body { code, message, details } }) => {
                 Self::Response { status, code, message, details }
             }
-            Err(_) => Self::Response {
+            None => Self::Response {
                 status,
                 code: format!("http_{status}"),
                 message: if reason.is_empty() { "Request failed".into() } else { reason },
@@ -146,10 +147,15 @@ fn message_command(kind: &str, message: &str, images: &[Image]) -> Value {
     command
 }
 
+fn read_body(response: ureq::Response) -> io::Result<Vec<u8>> {
+    let mut body = Vec::new();
+    response.into_reader().read_to_end(&mut body)?;
+    Ok(body)
+}
+
 fn decode<T: DeserializeOwned>(response: ureq::Response) -> Result<T, ApiError> {
-    serde_json::from_reader(BufReader::new(response.into_reader())).map_err(|error| {
-        if error.is_io() { ApiError::Network(error.to_string()) } else { ApiError::Decode(error.to_string()) }
-    })
+    let mut body = read_body(response).map_err(|error| ApiError::Network(error.to_string()))?;
+    json::decode(&mut body).map_err(|error| ApiError::Decode(error.to_string()))
 }
 
 fn ignore_body(_: ureq::Response) -> Result<(), ApiError> {

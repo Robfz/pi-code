@@ -17,6 +17,7 @@ struct Log {
     commands: Mutex<Vec<Value>>,
     answers: Mutex<Vec<Value>>,
     refuses_answers: AtomicBool,
+    garbles_snapshots: AtomicBool,
 }
 
 pub struct Proxy {
@@ -54,6 +55,11 @@ impl Proxy {
     pub fn refuse_answers(&self, refuse: bool) {
         self.log.refuses_answers.store(refuse, Ordering::Relaxed);
     }
+
+    /// Whether to answer requests for snapshots with something else.
+    pub fn garble_snapshots(&self, garble: bool) {
+        self.log.garbles_snapshots.store(garble, Ordering::Relaxed);
+    }
 }
 
 /// Passes one request to the server, as `Api` makes them, under the server's own address: it refuses
@@ -85,6 +91,9 @@ fn pass_on(mut client: TcpStream, address: &str, server: &str, log: &Log) {
         let mut answer: Value = serde_json::from_slice(&body).unwrap();
         answer.as_object_mut().unwrap().remove("id");
         log.answers.lock().unwrap().push(answer);
+    } else if request.contains("/snapshot ") && log.garbles_snapshots.load(Ordering::Relaxed) {
+        let _ = client.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+        return;
     }
     let mut server_side = TcpStream::connect(server).unwrap();
     server_side.write_all(head.replace(address, server).as_bytes()).unwrap();

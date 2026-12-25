@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod client;
+mod json;
 pub mod live;
 pub mod protocol;
 pub mod session;
