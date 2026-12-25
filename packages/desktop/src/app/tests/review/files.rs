@@ -151,6 +151,9 @@ fn a_file_is_opened_with_the_keyboard_and_the_search_is_as_it_was_after(cx: &mut
     click_label(cx, "Back to search");
     assert_eq!(open_path(&store, cx), None);
     assert!(is_highlighted(cx, second), "nothing is searched again");
+    press(cx, "up");
+    assert!(is_highlighted(cx, first), "the field has the focus");
+    press(cx, "down");
     // Another tab keeps it too, and coming back with a click gives the focus to the field again.
     click_label(cx, "Changes");
     click_label(cx, "Files");
