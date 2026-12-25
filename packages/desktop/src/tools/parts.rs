@@ -1,10 +1,10 @@
 //! What the bodies of several tools are made of, besides the step line, the card and Markdown.
 
 use gpui_kit::component::v_flex;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::Body;
+use super::builtin::ScrollBox;
 use crate::views::look::{Look, META, MICRO};
 use crate::views::{StepLine, selectable};
 
@@ -42,13 +42,11 @@ pub fn output_block(id: SharedString, text: &str, is_error: bool, cx: &App) -> i
         let end = text.floor_char_boundary(MAX_OUTPUT);
         format!("{}\n… {} more bytes", &text[..end], text.len() - end).into()
     };
-    div()
-        .id(id.clone())
-        .max_h(px(320.))
-        .overflow_y_scroll()
-        .text_color(if is_error { look.error_text } else { look.subtle })
-        .map(|block| look.mono(block))
-        .child(selectable(&id, &text))
+    look.mono(div()).text_color(if is_error { look.error_text } else { look.subtle }).child(ScrollBox::new(
+        id.clone(),
+        px(320.),
+        selectable(&id, &text),
+    ))
 }
 
 /// A word about the call: that there is no output, that it was cut.

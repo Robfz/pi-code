@@ -18,8 +18,8 @@ base64 = "0.22"
 block2 = "0.6"
 gpui-kit = { version = "=1.1.0", features = [
   "tree-sitter-bash", "tree-sitter-css", "tree-sitter-diff", "tree-sitter-go", "tree-sitter-html",
-  "tree-sitter-javascript", "tree-sitter-python", "tree-sitter-rust", "tree-sitter-toml", "tree-sitter-tsx",
-  "tree-sitter-typescript", "tree-sitter-yaml",
+  "tree-sitter-javascript", "tree-sitter-markdown", "tree-sitter-python", "tree-sitter-rust",
+  "tree-sitter-toml", "tree-sitter-tsx", "tree-sitter-typescript", "tree-sitter-yaml",
 ] }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
 indexmap = { version = "2", features = ["serde"] }

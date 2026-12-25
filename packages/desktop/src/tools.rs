@@ -27,6 +27,7 @@ use pi_code_client::tool_result::{MCP_PREFIX, ToolPayload};
 use pi_code_client::turns::{CallStatus, Step, StepKind};
 use serde_json::Value;
 
+use crate::ansi::strip_ansi;
 use crate::rows::Row;
 use crate::store::Store;
 use crate::views::markdown::{Markdown, markdown};
@@ -76,10 +77,12 @@ impl ToolCall {
         self.result.as_ref().and_then(|result| result.details()).or_else(|| self.partial.as_ref()?.details())
     }
 
-    /// The first line of a failed call's error.
+    /// The first line of a failed call's error. None when it is only the exit code, which the line of a
+    /// command has.
     pub fn error(&self) -> Option<SharedString> {
         let text = self.result.as_ref().filter(|_| self.has_failed())?.content.text();
-        text.lines().map(str::trim).find(|line| !line.is_empty()).map(|line| line.to_owned().into())
+        let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+        (!line.starts_with("Command exited with code ")).then(|| strip_ansi(line).into())
     }
 
     /// Whether there is anything to open the row for.

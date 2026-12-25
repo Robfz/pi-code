@@ -21,6 +21,7 @@ mod harness;
 mod proxy;
 mod recording;
 
+mod builtin_tools;
 mod composer;
 mod dialogs;
 mod flows;

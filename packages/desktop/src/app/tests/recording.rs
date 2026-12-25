@@ -52,6 +52,31 @@ impl Recording {
         Self::write(&lines, Vec::new())
     }
 
+    /// A run whose call has returned `output` so far, and doesn't end.
+    pub fn running(tool: &str, args: Value, output: &str) -> Self {
+        let user = entry(0, "user", "Go")["message"].clone();
+        let mut asked = entry(1, "assistant", "")["message"].clone();
+        asked["content"] = json!([{ "type": "toolCall", "id": "r", "name": tool, "arguments": args }]);
+        let event = |kind: &str, more: Value| {
+            let mut event = json!({ "type": kind, "toolCallId": "r", "toolName": tool, "args": args });
+            event.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            ("out", event)
+        };
+        let partial = json!({ "content": [{ "type": "text", "text": output }] });
+        let lines = [
+            ("in", json!({ "id": "c1", "type": "prompt", "message": "Go" })),
+            ("out", json!({ "id": "c1", "type": "response", "command": "prompt", "success": true })),
+            ("out", json!({ "type": "agent_start" })),
+            ("out", json!({ "type": "message_start", "message": user })),
+            ("out", json!({ "type": "message_end", "message": user })),
+            ("out", json!({ "type": "message_start", "message": asked })),
+            ("out", json!({ "type": "message_end", "message": asked })),
+            event("tool_execution_start", json!({})),
+            event("tool_execution_update", json!({ "partialResult": partial })),
+        ];
+        Self::write(&lines, Vec::new())
+    }
+
     pub fn path(&self) -> &str {
         self.0.to_str().unwrap()
     }

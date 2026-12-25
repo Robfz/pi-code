@@ -43,7 +43,11 @@ pub fn tool_line(id: SharedString, call: &ToolCall, body: &Body, window: &Window
         None => line.icon(label.icon),
     };
     line.child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(verb_color).child(label.verb))
-        .children(target.map(|target| target.render(own_color, window.viewport_size().width >= WIDE, &look)))
+        .children(target.map(|target| {
+            let target = target.render(own_color, window.viewport_size().width >= WIDE, &look);
+            // An error is often longer than the line, and would leave nothing of what it is about.
+            if call.has_failed() { target.flex_none().max_w(relative(0.5)) } else { target }
+        }))
         .when(!meta.is_empty(), |line| {
             let color = own_color.unwrap_or(look.muted);
             let meta = div().text_color(color).child(meta);

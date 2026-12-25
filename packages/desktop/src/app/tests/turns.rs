@@ -344,7 +344,7 @@ fn a_command_is_open_while_it_runs(cx: &mut TestAppContext) {
     let empty = height(&mut live);
     live.pi(json!({ "type": "tool_execution_update", "toolCallId": "b1", "toolName": "bash",
         "partialResult": { "content": [text("one\ntwo\nthree\nfour")] } }));
-    assert!(height(&mut live) > empty + 60., "its output shows as it comes");
+    assert_eq!(height(&mut live), empty + 3. * 20., "its output shows as it comes, instead of a word");
     assert_eq!(is_open(&mut live, "b1"), Some(true));
     live.commit(result("b1", "bash", "one\ntwo"));
     assert_eq!(is_open(&mut live, "b1"), Some(false));

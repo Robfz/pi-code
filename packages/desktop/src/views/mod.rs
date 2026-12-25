@@ -108,6 +108,8 @@ pub mod renders {
         pub static ROWS: Cell<usize> = const { Cell::new(0) };
         /// The seconds that the transcript waited for, to draw rows that count them.
         pub static TICKS: Cell<usize> = const { Cell::new(0) };
+        /// The rows of code, output and diffs.
+        pub static LINES: Cell<usize> = const { Cell::new(0) };
         /// The images whose pixels are held.
         pub static IMAGES: Cell<usize> = const { Cell::new(0) };
         /// The nodes of Markdown parsed, and the code blocks coloured.
