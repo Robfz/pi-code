@@ -7,6 +7,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::live::ToolStatus;
 
+use super::column;
 use crate::rows::RowKind;
 use crate::store::Store;
 
@@ -139,13 +140,7 @@ impl Transcript {
                 div().text_xs().text_color(muted).child(text.clone()).into_any_element()
             }
         };
-        h_flex()
-            .w_full()
-            .justify_center()
-            .px_6()
-            .py_1p5()
-            .child(div().w_full().max_w(px(820.)).min_w_0().child(body))
-            .into_any_element()
+        column(body).py_1p5().into_any_element()
     }
 }
 

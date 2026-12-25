@@ -1,9 +1,9 @@
 //! The header's menu of what can be done to the open conversation's session.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{Sizable as _, WindowExt as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -16,21 +16,37 @@ pub struct SessionMenu {
 }
 
 impl SessionMenu {
-    pub fn new(store: Entity<Store>) -> Self {
+    pub fn new(store: Entity<Store>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&store, |_, _, cx| cx.notify()).detach();
         Self { store }
     }
 }
 
 impl Render for SessionMenu {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let store = self.store.clone();
         Button::new("session-menu")
             .ghost()
             .small()
             .icon(IconName::EllipsisVertical)
             .tooltip("Session menu")
+            .disabled(store.read(cx).is_asking())
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| build(menu, &store, cx))
     }
+}
+
+/// With its key, which is the composer's: a menu item's own hint takes a binding that works anywhere.
+fn stop_item() -> PopupMenuItem {
+    PopupMenuItem::element(|_, cx| {
+        h_flex()
+            .flex_1()
+            .justify_between()
+            .text_color(cx.theme().danger)
+            .child("Stop run")
+            .child(div().text_xs().text_color(cx.theme().muted_foreground).child("Esc"))
+    })
+    .accessibility_label("Stop run")
+    .icon(IconName::Square)
 }
 
 fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
@@ -78,10 +94,7 @@ fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
             menu.item(item("Restart", IconName::RotateCcw).on_click(action(SessionActions::restart)))
         })
         .item(item("Close conversation", IconName::X).danger().on_click(dialog(close)))
-        .when(running, |menu| {
-            menu.separator()
-                .item(item("Stop run", IconName::Square).danger().on_click(action(SessionActions::stop_run)))
-        })
+        .when(running, |menu| menu.separator().item(stop_item().on_click(action(SessionActions::stop_run))))
 }
 
 /// Closes the open conversation, after asking when that stops a run.
@@ -92,18 +105,6 @@ fn close(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
         actions.close(window, cx).detach();
         return;
     }
-    let title = format!("Close {}?", store.read(cx).title(&session.agent));
-    window.open_alert_dialog(cx, move |dialog, _, _| {
-        let actions = actions.clone();
-        dialog
-            .title(title.clone())
-            .description("Its run stops. The session stays in the session list.")
-            .confirm()
-            .ok_text("Close")
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, window, cx| {
-                actions.close(window, cx).detach();
-                true
-            })
-    });
+    let title = store.read(cx).title(&session.agent);
+    session_dialogs::confirm_close(&title, window, cx, move |window, cx| actions.close(window, cx).detach());
 }

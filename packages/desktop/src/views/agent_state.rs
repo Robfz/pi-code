@@ -1,7 +1,6 @@
 //! What the agent's process needs or lacks: the project-trust prompt, starting and exited.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::notification::Notification;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex, v_flex,
@@ -10,7 +9,7 @@ use gpui_kit::*;
 use pi_code_client::api::Pending;
 use pi_code_client::protocol::AgentInfo;
 
-use super::card;
+use super::{card, show_error};
 use crate::store::Store;
 
 pub struct AgentState {
@@ -29,14 +28,19 @@ impl AgentState {
             let prompted = agent.filter(|a| a.status == "awaiting_trust").map(|a| a.id.clone());
             if prompted != this.prompted {
                 this.prompted = prompted;
-                if this.prompted.is_some() {
-                    this.decline.focus(window, cx);
-                }
+                this.focus(window, cx);
             }
             cx.notify();
         })
         .detach();
         Self { store, busy: None, prompted: None, decline: cx.focus_handle() }
+    }
+
+    /// Focuses the trust prompt, if there is one. A modal dialog keeps the focus.
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        if self.prompted.is_some() && !window.has_active_dialog(cx) {
+            self.decline.focus(window, cx);
+        }
     }
 
     /// The agent's new status comes back as an event.
@@ -49,7 +53,7 @@ impl AgentState {
                 this.busy = None;
                 cx.notify();
                 if let Err(error) = result {
-                    window.push_notification(Notification::error(error.to_string()), cx);
+                    show_error(error, window, cx);
                 }
             });
         })
@@ -72,6 +76,7 @@ impl AgentState {
             .role(Role::Dialog)
             .aria_label("Trust this project?")
             .test_support()
+            .p_4()
             .gap_3()
             .child(
                 h_flex()

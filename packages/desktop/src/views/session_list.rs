@@ -4,18 +4,18 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::list::{List, ListDelegate, ListItem, ListState};
-use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{
-    ActiveTheme as _, Icon, IconName, IndexPath, Sizable as _, WindowExt as _, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Icon, IconName, IndexPath, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::error_text;
-use crate::overview::{self, Overview, Row, RowAgent, Status};
-use crate::store::{OverviewChanged, Store};
+use super::clock::now_ms;
+use super::session_dialogs::confirm_close;
+use super::{error_text, show_error};
+use crate::format::relative_time;
+use crate::overview::{Overview, Row, RowAgent, Status};
+use crate::store::{Connection, OverviewChanged, Store};
 
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(150);
 /// How often the relative times are refreshed.
@@ -32,7 +32,6 @@ impl SessionList {
         let rows = Rows {
             store: store.clone(),
             overview: Overview::default(),
-            loaded: false,
             current: None,
             query: String::new(),
             found: HashSet::new(),
@@ -43,7 +42,6 @@ impl SessionList {
         let list = cx.new(|cx| ListState::new(rows, window, cx).searchable(true));
         cx.subscribe_in(&store, window, |this, _, _: &OverviewChanged, window, cx| {
             this.list.update(cx, |list, cx| {
-                list.delegate_mut().loaded = true;
                 refresh(list, window, cx);
             });
         })
@@ -70,6 +68,10 @@ impl SessionList {
         .detach();
         Self { list }
     }
+
+    pub fn focus_search(&self, window: &mut Window, cx: &mut App) {
+        self.list.update(cx, |list, cx| list.focus(window, cx));
+    }
 }
 
 impl Render for SessionList {
@@ -83,11 +85,16 @@ impl Render for SessionList {
     }
 }
 
-/// Rebuilds the rows, keeping the highlight on its conversation.
+/// Rebuilds the rows, keeping the highlight on its conversation. While searching, the first row has it
+/// if no other does, so Enter opens a match.
 fn refresh(list: &mut ListState<Rows>, window: &mut Window, cx: &mut Context<ListState<Rows>>) {
     let highlighted = list.selected_index().and_then(|ix| Some(list.delegate().row(ix)?.key.clone()));
     list.delegate_mut().rebuild(cx);
-    let ix = highlighted.and_then(|key| list.delegate().position(&key));
+    let rows = list.delegate();
+    let first = || (0..3).find(|section| !rows.query.is_empty() && !rows.section(*section).1.is_empty());
+    let ix = highlighted
+        .and_then(|key| rows.position(&key))
+        .or_else(|| first().map(|section| IndexPath::default().section(section)));
     list.set_selected_index(ix, window, cx);
     cx.notify();
 }
@@ -96,8 +103,6 @@ pub struct Rows {
     store: Entity<Store>,
     /// The rows shown.
     overview: Overview,
-    /// The server's list has arrived.
-    loaded: bool,
     /// The open conversation's agent.
     current: Option<SharedString>,
     /// Lowercase; empty when not searching.
@@ -167,7 +172,7 @@ impl Rows {
                 rows.opening = None;
                 match result {
                     Ok(agent) => rows.store.update(cx, |store, cx| store.select(agent.id, cx)),
-                    Err(error) => window.push_notification(Notification::error(error.to_string()), cx),
+                    Err(error) => show_error(error, window, cx),
                 }
                 cx.notify();
             })
@@ -185,7 +190,7 @@ impl Rows {
             list.update_in(cx, |list, window, cx| {
                 list.delegate_mut().closing.remove(&agent);
                 if let Err(error) = result {
-                    window.push_notification(Notification::error(error.to_string()), cx);
+                    show_error(error, window, cx);
                 }
                 cx.notify();
             })
@@ -207,35 +212,15 @@ impl Rows {
             .on_click(cx.listener(move |list, _, window, cx| {
                 cx.stop_propagation();
                 if streaming {
-                    confirm_close(id.clone(), title.clone(), cx.entity(), window, cx);
+                    let (list, id) = (cx.entity(), id.clone());
+                    confirm_close(&title, window, cx, move |window, cx| {
+                        list.update(cx, |list, cx| list.delegate_mut().close(id.clone(), window, cx));
+                    });
                 } else {
                     list.delegate_mut().close(id.clone(), window, cx);
                 }
             }))
     }
-}
-
-/// Asks before closing an agent with an active run.
-fn confirm_close(
-    agent: String,
-    title: SharedString,
-    list: Entity<ListState<Rows>>,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    window.open_alert_dialog(cx, move |alert, _, _| {
-        let (agent, list) = (agent.clone(), list.clone());
-        alert
-            .title(format!("Close {title}?"))
-            .description("Its run stops. The conversation stays under Past.")
-            .confirm()
-            .ok_text("Close")
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, window, cx| {
-                list.update(cx, |list, cx| list.delegate_mut().close(agent.clone(), window, cx));
-                true
-            })
-    });
 }
 
 /// The web's status mark: a green check for Finished, a halo around the dots that call for a look,
@@ -303,11 +288,6 @@ impl ListDelegate for Rows {
                     Err(error) => rows.search_error = Some(error.to_string().into()),
                 }
                 refresh(list, window, cx);
-                if list.selected_index().is_none() {
-                    let first = (0..3).find(|section| !list.delegate().section(*section).1.is_empty());
-                    let first = first.map(|section| IndexPath::default().section(section));
-                    list.set_selected_index(first, window, cx);
-                }
             });
         })
     }
@@ -357,7 +337,7 @@ impl ListDelegate for Rows {
             .flex_none()
             .when(close.is_some() && current, |el| el.invisible())
             .when(close.is_some() && !current, |el| el.group_hover(ROW, |style| style.invisible()))
-            .child(overview::relative_time(row.recency.at, overview::now()));
+            .child(relative_time(row.recency.at, now_ms()));
         let place = h_flex()
             .flex_1()
             .min_w_0()
@@ -394,7 +374,7 @@ impl ListDelegate for Rows {
     }
 
     fn render_empty(&mut self, _: &mut Window, cx: &mut Context<ListState<Self>>) -> impl IntoElement {
-        let text = match (self.loaded, self.query.is_empty()) {
+        let text = match (self.store.read(cx).connection != Connection::Connecting, self.query.is_empty()) {
             (false, _) => "Loading…",
             (true, true) => "No conversations yet.",
             (true, false) => "No matches.",

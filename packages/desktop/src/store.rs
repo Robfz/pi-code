@@ -17,6 +17,15 @@ use crate::drafts::Drafts;
 /// Updates are applied at most once per frame.
 const FRAME: Duration = Duration::from_millis(16);
 
+/// The state of the event stream.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Connection {
+    /// Nothing arrived yet.
+    Connecting,
+    Live,
+    Reconnecting,
+}
+
 /// The agents, sessions or branches changed: something a list of conversations shows.
 pub struct OverviewChanged;
 
@@ -29,7 +38,7 @@ pub struct Store {
     pub sessions: HashMap<String, SessionSummary>,
     /// By folder.
     pub branches: HashMap<String, String>,
-    pub connected: bool,
+    pub connection: Connection,
     /// The conversation on screen.
     pub conversation: Option<Conversation>,
     /// What is typed in the composer. An entity of its own: typing changes nothing else.
@@ -72,7 +81,7 @@ impl Store {
             agents: HashMap::new(),
             sessions: HashMap::new(),
             branches: HashMap::new(),
-            connected: false,
+            connection: Connection::Connecting,
             conversation: None,
             drafts,
             client,
@@ -96,6 +105,19 @@ impl Store {
 
     pub fn is_open(&self, agent_id: &str) -> bool {
         self.conversation.as_ref().is_some_and(|c| c.agent_id == agent_id)
+    }
+
+    /// Whether the open conversation waits for an answer before anything else.
+    pub fn is_asking(&self) -> bool {
+        self.conversation.as_ref().is_some_and(Conversation::is_asking)
+    }
+
+    /// Hides the open conversation's dialog, whose answer the server has.
+    pub fn dialog_answered(&mut self, id: String, cx: &mut Context<Self>) {
+        if let Some(conversation) = &mut self.conversation {
+            conversation.dialog_answered(id);
+            cx.notify();
+        }
     }
 
     /// The conversation the user is looking at: the open one, while the window is active.
@@ -123,8 +145,9 @@ impl Store {
     }
 
     /// The conversation on screen is seen again when the user comes back to the window.
-    pub fn set_window_active(&mut self, active: bool) {
+    pub fn set_window_active(&mut self, active: bool, cx: &mut Context<Self>) {
         self.window_active = active;
+        cx.notify();
         if active {
             self.ack();
         }
@@ -160,7 +183,7 @@ impl Store {
         for update in updates {
             match update {
                 Update::Frame { generation, frame } if self.client.is_current_stream(generation) => {
-                    self.connected = true;
+                    self.connection = Connection::Live;
                     overview_changed |= !matches!(
                         *frame,
                         StreamFrame::Event { .. } | StreamFrame::Resync { .. } | StreamFrame::Unknown
@@ -172,7 +195,9 @@ impl Store {
                     }
                 }
                 Update::Lost { generation } if self.client.is_current_stream(generation) => {
-                    self.connected = false
+                    if self.connection == Connection::Live {
+                        self.connection = Connection::Reconnecting;
+                    }
                 }
                 Update::Snapshot { request, snapshot } if self.client.is_current_request(request) => {
                     let Some(conversation) =

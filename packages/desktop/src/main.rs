@@ -37,8 +37,7 @@ fn main() {
         .or_else(|| std::env::home_dir().map(|home| home.join("Library/Application Support/Pi Code")));
 
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
-        gpui_kit::init(cx);
-        gpui_kit::component::Theme::global_mut(cx).notification.placement = Anchor::TopCenter;
+        app::init(cx);
         if let Some(folder) = data_dir {
             cx.set_global(drafts::DataDir(folder));
         }

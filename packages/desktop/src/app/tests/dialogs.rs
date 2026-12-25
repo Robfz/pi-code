@@ -1,100 +1,19 @@
 //! Dialogs, the agent's states and extension UI in the window.
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write, copy};
-use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{App, TestAppContext, VisualTestContext, Window};
-use pi_code_client::api::Api;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::harness::Harness;
+use super::proxy::Proxy;
 use super::*;
 
-/// The harness's server behind a proxy that keeps the dialog answers it passes on.
-struct Wire {
-    api: Api,
-    answers: Arc<Mutex<Vec<Value>>>,
-    /// Hangs up on answers instead of passing them on.
-    down: Arc<AtomicBool>,
-}
-
-impl Wire {
-    fn new(harness: &Harness) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let wire = Self { api: Api::new(&url), answers: Arc::default(), down: Arc::default() };
-        let (server, answers, down) = (harness.url.clone(), wire.answers.clone(), wire.down.clone());
-        thread::spawn(move || {
-            for client in listener.incoming() {
-                let (url, server) = (url.clone(), server.clone());
-                let (answers, down) = (answers.clone(), down.clone());
-                thread::spawn(move || pass_on(client.unwrap(), &url, &server, &answers, &down));
-            }
-        });
-        wire
-    }
-
-    fn answers(&self) -> Vec<Value> {
-        let answers = self.answers.lock().unwrap();
-        let without_id = |answer: &Value| {
-            let mut answer = answer.clone();
-            answer.as_object_mut().unwrap().remove("id");
-            answer
-        };
-        answers.iter().map(without_id).collect()
-    }
-}
-
-/// One request per connection, as `Api` makes them.
-fn pass_on(client: TcpStream, url: &str, server: &str, answers: &Mutex<Vec<Value>>, down: &AtomicBool) {
-    let mut reader = BufReader::new(&client);
-    let mut head = String::new();
-    while !head.ends_with("\r\n\r\n") {
-        if reader.read_line(&mut head).unwrap() == 0 {
-            return;
-        }
-    }
-    let length = head.lines().find_map(|line| {
-        let (name, value) = line.split_once(": ")?;
-        name.eq_ignore_ascii_case("content-length").then(|| value.parse().unwrap())
-    });
-    let mut body = vec![0; length.unwrap_or(0)];
-    reader.read_exact(&mut body).unwrap();
-    if head.contains("/ui-responses ") {
-        if down.load(Ordering::Relaxed) {
-            return;
-        }
-        answers.lock().unwrap().push(serde_json::from_slice(&body).unwrap());
-    }
-    // The server checks `Host` and `Origin` against its own address.
-    let address = |url: &str| url.trim_start_matches("http://").to_owned();
-    let mut upstream = TcpStream::connect(address(server).replace("localhost", "127.0.0.1")).unwrap();
-    upstream.write_all(head.replace(&address(url), &address(server)).as_bytes()).unwrap();
-    upstream.write_all(&body).unwrap();
-    let _ = copy(&mut upstream, &mut &client);
-}
-
 /// Draws the window until it is as `expected`.
-fn draw_until(cx: &mut VisualTestContext, expected: impl Fn(&mut Window, &mut App) -> bool) {
-    let start = Instant::now();
-    loop {
-        cx.run_until_parked();
-        let done = cx.update(|window, cx| {
-            window.render_frame(cx);
-            expected(window, cx)
-        });
-        if done {
-            return;
-        }
-        assert!(start.elapsed() < TIMEOUT, "timed out");
-        thread::sleep(Duration::from_millis(5));
-        cx.executor().advance_clock(Duration::from_millis(16));
-    }
+#[track_caller]
+pub fn draw_until(cx: &mut VisualTestContext, expected: impl Fn(&mut Window, &mut App) -> bool) {
+    wait(cx, |cx| cx.update(&expected));
 }
 
 fn has(window: &Window, label: &str) -> bool {
@@ -102,18 +21,10 @@ fn has(window: &Window, label: &str) -> bool {
 }
 
 /// Draws until the dialog titled `title` is there and takes answers.
-fn dialog(cx: &mut VisualTestContext, title: &str) {
+pub fn dialog(cx: &mut VisualTestContext, title: &str) {
     draw_until(cx, |window, _| {
         let shown = window.try_find("dialog").is_some_and(|dialog| dialog.label() == Some(title));
         shown && window.within("dialog").find("close").disabled() != Some(true)
-    });
-}
-
-fn press(cx: &mut VisualTestContext, keys: &str) {
-    cx.update(|window, cx| {
-        for key in keys.split(' ') {
-            window.press(key, cx);
-        }
     });
 }
 
@@ -125,16 +36,16 @@ fn toasts(cx: &mut VisualTestContext) -> usize {
     cx.update(|window, cx| window.notifications(cx).len())
 }
 
-fn no_dialog(window: &mut Window, _: &mut App) -> bool {
+pub fn no_dialog(window: &mut Window, _: &mut App) -> bool {
     window.try_find("dialog").is_none()
 }
 
 #[gpui::test]
 fn every_recorded_dialog_is_answered(cx: &mut TestAppContext) {
     let harness = Harness::start(&["extension-dialog"]);
-    let wire = Wire::new(&harness);
+    let proxy = Proxy::new(&harness);
     let conversation = &harness.conversations[0];
-    let (store, cx) = open_window_on(wire.api.clone(), cx);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
     select(&store, cx, conversation.id());
     drop(harness.api.prompt(conversation.id(), conversation.prompt(), &[], None));
 
@@ -166,7 +77,7 @@ fn every_recorded_dialog_is_answered(cx: &mut TestAppContext) {
     cx.update(|window, _| assert!(window.try_find("countdown").is_some()));
     draw_until(cx, no_dialog);
     assert_eq!(
-        wire.answers(),
+        proxy.answers(),
         [
             json!({ "value": "banana" }),
             json!({ "confirmed": true }),
@@ -182,11 +93,11 @@ fn every_recorded_dialog_is_answered(cx: &mut TestAppContext) {
 #[gpui::test]
 fn dialogs_wait_in_order_and_an_answer_can_be_sent_again(cx: &mut TestAppContext) {
     let harness = Harness::start(&["dev/dialogs.jsonl", "history"]);
-    let wire = Wire::new(&harness);
+    let proxy = Proxy::new(&harness);
     let conversation = &harness.conversations[0];
     drop(harness.api.prompt(conversation.id(), conversation.prompt(), &[], None));
     harness.wait_for(conversation.id(), |s| s.live.dialogs.len() == 4);
-    let (store, cx) = open_window_on(wire.api.clone(), cx);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
     select(&store, cx, conversation.id());
 
     dialog(cx, "Which environment?");
@@ -199,11 +110,11 @@ fn dialogs_wait_in_order_and_an_answer_can_be_sent_again(cx: &mut TestAppContext
     select(&store, cx, conversation.id());
     dialog(cx, "Which environment?");
 
-    wire.down.store(true, Ordering::Relaxed);
+    proxy.refuse_answers(true);
     press(cx, "2");
     draw_until(cx, |window, cx| window.notifications(cx).len() == 1);
     dialog(cx, "Which environment?");
-    wire.down.store(false, Ordering::Relaxed);
+    proxy.refuse_answers(false);
     press(cx, "2");
 
     dialog(cx, "Run the migrations?");
@@ -222,7 +133,7 @@ fn dialogs_wait_in_order_and_an_answer_can_be_sent_again(cx: &mut TestAppContext
     });
     draw_until(cx, no_dialog);
     assert_eq!(
-        wire.answers(),
+        proxy.answers(),
         [
             json!({ "value": "production" }),
             json!({ "confirmed": false }),

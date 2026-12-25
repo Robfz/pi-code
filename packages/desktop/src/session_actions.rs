@@ -1,5 +1,5 @@
-//! What can be done to a conversation's session, shared by the header's menu, its dialogs and the
-//! model picker. New state and transcripts arrive as stream events. Each action resolves to whether
+//! What can be done to a conversation's session, shared by the header's menu, its dialogs, the model
+//! picker and the composer's slash commands. New state and transcripts arrive as stream events. Each action resolves to whether
 //! it took effect; a failure shows as a notification.
 
 use gpui_kit::component::WindowExt as _;
@@ -8,15 +8,7 @@ use gpui_kit::*;
 use pi_code_client::api::{Api, Pending};
 
 use crate::store::Store;
-
-/// Emitted by the store when the composer's draft in the agent's conversation is to be replaced.
-#[cfg_attr(not(test), expect(dead_code, reason = "the composer subscribes to it"))]
-pub struct ReplaceDraft {
-    pub agent_id: String,
-    pub text: String,
-}
-
-impl EventEmitter<ReplaceDraft> for Store {}
+use crate::views::show_error;
 
 #[derive(Clone)]
 pub struct SessionActions {
@@ -36,7 +28,7 @@ fn attempt<T: 'static>(
         cx.update(|window, cx| match result {
             Ok(value) => done(value, window, cx),
             Err(error) => {
-                window.push_notification(Notification::error(error.to_string()), cx);
+                show_error(error, window, cx);
                 false
             }
         })
@@ -67,14 +59,14 @@ impl SessionActions {
         let request = self.api(cx).compact(&self.agent_id, instructions);
         window.spawn(cx, async move |cx| {
             let result = request.await;
-            let note = match &result {
-                Ok(_) => Notification::success("Context compacted"),
+            let done = result.is_ok();
+            let _ = cx.update(|window, cx| match result {
+                Ok(_) => window.push_notification(Notification::success("Context compacted"), cx),
                 // The run's error already says why pi couldn't.
-                Err(error) if error.code() == Some("pi_error") => return false,
-                Err(error) => Notification::error(error.to_string()),
-            };
-            let _ = cx.update(|window, cx| window.push_notification(note, cx));
-            result.is_ok()
+                Err(error) if error.code() == Some("pi_error") => {}
+                Err(error) => show_error(error, window, cx),
+            });
+            done
         })
     }
 
@@ -89,11 +81,24 @@ impl SessionActions {
                 return false;
             }
             store.update(cx, |store, cx| {
-                store.select(agent_id.clone(), cx);
-                cx.emit(ReplaceDraft { agent_id, text: fork.text });
+                store.drafts.update(cx, |drafts, cx| drafts.replace(&agent_id, fork.text, cx));
+                store.select(agent_id, cx);
             });
             window.push_notification(Notification::success("Forked into a new session"), cx);
             true
+        })
+    }
+
+    /// Moves the conversation to a new, empty session.
+    pub fn new_session(&self, window: &Window, cx: &App) -> Task<bool> {
+        attempt(self.api(cx).new_session(&self.agent_id), window, cx, |cancelled, window, cx| {
+            let note = if cancelled {
+                Notification::info("New session cancelled")
+            } else {
+                Notification::success("Started a new session")
+            };
+            window.push_notification(note, cx);
+            !cancelled
         })
     }
 

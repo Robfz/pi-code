@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use gpui_kit::component::text::TextViewState;
 use gpui_kit::*;
+use pi_code_client::live::PendingDialog;
 use pi_code_client::protocol::{EntryBody, Message};
 use pi_code_client::session::Session;
 
@@ -25,6 +26,8 @@ pub struct Conversation {
     live: Vec<Row>,
     results: HashMap<String, ToolOutcome>,
     expanded: HashSet<SharedString>,
+    /// Ids of the dialogs answered here, which the server may not have resolved yet.
+    answered: HashSet<String>,
     /// Views of the blocks that streamed since the conversation was opened, by row key.
     streamed: HashMap<SharedString, Entity<TextViewState>>,
 }
@@ -43,6 +46,7 @@ impl Conversation {
             live: Vec::new(),
             results: HashMap::new(),
             expanded: HashSet::new(),
+            answered: HashSet::new(),
             streamed: HashMap::new(),
         }
     }
@@ -55,6 +59,32 @@ impl Conversation {
     pub fn outcome(&self, tool_call_id: &str) -> Option<ToolOutcome> {
         let live = || rows::live_outcome(&self.session.as_ref()?.live, tool_call_id);
         self.results.get(tool_call_id).cloned().or_else(live)
+    }
+
+    /// The extension dialogs waiting for an answer, oldest first.
+    pub fn waiting_dialogs(&self) -> impl Iterator<Item = &PendingDialog> {
+        let dialogs = self.session.iter().flat_map(|session| &session.live.dialogs);
+        dialogs.filter(|dialog| !dialog.id().is_some_and(|id| self.answered.contains(id)))
+    }
+
+    /// The server has the dialog's answer, or no longer waits for one.
+    pub fn dialog_answered(&mut self, id: String) {
+        self.answered.insert(id);
+    }
+
+    /// Whether a dialog or the trust prompt waits for the user. Nothing else in the conversation
+    /// takes input meanwhile.
+    pub fn is_asking(&self) -> bool {
+        let agent = self.session.as_ref().map(|session| &session.agent);
+        agent.is_some_and(|agent| agent.status == "awaiting_trust") || self.waiting_dialogs().next().is_some()
+    }
+
+    /// Whether there is nothing to show yet: no row, and no run about to add one.
+    pub fn is_empty(&self) -> bool {
+        let session = self.session.as_ref();
+        self.committed.is_empty()
+            && self.live.is_empty()
+            && session.is_some_and(|s| s.agent.status != "exited" && !s.live.run.active)
     }
 
     /// The view of a block that streamed here.

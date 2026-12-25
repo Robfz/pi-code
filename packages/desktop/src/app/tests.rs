@@ -4,6 +4,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use gpui_kit::base::Root;
+use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use pi_code_client::api::Api;
 
@@ -12,11 +13,13 @@ use crate::rows::RowKind;
 use crate::store::Store;
 use harness::Harness;
 
-mod composer;
 #[path = "../../tests/harness/mod.rs"]
 mod harness;
+mod proxy;
 
+mod composer;
 mod dialogs;
+mod flows;
 mod session;
 mod sessions;
 
@@ -32,7 +35,7 @@ fn open_window<'a>(
 fn open_window_on(api: Api, cx: &mut TestAppContext) -> (Entity<Store>, &mut VisualTestContext) {
     // Updates come from the client's threads, which the test scheduler doesn't know.
     cx.executor().allow_parking();
-    cx.update(gpui_kit::init);
+    cx.update(super::init);
     let mut store = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
         let app = cx.new(|cx| PiCode::new(api, None, window, cx));
@@ -55,6 +58,55 @@ fn run_until(store: &Entity<Store>, cx: &mut VisualTestContext, expected: impl F
         thread::sleep(Duration::from_millis(5));
         cx.executor().advance_clock(Duration::from_millis(16));
     }
+}
+
+/// Draws the window until `done`.
+#[track_caller]
+fn wait(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext) -> bool) {
+    let start = Instant::now();
+    loop {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.render_frame(cx));
+        if done(cx) {
+            return;
+        }
+        assert!(start.elapsed() < TIMEOUT, "timed out");
+        thread::sleep(Duration::from_millis(5));
+        cx.executor().advance_clock(Duration::from_millis(16));
+    }
+}
+
+/// Presses keys, one after the other.
+fn press(cx: &mut VisualTestContext, keys: &str) {
+    for key in keys.split(' ') {
+        cx.update(|window, cx| window.press(key, cx));
+        cx.run_until_parked();
+    }
+}
+
+fn type_text(cx: &mut VisualTestContext, text: &str) {
+    cx.update(|window, cx| window.input(text, cx));
+    cx.run_until_parked();
+}
+
+/// Whether an element with the accessible name is on screen.
+fn shows(cx: &mut VisualTestContext, label: &str) -> bool {
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.find_all_by_label(label).iter().any(|element| element.visible())
+    })
+}
+
+/// The text of the open conversation's draft.
+fn draft_text(store: &Entity<Store>, cx: &mut VisualTestContext) -> String {
+    store.read_with(cx, |store, cx| {
+        let agent = &store.conversation.as_ref().unwrap().agent_id;
+        store.drafts.read(cx).get(agent).map(|draft| draft.text.clone()).unwrap_or_default()
+    })
+}
+
+fn is_running(store: &Store) -> bool {
+    store.session().is_some_and(|session| session.live.run.active)
 }
 
 fn select(store: &Entity<Store>, cx: &mut VisualTestContext, id: &str) {

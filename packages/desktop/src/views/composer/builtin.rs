@@ -8,7 +8,7 @@ use pi_code_client::api::Pending;
 
 use super::Composer;
 use crate::slash::Builtin;
-use crate::views::show_error;
+use crate::views::{SearchSessions, session_dialogs, show_error};
 
 const THINKING_LEVELS: [&str; 6] = ["off", "minimal", "low", "medium", "high", "xhigh"];
 
@@ -28,82 +28,71 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(agent) = &self.agent else { return };
+        let Some(actions) = self.actions() else { return };
         let api = self.store.read(cx).api.clone();
+        let agent = actions.agent_id.as_str();
         match (command.name, args) {
             (name, _) if command.tui_only => {
                 let note = Notification::info(format!("/{name} isn't available in Pi Code."));
                 window.push_notification(note.title("Use the TUI for this"), cx);
             }
-            ("new", _) => {
-                self.run(api.new_session(agent), window, cx, |cancelled, _, window, cx| match cancelled {
-                    true => inform("New session cancelled", window, cx),
-                    false => succeed("Started a new session", window, cx),
-                })
-            }
-            ("clone", _) => {
-                self.run(api.clone_session(agent), window, cx, |cancelled, _, window, cx| match cancelled {
-                    true => inform("Clone cancelled", window, cx),
-                    false => succeed("Cloned the session", window, cx),
-                })
-            }
-            ("name", name) if !name.is_empty() => {
+            ("new", _) => actions.new_session(window, cx).detach(),
+            ("resume", _) => window.dispatch_action(Box::new(SearchSessions), cx),
+            ("clone", _) => actions.clone_session(window, cx).detach(),
+            ("fork", _) => session_dialogs::open_fork(&self.store, window, cx),
+            ("session", _) => session_dialogs::open_stats(&self.store, window, cx),
+            ("name", "") => session_dialogs::open_rename(&self.store, window, cx),
+            ("name", name) => {
+                let renamed = actions.rename(name, window, cx);
                 let done = format!("Renamed to “{name}”");
-                self.run(api.set_session_name(agent, name), window, cx, |(), _, window, cx| {
-                    succeed(done, window, cx);
-                });
+                cx.spawn_in(window, async move |_, cx| {
+                    if renamed.await {
+                        let _ = cx.update(|window, cx| succeed(done, window, cx));
+                    }
+                })
+                .detach();
             }
-            ("model", model) if !model.is_empty() => match model.split_once('/') {
+            // The levels are in the model's popover.
+            ("model" | "thinking", "") => {
+                self.model_picker.update(cx, |picker, cx| picker.open(window, cx));
+            }
+            ("model", model) => match model.split_once('/') {
                 Some((provider, id)) if !provider.is_empty() => {
-                    self.run(api.set_model(agent, provider, id), window, cx, |_, _, _, _| {});
+                    actions.set_model(provider, id, window, cx).detach();
                 }
                 _ => {
-                    let (agent, id) = (agent.clone(), model.to_owned());
-                    let models = api.available_models(&agent);
-                    self.run(models, window, cx, move |models, this, window, cx| {
-                        match models.iter().find(|model| model.id == id) {
-                            Some(model) => {
-                                let request = api.set_model(&agent, &model.provider, &model.id);
-                                this.run(request, window, cx, |_, _, _, _| {});
-                            }
-                            None => show_error(format!("Unknown model: {id}"), window, cx),
+                    let id = model.to_owned();
+                    self.run(api.available_models(agent), window, cx, move |models, window, cx| match models
+                        .iter()
+                        .find(|model| model.id == id)
+                    {
+                        Some(model) => {
+                            actions.set_model(&model.provider, &model.id, window, cx).detach();
                         }
+                        None => show_error(format!("Unknown model: {id}"), window, cx),
                     });
                 }
             },
-            ("thinking", level) if !level.is_empty() => {
+            ("thinking", level) => {
                 if THINKING_LEVELS.contains(&level) {
-                    self.run(api.set_thinking_level(agent, level), window, cx, |(), _, _, _| {});
+                    actions.set_thinking_level(level, window, cx).detach();
                 } else {
                     show_error(format!("Unknown thinking level: {level}"), window, cx);
                 }
             }
-            ("compact", args) => {
-                let request = api.compact(agent, (!args.is_empty()).then_some(args));
-                cx.spawn_in(window, async move |_, cx| {
-                    let result = request.await;
-                    let _ = cx.update(|window, cx| match result {
-                        Ok(_) => succeed("Context compacted", window, cx),
-                        // pi reports its own failures in the conversation's status.
-                        Err(error) if error.code() == Some("pi_error") => {}
-                        Err(error) => show_error(error, window, cx),
-                    });
-                })
-                .detach();
-            }
-            ("copy", _) => self.run(api.last_assistant_text(agent), window, cx, |text, _, window, cx| {
-                match text.filter(|text| !text.is_empty()) {
-                    Some(text) => {
-                        cx.write_to_clipboard(ClipboardItem::new_string(text));
-                        succeed("Copied the last assistant message", window, cx);
+            ("compact", instructions) => actions.compact(instructions, window, cx).detach(),
+            ("copy", _) => {
+                self.run(api.last_assistant_text(agent), window, cx, |text, window, cx| {
+                    match text.filter(|text| !text.is_empty()) {
+                        Some(text) => {
+                            cx.write_to_clipboard(ClipboardItem::new_string(text));
+                            succeed("Copied the last assistant message", window, cx);
+                        }
+                        None => inform("No assistant message to copy", window, cx),
                     }
-                    None => inform("No assistant message to copy", window, cx),
-                }
-            }),
-            (name, _) => match command.argument_hint {
-                Some(hint) => inform(format!("Type it with its argument: /{name} {hint}"), window, cx),
-                None => inform(format!("/{name} isn't available in the desktop client yet"), window, cx),
-            },
+                })
+            }
+            (name, _) => inform(format!("/{name} isn't available in the desktop client yet"), window, cx),
         }
     }
 
@@ -113,12 +102,12 @@ impl Composer {
         request: Pending<T>,
         window: &mut Window,
         cx: &mut Context<Self>,
-        done: impl FnOnce(T, &mut Self, &mut Window, &mut Context<Self>) + 'static,
+        done: impl FnOnce(T, &mut Window, &mut App) + 'static,
     ) {
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn_in(window, async move |_, cx| {
             let result = request.await;
-            let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(value) => done(value, this, window, cx),
+            let _ = cx.update(|window, cx| match result {
+                Ok(value) => done(value, window, cx),
                 Err(error) => show_error(error, window, cx),
             });
         })

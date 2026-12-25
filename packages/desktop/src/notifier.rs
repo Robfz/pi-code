@@ -6,12 +6,14 @@ use pi_code_client::session::Session;
 
 use crate::macos;
 use crate::notifications::{AttentionLog, notice};
-use crate::store::{OverviewChanged, Store};
+use crate::store::{Connection, OverviewChanged, Store};
 
 pub struct Notifier {
     store: Entity<Store>,
     attention: AttentionLog,
     badge: usize,
+    /// The conversation the user was looking at.
+    seen: Option<String>,
 }
 
 impl Notifier {
@@ -26,12 +28,23 @@ impl Notifier {
             });
         });
         cx.subscribe(&store, |this, _, _: &OverviewChanged, cx| this.update(cx)).detach();
-        Self { store, attention: AttentionLog::default(), badge: 0 }
+        cx.observe(&store, |this, store, cx| {
+            if store.read(cx).seen() != this.seen.as_deref() {
+                this.update(cx);
+            }
+        })
+        .detach();
+        Self { store, attention: AttentionLog::default(), badge: 0, seen: None }
     }
 
     fn update(&mut self, cx: &mut Context<Self>) {
         let store = self.store.read(cx);
-        let changes = self.attention.update(&store.agents, store.seen());
+        // Without the server's list yet, every agent on it would look like news.
+        if store.connection == Connection::Connecting {
+            return;
+        }
+        self.seen = store.seen().map(str::to_owned);
+        let changes = self.attention.update(&store.agents, self.seen.as_deref());
         self.badge = changes.badge;
         macos::set_dock_badge(self.badge);
         for id in changes.raised {
@@ -45,7 +58,7 @@ impl Notifier {
                     // macOS drops the badge until the user allows notifications.
                     macos::set_dock_badge(this.badge);
                     // Seen or answered meanwhile.
-                    if this.attention.needs_attention(&id) {
+                    if this.seen.as_ref() != Some(&id) && this.attention.needs_attention(&id) {
                         cx.show_system_notification(SystemNotification {
                             tag: id.into(),
                             title: notice.title.into(),

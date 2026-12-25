@@ -17,28 +17,32 @@ mod session_dialogs;
 mod session_list;
 mod session_menu;
 mod sidebar;
-mod status;
 mod transcript;
 
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
 use gpui_kit::*;
 
 pub use dock::Dock;
 pub use extension_ui::{Notices, window_title};
 pub use header::Header;
-pub use sidebar::Sidebar;
+pub use project_picker::ProjectPicker;
+pub use sidebar::{SearchSessions, Sidebar};
 #[cfg(test)]
 pub use transcript::RENDERS;
 pub use transcript::Transcript;
 
-/// A question to the user, in the dock.
+/// Centres `content` in the column that the header, the transcript and the dock share.
+fn column(content: impl IntoElement) -> Div {
+    h_flex().w_full().justify_center().px_6().child(div().w_full().max_w(px(688.)).min_w_0().child(content))
+}
+
+/// A raised surface of the dock: the composer, or a question to the user.
 fn card(cx: &App) -> Div {
     let theme = cx.theme();
     v_flex()
         .w_full()
-        .p_4()
-        .rounded(theme.radius_lg)
+        .rounded(px(16.))
         .border_1()
         .border_color(theme.border)
         .bg(theme.popover)
@@ -59,7 +63,7 @@ fn error_text(error: SharedString, cx: &App) -> impl IntoElement + Styled + use<
 }
 
 /// Shows a failure of something the user asked for.
-fn show_error(error: impl ToString, window: &mut Window, cx: &mut App) {
+pub fn show_error(error: impl ToString, window: &mut Window, cx: &mut App) {
     window.push_notification(Notification::error(error.to_string()), cx);
 }
 

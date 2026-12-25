@@ -118,6 +118,12 @@ pub struct PendingDialog {
     pub expires_at: Option<f64>,
 }
 
+impl PendingDialog {
+    pub fn id(&self) -> Option<&str> {
+        self.request.get("id")?.as_str()
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Widget {
     pub lines: Vec<String>,

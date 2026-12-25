@@ -1,9 +1,9 @@
-//! The dialogs of the open conversation's session: rename, compact, fork and stats.
+//! The dialogs of a conversation's session: rename, compact, fork, stats, and closing during a run.
 
 use std::cell::OnceCell;
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::description_list::DescriptionList;
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -12,6 +12,7 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, Wind
 use gpui_kit::*;
 use pi_code_client::protocol::{ForkMessage, SessionStats};
 
+use super::error_text;
 use crate::format;
 use crate::session_actions::SessionActions;
 use crate::store::Store;
@@ -83,15 +84,35 @@ fn loading() -> Div {
     h_flex().gap_2().text_sm().child(Spinner::new().small()).child("Loading…")
 }
 
-fn error(message: &SharedString, cx: &App) -> Div {
-    div().text_sm().text_color(cx.theme().danger).child(message.clone())
-}
-
 fn footer(busy: bool, confirm: Button) -> DialogFooter {
     let cancel = Button::new("cancel").ghost().label("Cancel").disabled(busy);
     DialogFooter::new()
         .child(cancel.on_click(|_, window, cx| window.close_dialog(cx)))
         .child(confirm.primary())
+}
+
+/// Asks before closing a conversation whose run that stops.
+pub fn confirm_close(
+    title: &str,
+    window: &mut Window,
+    cx: &mut App,
+    close: impl Fn(&mut Window, &mut App) + 'static,
+) {
+    let title = SharedString::from(format!("Close {title}?"));
+    let close = Rc::new(close);
+    window.open_alert_dialog(cx, move |alert, _, _| {
+        let close = close.clone();
+        alert
+            .title(title.clone())
+            .description("Its run stops. The conversation stays under Past.")
+            .confirm()
+            .ok_text("Close")
+            .ok_variant(ButtonVariant::Danger)
+            .on_ok(move |_, window, cx| {
+                close(window, cx);
+                true
+            })
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -241,7 +262,7 @@ impl Render for Fork {
         let body = v_flex().gap_2().child(description(about, cx).pb_2());
         match &self.messages {
             None => body.child(loading()),
-            Some(Err(message)) => body.child(error(message, cx)),
+            Some(Err(message)) => body.child(error_text(message.clone(), cx).text_sm()),
             Some(Ok(messages)) if messages.is_empty() => {
                 body.child(description("No messages to fork from.", cx))
             }
@@ -332,7 +353,7 @@ impl Render for Stats {
                     list.item(label, value.into_any_element(), 1)
                 }))
             }
-            (None, Some(message)) => body.child(error(message, cx)),
+            (None, Some(message)) => body.child(error_text(message.clone(), cx).text_sm()),
             (None, None) => body.child(loading()),
         }
     }

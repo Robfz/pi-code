@@ -22,7 +22,7 @@ pub struct AttentionLog {
 pub struct Changes {
     /// The agents to notify about.
     pub raised: Vec<String>,
-    /// The agents whose notification is outdated.
+    /// The agents whose notification is outdated: attended to, or on screen.
     pub cleared: Vec<String>,
     /// How many agents need attention.
     pub badge: usize,
@@ -42,7 +42,9 @@ impl AttentionLog {
         if let Some(known) = &self.known {
             let raised = current.iter().filter(|(id, kind)| known.get(*id) != Some(kind));
             changes.raised = raised.map(|(id, _)| id).filter(unseen).cloned().collect();
-            changes.cleared = known.keys().filter(|id| !current.contains_key(*id)).cloned().collect();
+            // An open dialog keeps its agent's attention while the user looks at it.
+            let outdated = |id: &&String| !current.contains_key(*id) || !unseen(id);
+            changes.cleared = known.keys().filter(outdated).cloned().collect();
         }
         self.known = Some(current);
         changes
@@ -169,6 +171,8 @@ mod tests {
         assert_eq!(log.update(&raised, Some("a")), changes(&["b"], &[], 1));
         // Leaving it before the ack lands doesn't notify late.
         assert_eq!(log.update(&raised, None), changes(&[], &[], 2));
+        // Coming back withdraws what was notified, also while it still needs the user.
+        assert_eq!(log.update(&raised, Some("b")), changes(&[], &["b"], 1));
     }
 
     #[test]

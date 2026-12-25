@@ -14,7 +14,6 @@ use serde::Deserialize;
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 pub struct Harness {
-    pub url: String,
     pub api: Api,
     pub conversations: Vec<Conversation>,
     process: Child,
@@ -58,7 +57,7 @@ impl Harness {
         BufReader::new(process.stdout.take().unwrap()).read_line(&mut line).unwrap();
         let Started { url, conversations } =
             serde_json::from_str(&line).expect("the harness prints its conversations");
-        Self { api: Api::new(&url), url, conversations, process }
+        Self { api: Api::new(&url), conversations, process }
     }
 
     /// Stops the server. SIGTERM, not `Child::kill`: the script has to stop its own children.

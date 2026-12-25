@@ -1,12 +1,8 @@
 //! The composer, typed into and clicked in the headless window, against a real server with fake pi.
 
 use std::fs;
-use std::io::{self, BufRead as _, BufReader, Cursor, Read as _, Write as _};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::io::Cursor;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
@@ -18,82 +14,14 @@ use gpui_kit::{
     VisualTestContext, point, px,
 };
 use image::{DynamicImage, RgbImage};
-use pi_code_client::api::Api;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use super::harness::Harness;
-use super::{TIMEOUT, open_window, open_window_on, run_until, select, send_prompt};
+use super::proxy::Proxy;
+use super::{is_running, open_window, open_window_on, press, run_until, select, shows, type_text, wait};
 use crate::drafts::Draft;
 use crate::store::Store;
 use crate::views::RENDERS;
-
-/// Passes requests on to the server, and keeps the pi commands among them.
-struct Recorder {
-    api: Api,
-    commands: Arc<Mutex<Vec<Value>>>,
-}
-
-impl Recorder {
-    fn new(harness: &Harness) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap().to_string();
-        let server = harness.api.base().trim_start_matches("http://").to_owned();
-        let api = Api::new(&format!("http://{address}"));
-        let commands: Arc<Mutex<Vec<Value>>> = Arc::default();
-        let recorded = commands.clone();
-        thread::spawn(move || {
-            for client in listener.incoming().map_while(Result::ok) {
-                let (address, server, recorded) = (address.clone(), server.clone(), recorded.clone());
-                thread::spawn(move || pass_on(client, &address, &server, &recorded));
-            }
-        });
-        Self { api, commands }
-    }
-
-    /// The commands sent so far, in order, without queries.
-    fn commands(&self) -> Vec<Value> {
-        self.commands.lock().unwrap().clone()
-    }
-}
-
-/// Passes one request to the server, under the server's own address: it refuses others.
-fn pass_on(mut client: TcpStream, address: &str, server: &str, recorded: &Mutex<Vec<Value>>) {
-    let mut reader = BufReader::new(client.try_clone().unwrap());
-    let (mut head, mut length) = (String::new(), 0);
-    while !head.ends_with("\r\n\r\n") {
-        let start = head.len();
-        if reader.read_line(&mut head).unwrap_or(0) == 0 {
-            return;
-        }
-        if let Some(value) = head[start..].to_lowercase().strip_prefix("content-length:") {
-            length = value.trim().parse().unwrap();
-        }
-    }
-    let mut body = vec![0; length];
-    reader.read_exact(&mut body).unwrap();
-    if head.lines().next().unwrap().contains("/rpc ") {
-        let command: Value = serde_json::from_slice(&body).unwrap();
-        if !command["type"].as_str().unwrap().starts_with("get_") {
-            recorded.lock().unwrap().push(command);
-        }
-    }
-    let mut server_side = TcpStream::connect(server).unwrap();
-    server_side.write_all(head.replace(address, server).as_bytes()).unwrap();
-    server_side.write_all(&body).unwrap();
-    // Ends with either side.
-    let _ = io::copy(&mut server_side, &mut client);
-    let _ = client.shutdown(Shutdown::Both);
-}
-
-fn type_text(cx: &mut VisualTestContext, text: &str) {
-    cx.update(|window, cx| window.input(text, cx));
-    cx.run_until_parked();
-}
-
-fn press(cx: &mut VisualTestContext, key: &str) {
-    cx.update(|window, cx| window.press(key, cx));
-    cx.run_until_parked();
-}
 
 fn click(cx: &mut VisualTestContext, id: &'static str) {
     cx.update(|window, cx| {
@@ -101,28 +29,6 @@ fn click(cx: &mut VisualTestContext, id: &'static str) {
         window.click(id, cx);
     });
     cx.run_until_parked();
-}
-
-/// Whether a control with the accessible name is on screen.
-fn shows(cx: &mut VisualTestContext, label: &str) -> bool {
-    cx.update(|window, cx| {
-        window.render_frame(cx);
-        window.try_find_by_label(label).is_some()
-    })
-}
-
-/// Runs the app until `done`.
-fn wait(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext) -> bool) {
-    let start = Instant::now();
-    loop {
-        cx.run_until_parked();
-        if done(cx) {
-            return;
-        }
-        assert!(start.elapsed() < TIMEOUT, "timed out");
-        thread::sleep(Duration::from_millis(5));
-        cx.executor().advance_clock(Duration::from_millis(16));
-    }
 }
 
 /// The open conversation's draft.
@@ -147,10 +53,6 @@ fn text(store: &Entity<Store>, cx: &mut VisualTestContext) -> String {
     shown
 }
 
-fn is_running(store: &Store) -> bool {
-    store.session().is_some_and(|session| session.live.run.active)
-}
-
 fn png() -> Vec<u8> {
     let mut bytes = Vec::new();
     let image = DynamicImage::from(RgbImage::from_pixel(8, 4, image::Rgb([200, 30, 30])));
@@ -167,8 +69,8 @@ fn paste_image(cx: &mut VisualTestContext) {
 #[gpui::test]
 fn a_run_is_steered_queued_on_and_taken_back(cx: &mut TestAppContext) {
     let harness = Harness::start(&["dev/composer.jsonl"]);
-    let recorder = Recorder::new(&harness);
-    let (store, cx) = open_window_on(recorder.api.clone(), cx);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
     // Opening the conversation focuses the input.
     select(&store, cx, harness.conversations[0].id());
 
@@ -203,7 +105,7 @@ fn a_run_is_steered_queued_on_and_taken_back(cx: &mut TestAppContext) {
         json!({ "type": "clear_queue" }),
         json!({ "type": "abort" }),
     ];
-    assert_eq!(recorder.commands(), sent);
+    assert_eq!(proxy.commands(), sent);
 }
 
 #[gpui::test]
@@ -249,9 +151,9 @@ fn runs_are_stopped_and_their_prompts_recalled(cx: &mut TestAppContext) {
 #[gpui::test]
 fn images_are_pasted_dropped_and_picked(cx: &mut TestAppContext) {
     let harness = Harness::start(&["dev/composer.jsonl"]);
-    let recorder = Recorder::new(&harness);
+    let proxy = Proxy::new(&harness);
     let conversation = &harness.conversations[0];
-    let (store, cx) = open_window_on(recorder.api.clone(), cx);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
     select(&store, cx, conversation.id());
     let file = Path::new(&conversation.cwd).join("shot.png");
     fs::write(&file, png()).unwrap();
@@ -275,7 +177,7 @@ fn images_are_pasted_dropped_and_picked(cx: &mut TestAppContext) {
     assert!(draft(&store, cx).attachments.is_empty());
     let image = json!({ "type": "image", "data": BASE64_STANDARD.encode(png()), "mimeType": "image/png" });
     let prompt = json!({ "type": "prompt", "message": "What is this?", "images": [image, image, image] });
-    assert_eq!(recorder.commands(), [prompt]);
+    assert_eq!(proxy.commands(), [prompt]);
 }
 
 #[gpui::test]
@@ -324,8 +226,8 @@ fn each_conversation_has_its_draft(cx: &mut TestAppContext) {
 #[gpui::test]
 fn commands_and_files_are_completed(cx: &mut TestAppContext) {
     let harness = Harness::start(&["dev/composer.jsonl"]);
-    let recorder = Recorder::new(&harness);
-    let (store, cx) = open_window_on(recorder.api.clone(), cx);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
     select(&store, cx, harness.conversations[0].id());
 
     type_text(cx, "/rev");
@@ -353,38 +255,20 @@ fn commands_and_files_are_completed(cx: &mut TestAppContext) {
     press(cx, "enter");
     assert_eq!(text(&store, cx), "");
     assert_eq!(cx.update(|window, cx| window.notifications(cx).len()), 2, "/quit ran");
-    assert!(recorder.commands().is_empty());
+    assert!(proxy.commands().is_empty());
 }
 
 #[gpui::test]
 fn a_bash_command_runs(cx: &mut TestAppContext) {
     let harness = Harness::start(&["bash-command"]);
-    let recorder = Recorder::new(&harness);
-    let (store, cx) = open_window_on(recorder.api.clone(), cx);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
     select(&store, cx, harness.conversations[0].id());
     type_text(cx, "!!pwd");
     press(cx, "enter");
-    wait(cx, |_| !recorder.commands().is_empty());
+    wait(cx, |_| !proxy.commands().is_empty());
     let bash = json!({ "type": "bash", "command": "pwd", "excludeFromContext": true });
-    assert_eq!(recorder.commands(), [bash]);
-}
-
-#[gpui::test]
-fn an_extension_sets_the_text_once(cx: &mut TestAppContext) {
-    let harness = Harness::start(&["extension-dialog", "short-answer"]);
-    let [id, other] = [0, 1].map(|i| harness.conversations[i].id());
-    let (store, cx) = open_window(&harness, cx);
-    select(&store, cx, id);
-    type_text(cx, "mine");
-    send_prompt(&store, cx, id);
-    wait(cx, |cx| draft(&store, cx).text == "s0 editor text");
-    assert_eq!(text(&store, cx), "s0 editor text");
-    press(cx, "secondary-a");
-    type_text(cx, "mine again");
-    // Its new snapshot still has the request.
-    select(&store, cx, other);
-    select(&store, cx, id);
-    assert_eq!(text(&store, cx), "mine again");
+    assert_eq!(proxy.commands(), [bash]);
 }
 
 #[gpui::test]

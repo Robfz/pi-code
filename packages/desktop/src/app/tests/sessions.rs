@@ -1,31 +1,14 @@
 //! Starting, resuming, searching and closing conversations from the sidebar, and notifications.
 
 use std::fs;
-use std::thread;
-use std::time::{Duration, Instant};
 
 use futures_lite::future::block_on;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
+use gpui_kit::test::{TestEventExt as _, TestQueryExt as _};
 use gpui_kit::{MouseButton, Role, SystemNotificationResponse, TestAppContext, VisualTestContext};
 
 use super::harness::Harness;
-use super::{TIMEOUT, attention, open_window, run_until, select, send_prompt};
-
-/// Runs the app until `ready`, asked after each frame.
-fn wait(cx: &mut VisualTestContext, mut ready: impl FnMut(&mut VisualTestContext) -> bool) {
-    let start = Instant::now();
-    loop {
-        cx.run_until_parked();
-        cx.update(|window, cx| window.render_frame(cx));
-        if ready(cx) {
-            return;
-        }
-        assert!(start.elapsed() < TIMEOUT, "timed out; rows: {:?}", rows(cx));
-        thread::sleep(Duration::from_millis(5));
-        cx.executor().advance_clock(Duration::from_millis(50));
-    }
-}
+use super::{attention, open_window, press, run_until, select, send_prompt, shows, type_text, wait};
 
 /// The accessible names of the sidebar's rows: title, place and status.
 fn rows(cx: &mut VisualTestContext) -> Vec<String> {
@@ -33,17 +16,14 @@ fn rows(cx: &mut VisualTestContext) -> Vec<String> {
     rows.iter().filter_map(|row| Some(row.label()?.to_string())).collect()
 }
 
-fn wait_for_rows(cx: &mut VisualTestContext, expected: &[&str]) {
+#[track_caller]
+pub fn wait_for_rows(cx: &mut VisualTestContext, expected: &[&str]) {
     wait(cx, |cx| rows(cx) == expected);
 }
 
-fn is_shown(cx: &mut VisualTestContext, label: &str) -> bool {
-    cx.update(|window, _| !window.find_all_by_label(label).is_empty())
-}
-
 /// Clicks the last element named `label` once there is one: a dialog's come after the sidebar's.
-fn click(cx: &mut VisualTestContext, label: &str) {
-    wait(cx, |cx| is_shown(cx, label));
+pub fn click(cx: &mut VisualTestContext, label: &str) {
+    wait(cx, |cx| shows(cx, label));
     cx.update(|window, cx| {
         let position = window.find_all_by_label(label).last().unwrap().bounds().center();
         window.pointer_move(position, None, cx);
@@ -52,15 +32,7 @@ fn click(cx: &mut VisualTestContext, label: &str) {
     });
 }
 
-fn press(cx: &mut VisualTestContext, key: &str) {
-    cx.update(|window, cx| window.press(key, cx));
-}
-
-fn input(cx: &mut VisualTestContext, text: &str) {
-    cx.update(|window, cx| window.input(text, cx));
-}
-
-fn has_dialog(cx: &mut VisualTestContext) -> bool {
+pub fn has_dialog(cx: &mut VisualTestContext) -> bool {
     cx.update(|window, cx| window.has_active_dialog(cx))
 }
 
@@ -69,7 +41,7 @@ fn a_known_project_starts_a_conversation(cx: &mut TestAppContext) {
     let harness = Harness::start(&["past-session"]);
     let (store, cx) = open_window(&harness, cx);
     click(cx, "New conversation");
-    wait(cx, |cx| is_shown(cx, "p-1"));
+    wait(cx, |cx| shows(cx, "p-1"));
     press(cx, "enter");
     run_until(&store, cx, |store| store.session().is_some_and(|s| s.agent.status == "ready"));
     store.read_with(cx, |store, _| {
@@ -88,26 +60,26 @@ fn a_typed_path_is_completed(cx: &mut TestAppContext) {
     click(cx, "New conversation");
     wait(cx, has_dialog);
 
-    input(cx, "~/nothing-here");
-    wait(cx, |cx| is_shown(cx, "Start in ~/nothing-here"));
+    type_text(cx, "~/nothing-here");
+    wait(cx, |cx| shows(cx, "Start in ~/nothing-here"));
     press(cx, "enter");
-    wait(cx, |cx| is_shown(cx, "Can't resolve ~/nothing-here: pick a folder from the list."));
+    wait(cx, |cx| shows(cx, "Can't resolve ~/nothing-here: pick a folder from the list."));
     press(cx, "cmd-a");
-    input(cx, "/outside");
+    type_text(cx, "/outside");
     press(cx, "enter");
     let refusal = block_on(harness.api.open_agent("/outside")).unwrap_err().to_string();
-    wait(cx, |cx| is_shown(cx, &refusal));
+    wait(cx, |cx| shows(cx, &refusal));
     assert!(has_dialog(cx));
 
     // The first folder follows the row that starts in the path as typed.
     press(cx, "cmd-a");
-    input(cx, "~/proj");
-    wait(cx, |cx| is_shown(cx, "projects"));
+    type_text(cx, "~/proj");
+    wait(cx, |cx| shows(cx, "projects"));
     press(cx, "down");
     press(cx, "enter");
-    wait(cx, |cx| is_shown(cx, &format!("Start in {projects}")));
-    input(cx, "p-1");
-    wait(cx, |cx| is_shown(cx, &format!("Start in {cwd}")));
+    wait(cx, |cx| shows(cx, &format!("Start in {projects}")));
+    type_text(cx, "p-1");
+    wait(cx, |cx| shows(cx, &format!("Start in {cwd}")));
     press(cx, "enter");
     run_until(&store, cx, |store| store.session().is_some_and(|s| s.agent.cwd == *cwd));
     assert!(!has_dialog(cx));
@@ -119,7 +91,7 @@ fn a_folders_arrow_starts_in_it(cx: &mut TestAppContext) {
     let (store, cx) = open_window(&harness, cx);
     click(cx, "New conversation");
     wait(cx, has_dialog);
-    input(cx, "~/projects/");
+    type_text(cx, "~/projects/");
     click(cx, "Start in p-1");
     run_until(&store, cx, |store| store.session().is_some());
     store.read_with(cx, |store, _| {
@@ -180,13 +152,13 @@ fn search_finds_folders_and_titles(cx: &mut TestAppContext) {
     wait_for_rows(cx, &all);
 
     click(cx, "Search");
-    input(cx, "PROJECTS/p-1");
+    type_text(cx, "PROJECTS/p-1");
     wait_for_rows(cx, &all[2..]);
     press(cx, "cmd-a");
-    input(cx, "walk me");
+    type_text(cx, "walk me");
     wait_for_rows(cx, &all[1..]);
     press(cx, "cmd-a");
-    input(cx, "nothing like it");
+    type_text(cx, "nothing like it");
     wait_for_rows(cx, &[]);
     press(cx, "escape");
     wait_for_rows(cx, &all);

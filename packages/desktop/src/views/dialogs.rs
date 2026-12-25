@@ -4,8 +4,6 @@
 //! removes it from the store. The server also resolves expired dialogs, so one whose countdown is
 //! at 0 stays until then: this machine's clock may be off.
 
-use std::collections::HashSet;
-
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::notification::Notification;
@@ -18,9 +16,10 @@ use gpui_kit::*;
 use pi_code_client::api::DialogAnswer;
 use pi_code_client::live::PendingDialog;
 
-use super::card;
 use super::clock::{countdown, next_second};
 use super::linkify::linkified;
+use super::{card, show_error};
+use crate::conversation::Conversation;
 use crate::store::Store;
 
 fn text(dialog: &PendingDialog, key: &str) -> SharedString {
@@ -31,29 +30,29 @@ fn text(dialog: &PendingDialog, key: &str) -> SharedString {
 pub struct Dialogs {
     store: Entity<Store>,
     shown: Option<Entity<Dialog>>,
-    /// Ids of dialogs answered here that the server hasn't resolved yet.
-    answered: HashSet<SharedString>,
-    /// What had the focus before the dialogs took it.
-    previous_focus: Option<FocusHandle>,
 }
 
 impl Dialogs {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe_in(&store, window, |this, _, window, cx| this.sync(window, cx)).detach();
-        Self { store, shown: None, answered: HashSet::new(), previous_focus: None }
+        Self { store, shown: None }
+    }
+
+    /// Focuses the dialog, if there is one.
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        if let Some(shown) = &self.shown {
+            shown.update(cx, |shown, cx| shown.focus_body(window, cx));
+        }
     }
 
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let session = self.store.read(cx).session();
-        let pending = session.map(|s| s.live.dialogs.as_slice()).unwrap_or_default();
-        let ids: Vec<SharedString> = pending.iter().map(|dialog| text(dialog, "id")).collect();
-        self.answered.retain(|id| ids.contains(id));
-        let mut waiting = ids.iter().zip(pending).filter(|(id, _)| !self.answered.contains(*id));
+        let conversation = self.store.read(cx).conversation.as_ref();
+        let mut waiting = conversation.into_iter().flat_map(Conversation::waiting_dialogs);
         let next = waiting.next();
         let more = waiting.count();
 
         if let Some(shown) = &self.shown {
-            if next.is_some_and(|(id, _)| *id == shown.read(cx).id) {
+            if next.is_some_and(|dialog| dialog.id() == Some(shown.read(cx).id.as_ref())) {
                 shown.update(cx, |shown, cx| {
                     if shown.more != more {
                         shown.more = more;
@@ -62,31 +61,15 @@ impl Dialogs {
                 });
                 return;
             }
-        } else if next.is_some() {
-            self.previous_focus = window.focused(cx);
-        } else {
+        } else if next.is_none() {
             return;
         }
 
-        if let (Some((_, dialog)), Some(session)) = (next, session) {
-            let (agent, dialog) = (session.agent.id.clone(), dialog.clone());
+        let next = next.cloned().zip(conversation.map(|conversation| conversation.agent_id.clone()));
+        self.shown = next.map(|(dialog, agent)| {
             let store = self.store.clone();
-            let shown = cx.new(|cx| Dialog::new(store, agent, &dialog, more, window, cx));
-            cx.subscribe_in(&shown, window, |this, shown, _: &Answered, window, cx| {
-                this.answered.insert(shown.read(cx).id.clone());
-                this.sync(window, cx);
-            })
-            .detach();
-            self.shown = Some(shown);
-        } else if let Some(shown) = self.shown.take() {
-            let previous = self.previous_focus.take();
-            if shown.read(cx).focus.contains_focused(window, cx) {
-                match previous {
-                    Some(previous) => previous.focus(window, cx),
-                    None => window.blur(cx),
-                }
-            }
-        }
+            cx.new(|cx| Dialog::new(store, agent, &dialog, more, window, cx))
+        });
         cx.notify();
     }
 }
@@ -96,9 +79,6 @@ impl Render for Dialogs {
         div().children(self.shown.clone().map(|shown| div().pb_2().child(shown)))
     }
 }
-
-/// The server has the answer, or no longer waits for one.
-struct Answered;
 
 enum Body {
     Select { options: Vec<(SharedString, FocusHandle)>, scroll: ScrollHandle },
@@ -122,8 +102,6 @@ struct Dialog {
     focus: FocusHandle,
     tick: Option<Task<()>>,
 }
-
-impl EventEmitter<Answered> for Dialog {}
 
 impl Dialog {
     fn new(
@@ -186,7 +164,11 @@ impl Dialog {
         this
     }
 
+    /// A modal dialog keeps the focus.
     fn focus_body(&self, window: &mut Window, cx: &mut App) {
+        if window.has_active_dialog(cx) {
+            return;
+        }
         let target = match &self.body {
             Body::Select { options, .. } => options.first().map_or(&self.focus, |(_, focus)| focus).clone(),
             Body::Confirm { no, .. } => no.clone(),
@@ -222,12 +204,13 @@ impl Dialog {
                     Some(_) if gone => {
                         window.push_notification(Notification::info("This dialog is no longer pending"), cx)
                     }
-                    Some(error) => window.push_notification(Notification::error(error.to_string()), cx),
+                    Some(error) => show_error(error, window, cx),
                     None => {}
                 }
                 let _ = this.update(cx, |this, cx| {
                     if error.is_none() || gone {
-                        cx.emit(Answered);
+                        let id = this.id.to_string();
+                        this.store.update(cx, |store, cx| store.dialog_answered(id, cx));
                     } else {
                         this.busy = false;
                         cx.notify();
@@ -441,6 +424,7 @@ impl Render for Dialog {
             .test_support()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::on_key_down))
+            .p_4()
             .gap_3()
             .child(self.render_header(cx))
             .child(self.render_body(window, cx))

@@ -1,12 +1,11 @@
 //! The conversations as the sidebar lists them: a port of the web's `sidebar-model.ts`,
-//! `sidebar-list.ts`, `agent-status.ts`, `recency.ts` and `time.ts`.
+//! `sidebar-list.ts`, `agent-status.ts` and `recency.ts`.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use gpui_kit::SharedString;
 use jiff::Timestamp;
-use jiff::tz::TimeZone;
 use pi_code_client::protocol::{AgentInfo, RepoLayout, SessionSummary};
 
 use crate::store::conversation_title;
@@ -23,12 +22,13 @@ pub enum Status {
 }
 
 impl Status {
-    fn of(agent: Option<&AgentInfo>) -> Self {
+    /// `working` is what the open conversation knows of its run ahead of the agent's own state.
+    pub fn of(agent: Option<&AgentInfo>, working: bool) -> Self {
         let Some(agent) = agent else { return Self::Closed };
         match (agent.attention.as_str(), agent.status.as_str()) {
             ("input", _) | (_, "awaiting_trust") => Self::Input,
             (_, "starting") => Self::Working,
-            _ if agent.is_streaming => Self::Working,
+            _ if working || agent.is_streaming => Self::Working,
             ("failed", _) => Self::Failed,
             ("finished", _) => Self::Finished,
             (_, "exited") => Self::Closed,
@@ -129,7 +129,7 @@ impl Overview {
             let path = project_path(cwd, layout.as_ref());
             let ambiguous = projects.get(base_name(path)).is_some_and(|paths| paths.len() > 1);
             let project = if ambiguous { folder(path) } else { base_name(path).into() };
-            let status = Status::of(agent);
+            let status = Status::of(agent, false);
             let checkout = branches
                 .get(cwd)
                 .cloned()
@@ -181,42 +181,13 @@ pub fn base_name(path: &str) -> &str {
 }
 
 /// The repo of a checkout, else the folder itself.
-fn project_path<'a>(cwd: &'a str, layout: Option<&'a RepoLayout>) -> &'a str {
+pub fn project_path<'a>(cwd: &'a str, layout: Option<&'a RepoLayout>) -> &'a str {
     layout.map_or(cwd, |layout| &layout.repo)
 }
 
 /// A checkout's folder name, or `main` when it is the repo's own folder.
 pub fn checkout_name(layout: &RepoLayout, cwd: &str) -> String {
     if layout.repo == cwd { "main".into() } else { base_name(cwd).into() }
-}
-
-pub fn now() -> i64 {
-    Timestamp::now().as_millisecond()
-}
-
-/// "just now", "5m ago", "3h ago", "2d ago", then a date. Both are epoch ms.
-pub fn relative_time(then: i64, now: i64) -> String {
-    let round = |value: i64, unit: i64| (value + unit / 2) / unit;
-    let seconds = round((now - then).max(0), 1000);
-    if seconds < 45 {
-        return "just now".into();
-    }
-    let minutes = round(seconds, 60);
-    if minutes < 60 {
-        return format!("{minutes}m ago");
-    }
-    let hours = round(minutes, 60);
-    if hours < 24 {
-        return format!("{hours}h ago");
-    }
-    let days = round(hours, 24);
-    if days < 7 {
-        return format!("{days}d ago");
-    }
-    let date = |ms| Timestamp::from_millisecond(ms).unwrap_or_default().to_zoned_datetime(TimeZone::system());
-    let (then, now) = (date(then), date(now));
-    let format = if then.year() == now.year() { "%b %-d" } else { "%b %-d, %Y" };
-    then.strftime(format).to_string()
 }
 
 #[cfg(test)]
@@ -288,18 +259,5 @@ mod tests {
         assert_eq!(row("main").place, "main · app");
         assert_eq!(row("tree").place, "fix · app");
         assert!(row("main").openable && !row("tree").openable);
-    }
-
-    #[test]
-    fn relative_times() {
-        let now = "2026-06-15T12:00:00Z".parse::<Timestamp>().unwrap().as_millisecond();
-        let ago = |seconds: i64| relative_time(now - seconds * 1000, now);
-        assert_eq!(ago(-5), "just now");
-        assert_eq!(ago(44), "just now");
-        assert_eq!(ago(45), "1m ago");
-        assert_eq!(ago(90 * 60), "2h ago");
-        assert_eq!(ago(36 * 3600), "2d ago");
-        assert_eq!(ago(10 * 86400), "Jun 5");
-        assert_eq!(ago(300 * 86400), "Aug 19, 2025");
     }
 }

@@ -13,7 +13,9 @@ use gpui_kit::component::attachment::{
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::api::{Pending, RPC_BODY_LIMIT, StreamingBehavior};
@@ -21,9 +23,12 @@ use pi_code_client::session::Session;
 use pi_code_client::user_message::prompt_history;
 
 use self::completion::Completion;
-use super::show_error;
+use super::context_meter::ContextMeter;
+use super::model_picker::ModelPicker;
+use super::{card, show_error};
 use crate::attachments::{Attachment, Content, Source, compose_prompt};
 use crate::drafts::{Drafts, Replaced};
+use crate::session_actions::SessionActions;
 use crate::slash::{Bash, find_builtin, parse_bash, parse_slash};
 use crate::store::Store;
 
@@ -40,6 +45,8 @@ pub struct Composer {
     /// The conversation whose draft the input shows.
     agent: Option<String>,
     completion: Completion,
+    context_meter: Entity<ContextMeter>,
+    model_picker: Entity<ModelPicker>,
     /// The conversation whose run is being stopped.
     stopping: Option<String>,
 }
@@ -64,8 +71,16 @@ impl Composer {
         })
         .detach();
         cx.observe(&input, |this, _, cx| this.on_input(cx)).detach();
-        let mut this =
-            Self { store, drafts, input, agent: None, completion: Completion::default(), stopping: None };
+        let mut this = Self {
+            context_meter: cx.new(|cx| ContextMeter::new(store.clone(), cx)),
+            model_picker: cx.new(|cx| ModelPicker::new(store.clone(), cx)),
+            store,
+            drafts,
+            input,
+            agent: None,
+            completion: Completion::default(),
+            stopping: None,
+        };
         this.sync(this.store.clone(), window, cx);
         this
     }
@@ -105,7 +120,17 @@ impl Composer {
         cx.notify();
     }
 
-    /// Puts the conversation's draft in the input, and focuses it.
+    pub fn focus(&self, window: &mut Window, cx: &mut App) {
+        self.input.update(cx, |input, cx| input.focus(window, cx));
+    }
+
+    /// The open conversation's commands.
+    fn actions(&self) -> Option<SessionActions> {
+        Some(SessionActions { store: self.store.clone(), agent_id: self.agent.clone()? })
+    }
+
+    /// Puts the conversation's draft in the input, and focuses it unless a question or a modal
+    /// dialog has the focus.
     fn show_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(agent) = &self.agent else { return };
         let draft = self.drafts.read(cx).get(agent);
@@ -113,8 +138,10 @@ impl Composer {
         self.input.update(cx, |input, cx| {
             input.set_value(text, window, cx);
             input.set_selected_range(selection, cx);
-            input.focus(window, cx);
         });
+        if !self.store.read(cx).is_asking() && !window.has_active_dialog(cx) {
+            self.focus(window, cx);
+        }
         self.completion.close();
         cx.notify();
     }
@@ -211,18 +238,15 @@ impl Composer {
     }
 
     fn stop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(agent) = self.agent.clone().filter(|agent| self.stopping.as_ref() != Some(agent)) else {
+        let Some(actions) = self.actions().filter(|a| self.stopping.as_ref() != Some(&a.agent_id)) else {
             return;
         };
-        let request = self.store.read(cx).api.abort(&agent);
-        self.stopping = Some(agent);
-        cx.spawn_in(window, async move |this, cx| {
-            let result = request.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+        let stopped = actions.stop_run(window, cx);
+        self.stopping = Some(actions.agent_id);
+        cx.spawn(async move |this, cx| {
+            stopped.await;
+            let _ = this.update(cx, |this, cx| {
                 this.stopping = None;
-                if let Err(error) = result {
-                    show_error(error, window, cx);
-                }
                 cx.notify();
             });
         })
@@ -380,7 +404,9 @@ impl Composer {
                     .disabled(!self.is_ready(cx))
                     .on_click(cx.listener(|this, _, window, cx| this.pick_files(window, cx))),
             )
-            .child(div().flex_1())
+            // Gives up its spare room before the model's name is cut.
+            .child(div().flex_1().flex_shrink_0().child(self.context_meter.clone()))
+            .child(div().min_w_0().child(self.model_picker.clone()))
             .when(!running, |row| row.child(send("send", "Send")))
             .when(running && !self.has_draft(cx), |row| {
                 let stopping = self.stopping.is_some() && self.stopping == self.agent;
@@ -432,31 +458,30 @@ impl Render for Composer {
             .on_paste(move |item, window, cx| {
                 composer.update(cx, |this, cx| this.on_paste(item, window, cx)).unwrap_or_default()
             });
+        // On the input alone: the model picker in the controls has its own field and keys.
+        let input = div()
+            .px_1()
+            .pt_1()
+            .key_context(CONTEXT)
+            .capture_action(cx.listener(Self::on_enter))
+            .capture_action(cx.listener(|this, _: &QueueMessage, window, cx| {
+                cx.stop_propagation();
+                this.submit(true, window, cx);
+            }))
+            .capture_action(cx.listener(Self::on_tab))
+            .capture_action(cx.listener(|_, _: &OutdentInline, window, cx| {
+                cx.stop_propagation();
+                window.focus_prev(cx);
+            }))
+            .capture_action(cx.listener(Self::on_escape))
+            .capture_action(cx.listener(|this, _: &MoveUp, window, cx| this.on_arrow(true, window, cx)))
+            .capture_action(cx.listener(|this, _: &MoveDown, window, cx| this.on_arrow(false, window, cx)))
+            .child(input);
         root.when(self.is_completing(window, cx), |root| root.child(self.render_completions(cx))).child(
-            v_flex()
-                .key_context(CONTEXT)
-                .capture_action(cx.listener(Self::on_enter))
-                .capture_action(cx.listener(|this, _: &QueueMessage, window, cx| {
-                    cx.stop_propagation();
-                    this.submit(true, window, cx);
-                }))
-                .capture_action(cx.listener(Self::on_tab))
-                .capture_action(cx.listener(|_, _: &OutdentInline, window, cx| {
-                    cx.stop_propagation();
-                    window.focus_prev(cx);
-                }))
-                .capture_action(cx.listener(Self::on_escape))
-                .capture_action(cx.listener(|this, _: &MoveUp, window, cx| this.on_arrow(true, window, cx)))
-                .capture_action(
-                    cx.listener(|this, _: &MoveDown, window, cx| this.on_arrow(false, window, cx)),
-                )
-                .rounded_2xl()
-                .border_1()
-                .border_color(if focused { theme.ring } else { theme.border })
-                .bg(theme.popover)
-                .shadow_lg()
+            card(cx)
+                .when(focused, |card| card.border_color(theme.ring))
                 .when(!attachments.is_empty(), |card| card.child(self.render_attachments(attachments, cx)))
-                .child(div().px_1().pt_1().child(input))
+                .child(input)
                 .child(self.render_controls(cx)),
         )
     }

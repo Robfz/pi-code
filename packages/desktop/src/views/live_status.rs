@@ -48,9 +48,10 @@ fn run_error(session: &Session) -> Option<SharedString> {
     (!shown).then(|| error.clone().into())
 }
 
-/// Three dots lit in turn, one a second: a continuous animation would redraw the window at the
-/// display's rate for as long as the agent works.
-fn working_dots(second: u64, cx: &App) -> impl IntoElement {
+/// Three dots lit in turn, one a second since `at`: a continuous animation would redraw the window
+/// at the display's rate for as long as the agent works. The view showing them ticks (`next_second`).
+pub fn working_dots(at: f64, cx: &App) -> impl IntoElement + use<> {
+    let second = ((now_ms() - at) / 1000.).max(0.) as u64;
     let color = cx.theme().info;
     h_flex().flex_none().gap_0p5().children((0..3).map(|dot| {
         let opacity = if second % 3 == dot { 1. } else { 0.4 };
@@ -84,7 +85,7 @@ impl Render for LiveStatus {
                 .gap_3()
                 .text_sm()
                 .text_color(muted)
-                .child(working_dots(((now_ms() - since) / 1000.).max(0.) as u64, cx))
+                .child(working_dots(since, cx))
                 .child(div().min_w_0().truncate().child(activity))
                 .children(retry_at.filter(|at| seconds_left(*at) > 0).map(|at| countdown(at, cx)))
                 .children(started_at.map(|at| div().flex_none().ml_auto().text_xs().child(elapsed(at))))

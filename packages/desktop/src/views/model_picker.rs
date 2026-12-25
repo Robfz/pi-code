@@ -65,9 +65,10 @@ impl ModelPicker {
         Self { store, menu: None }
     }
 
-    fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let agent_id = self.store.read(cx).session().map(|s| s.agent.id.clone());
-        self.menu = agent_id.filter(|_| open).map(|agent_id| {
+    /// Opens the popover, which takes the focus as it is rendered, unless pi takes no commands.
+    pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let session = self.store.read(cx).session().filter(|session| session.is_ready());
+        self.menu = session.map(|session| session.agent.id.clone()).map(|agent_id| {
             let actions = SessionActions { store: self.store.clone(), agent_id };
             let menu = cx.new(|cx| ModelMenu::new(actions, window, cx));
             cx.subscribe(&menu, |this, _, _: &DismissEvent, cx| {
@@ -75,10 +76,21 @@ impl ModelPicker {
                 cx.notify();
             })
             .detach();
-            menu.focus_handle(cx).focus(window, cx);
             menu
         });
         cx.notify();
+    }
+
+    /// Follows the popover, opened or closed by the user.
+    fn toggled(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !open {
+            self.menu = None;
+            return cx.notify();
+        }
+        self.open(window, cx);
+        if let Some(menu) = &self.menu {
+            menu.focus_handle(cx).focus(window, cx);
+        }
     }
 }
 
@@ -120,9 +132,11 @@ impl Render for ModelPicker {
             .trigger(trigger)
             .open(self.menu.is_some())
             .on_open_change(move |open, window, cx| {
-                this.update(cx, |this, cx| this.set_open(*open, window, cx));
+                this.update(cx, |this, cx| this.toggled(*open, window, cx));
             })
-            .when_some(self.menu.clone(), |popover, menu| popover.content(move |_, _, _| menu.clone()))
+            .when_some(self.menu.clone(), |popover, menu| {
+                popover.track_focus(&menu.focus_handle(cx)).content(move |_, _, _| menu.clone())
+            })
             .w(px(320.))
             .p_0()
             .overflow_hidden()

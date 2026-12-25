@@ -16,8 +16,10 @@ use gpui_kit::*;
 use pi_code_client::api::{Api, ApiError};
 use pi_code_client::protocol::{AgentInfo, DirSuggestion, ProjectSummary};
 
+use super::clock::now_ms;
 use super::error_text;
-use crate::overview::{self, Recency, base_name, checkout_name, relative_time};
+use crate::format::relative_time;
+use crate::overview::{Recency, base_name, checkout_name};
 use crate::store::Store;
 
 const COMPLETION_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -47,7 +49,17 @@ enum Choice {
 }
 
 impl ProjectPicker {
-    pub fn open(store: Entity<Store>, window: &mut Window, cx: &mut App) {
+    /// The button that opens it.
+    pub fn button(id: &'static str, store: Entity<Store>) -> Button {
+        Button::new(id)
+            .outline()
+            .small()
+            .icon(IconName::Plus)
+            .label("New conversation")
+            .on_click(move |_, window, cx| Self::open(store.clone(), window, cx))
+    }
+
+    fn open(store: Entity<Store>, window: &mut Window, cx: &mut App) {
         let picker = cx.new(|cx| Self::new(store, window, cx));
         let focus = Cell::new(true);
         let id = window.open_dialog(cx, {
@@ -237,7 +249,7 @@ impl ProjectPicker {
                 let count = project.session_count;
                 let item = CommandItem::new().label(label.clone()).disabled(disabled || missing);
                 item.child(move |_, cx| {
-                    let time = relative_time(recency.at, overview::now());
+                    let time = relative_time(recency.at, now_ms());
                     let state = if missing { "missing · " } else { "" };
                     row(IconName::FolderOpen, label.clone(), path.clone(), cx)
                         .child(detail(format!("{state}{count} · {time}"), cx))

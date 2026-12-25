@@ -1,12 +1,13 @@
 //! The window: conversations on the left, one conversation on the right.
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, Theme, h_flex, v_flex};
 use gpui_kit::*;
 use pi_code_client::api::Api;
 
 use crate::notifier::Notifier;
 use crate::store::Store;
-use crate::views::{Dock, Header, Notices, Sidebar, Transcript, window_title};
+use crate::views::{Dock, Header, Notices, ProjectPicker, SearchSessions, Sidebar, Transcript, window_title};
 
 #[cfg(test)]
 mod tests;
@@ -20,18 +21,24 @@ pub struct PiCode {
     _notifier: Entity<Notifier>,
 }
 
+pub fn init(cx: &mut App) {
+    gpui_kit::init(cx);
+    // Clear of the session menu.
+    Theme::global_mut(cx).notification.placement = Anchor::TopCenter;
+}
+
 impl PiCode {
     pub fn new(api: Api, agent: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let store = cx.new(|cx| Store::new(api, cx));
         store.update(cx, |store, cx| {
-            store.set_window_active(window.is_window_active());
+            store.set_window_active(window.is_window_active(), cx);
             if let Some(id) = agent {
                 store.select(id, cx);
             }
         });
         cx.observe_window_activation(window, |this, window, cx| {
             let active = window.is_window_active();
-            this.store.update(cx, |store, _| store.set_window_active(active));
+            this.store.update(cx, |store, cx| store.set_window_active(active, cx));
         })
         .detach();
         let mut notices = Notices::default();
@@ -61,21 +68,53 @@ impl Render for PiCode {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let store = self.store.read(cx);
         let main = v_flex().flex_1().min_w_0().h_full();
-        let main = if store.session().is_some() {
-            // Cached, so typing in the composer doesn't render the transcript.
-            let transcript =
-                self.transcript.clone().cached(StyleRefinement::default().w_full().flex_1().min_h_0());
-            Dock::accept_files(&self.dock, main.child(self.header.clone()).child(transcript), cx)
-        } else {
-            let hint = if store.conversation.is_some() { "Loading…" } else { "Select a conversation" };
-            main.child(h_flex().flex_1().justify_center().text_color(cx.theme().muted_foreground).child(hint))
+        let muted = cx.theme().muted_foreground;
+        let main = match &store.conversation {
+            None => main.child(
+                v_flex()
+                    .flex_1()
+                    .items_center()
+                    .justify_center()
+                    .gap_4()
+                    .text_sm()
+                    .text_color(muted)
+                    .child("Pick a conversation or start a new one")
+                    .child(ProjectPicker::button("start-conversation", self.store.clone())),
+            ),
+            Some(conversation) if conversation.session.is_none() => main
+                .child(
+                    h_flex()
+                        .flex_1()
+                        .justify_center()
+                        .gap_2()
+                        .text_sm()
+                        .text_color(muted)
+                        .children([Spinner::new().small().into_any_element(), "Loading…".into_any_element()]),
+                )
+                .child(self.dock.clone()),
+            // The composer of an empty conversation sits in the middle.
+            Some(conversation) if conversation.is_empty() => {
+                let room = || div().flex_1().min_h_0();
+                let main = main.child(self.header.clone()).child(room()).child(self.dock.clone());
+                Dock::accept_files(&self.dock, main.child(room()), cx)
+            }
+            Some(_) => {
+                // Cached, so typing in the composer doesn't render the transcript.
+                let transcript =
+                    self.transcript.clone().cached(StyleRefinement::default().w_full().flex_1().min_h_0());
+                let main = main.child(self.header.clone()).child(transcript).child(self.dock.clone());
+                Dock::accept_files(&self.dock, main, cx)
+            }
         };
         h_flex()
+            .on_action(cx.listener(|this, _: &SearchSessions, window, cx| {
+                this.sidebar.update(cx, |sidebar, cx| sidebar.focus_search(window, cx));
+            }))
             .size_full()
             .items_start()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(self.sidebar.clone())
-            .child(main.child(self.dock.clone()))
+            .child(main)
     }
 }
