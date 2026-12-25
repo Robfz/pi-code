@@ -1,16 +1,7 @@
 //! The files of a diff under each other, and what stays in place while they change.
 
-use std::rc::Rc;
-
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::Button;
-use gpui_kit::{ClickEvent, IntoElement as _};
-use pi_code_client::protocol::{FileDiff, FileStatus, GitDiff};
-
 use super::*;
-use crate::views::diff::from_patch;
 use crate::views::renders::{STACK_ROWS, WRAPPED};
-use crate::views::review::stack::FileStack;
 
 const WORDS: &str = "data/words.ts";
 
@@ -137,66 +128,4 @@ fn only_what_is_in_sight_of_a_large_diff_is_drawn(cx: &mut TestAppContext) {
     scroll_pane(cx, 5000.);
     assert!(STACK_ROWS.get() - rows < 20, "{}", STACK_ROWS.get() - rows);
     assert_eq!(WRAPPED.get(), wrapped);
-}
-
-const PATCH: &str = "@@ -41,3 +41,3 @@\n line 41\n-line 42\n+line 42, changed\n line 43\n\
-                     @@ -91,3 +91,3 @@\n line 91\n-line 92\n+line 92, changed\n line 93\n";
-
-/// The same change with every line from 1 to 100 around it.
-fn whole_patch() -> String {
-    let line = |line: usize| match line {
-        42 | 92 => format!("-line {line}\n+line {line}, changed\n"),
-        line => format!(" line {line}\n"),
-    };
-    format!("@@ -1,100 +1,100 @@\n{}", (1..=100).map(line).collect::<String>())
-}
-
-#[gpui::test]
-fn a_tab_adds_buttons_between_hunks_and_lines_around_them(cx: &mut TestAppContext) {
-    let harness = Harness::start(&["history"]);
-    let (store, cx) = open_window(&harness, cx);
-    let mut made = None;
-    let (_, cx) = cx.cx.add_window_view(|window, cx| {
-        let stack = cx.new(|_| FileStack::new(store));
-        let this = stack.downgrade();
-        stack.update(cx, |stack, cx| {
-            stack.set_strip_buttons(move |key, strip, _, cx| {
-                let file = this.upgrade()?.read(cx).file(key)?.lines.clone()?;
-                let hidden = file.diff_marks()?.strips[strip].hidden;
-                let (this, key) = (this.clone(), key.clone());
-                let show = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                    let lines = Rc::new(from_patch(&whole_patch()).lines("a.txt"));
-                    let _ = this.update(cx, |stack, cx| stack.set_lines(&key, lines, window, cx));
-                };
-                let button = Button::new(("show", strip)).xsmall().label(format!("Show {hidden}"));
-                Some(button.on_click(show).into_any_element())
-            });
-            let file = FileDiff {
-                path: "a.txt".into(),
-                old_path: None,
-                status: FileStatus::Modified,
-                patch: Some(PATCH.into()),
-                binary: false,
-                too_large: false,
-                worktree_changed: false,
-            };
-            stack.show(GitDiff { files: vec![file], old_rev: None, new_rev: None }, false, window, cx);
-        });
-        made = Some(stack.clone());
-        Root::new(stack, window, cx)
-    });
-    let stack = made.unwrap();
-    cx.simulate_resize(size(px(600.), px(300.)));
-    wait(cx, |cx| shows(cx, "Show 40"));
-    assert_eq!(stack.read_with(cx, |stack, _| (stack.len(), stack.counts().additions)), (1, 2));
-    // The strip is at the end of what is in sight, under the lines read.
-    cx.simulate_resize(size(px(600.), px(160.)));
-    cx.update(|window, cx| scroll(window, cx, point(px(300.), px(100.)), 40.));
-    let read = number(cx, "a.txt", Side::New, 43);
-    cx.simulate_click(read, Default::default());
-    click_label(cx, "Show 47");
-    assert_eq!(number(cx, "a.txt", Side::New, 43), read);
-    number(cx, "a.txt", Side::New, 44);
-    // What was picked is still marked.
-    assert_eq!(testing::picked("a.txt").map(|lines| lines.start), Some(43));
 }

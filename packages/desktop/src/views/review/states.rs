@@ -45,7 +45,6 @@ impl EmptyState {
         self
     }
 
-    #[allow(dead_code, reason = "for the tabs of the review pane")]
     pub fn action(mut self, action: impl IntoElement) -> Self {
         self.action = Some(action.into_any_element());
         self

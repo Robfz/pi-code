@@ -44,14 +44,14 @@ fn picker_is_open(cx: &mut VisualTestContext) -> bool {
 }
 
 /// The window's elements don't expose a notification's text; the system ones are recorded.
-fn record_notifications(cx: &mut VisualTestContext) {
+pub fn record_notifications(cx: &mut VisualTestContext) {
     cx.update(|_, cx| {
         cx.set_app_identity("pi-code.test", "Test");
         Theme::global_mut(cx).notification.delivery = NotificationDelivery::InAppAndSystem;
     });
 }
 
-fn was_notified(cx: &mut VisualTestContext, message: &str) -> bool {
+pub fn was_notified(cx: &mut VisualTestContext, message: &str) -> bool {
     cx.shown_system_notifications().iter().any(|note| note.title == message)
 }
 

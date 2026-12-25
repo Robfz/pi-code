@@ -7,6 +7,11 @@
 //!
 //! What is read stays where it is when anything else changes: before a change the rows and lines in sight
 //! are noted (`Reading`), and the first of them that is still there is put where it was.
+//!
+//! `context.rs` has which of the lines around the changes are shown, and `expansion.rs` what shows more.
+
+mod context;
+mod expansion;
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -21,10 +26,12 @@ use pi_code_client::patch::count_lines;
 use pi_code_client::protocol::{FileDiff, GitDiff};
 use pi_code_client::turns::FileCounts;
 
+use self::context::Expanded;
+use self::expansion::Around;
+pub use self::expansion::Outdated;
 use super::file_row::{file_counts, file_label, file_path, status_badge};
 use super::references::{Revs, add_reference, change_reference};
 use crate::store::Store;
-use crate::views::diff::{DiffText, from_patch};
 use crate::views::lines::{CodeFont, LineSelection, Lines};
 use crate::views::look::{Look, MICRO, MICRO_LINE};
 
@@ -43,12 +50,13 @@ fn key_of(file: &FileDiff) -> FileKey {
     format!("{}\0{}", file.old_path.as_deref().unwrap_or_default(), file.path).into()
 }
 
-pub struct StackFile {
-    pub diff: FileDiff,
-    pub counts: Option<FileCounts>,
+struct StackFile {
+    diff: FileDiff,
+    counts: Option<FileCounts>,
     /// None without a patch.
-    pub lines: Option<Rc<Lines>>,
+    lines: Option<Rc<Lines>>,
     is_open: bool,
+    around: Around,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -72,7 +80,6 @@ enum Spot {
 type Reading = Vec<(Spot, Pixels)>;
 
 type Lead = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
-type StripButtons = Rc<dyn Fn(&FileKey, usize, &mut Window, &mut App) -> Option<AnyElement>>;
 
 pub struct FileStack {
     store: Entity<Store>,
@@ -86,7 +93,6 @@ pub struct FileStack {
     laid: Option<(Pixels, CodeFont)>,
     /// What to put back in its place at the next frame.
     pinned: Option<Reading>,
-    strip_buttons: Option<StripButtons>,
     /// Reads the patches of the diff to show next.
     reading_patches: Option<Task<()>>,
 }
@@ -104,7 +110,6 @@ impl FileStack {
             revs: Revs::default(),
             laid: None,
             pinned: None,
-            strip_buttons: None,
             reading_patches: None,
         }
     }
@@ -114,19 +119,9 @@ impl FileStack {
         self.lead = Some(Rc::new(lead));
     }
 
-    /// Puts what `buttons` returns at the start of the strips between the lines of a file, by its key and
-    /// the place of the strip in `Diff::strips`.
-    #[allow(dead_code, reason = "for the context of a change")]
-    pub fn set_strip_buttons(
-        &mut self,
-        buttons: impl Fn(&FileKey, usize, &mut Window, &mut App) -> Option<AnyElement> + 'static,
-    ) {
-        self.strip_buttons = Some(Rc::new(buttons));
-    }
-
     /// Shows the files of `diff` in the place of those before, once its patches are read, which is done in
     /// the background. What is in sight stays in place, a file that was closed stays closed, and one with
-    /// the same patch keeps its lines. `is_pinned` says that the new side is a commit that isn't on disk.
+    /// the same patch keeps its lines, with those shown around them. `is_pinned` says that the new side is a commit that isn't on disk.
     pub fn show(&mut self, diff: GitDiff, is_pinned: bool, window: &mut Window, cx: &mut Context<Self>) {
         let is_known = |file: &FileDiff| {
             self.files.get(&key_of(file)).is_some_and(|known| known.diff.patch == file.patch)
@@ -134,7 +129,7 @@ impl FileStack {
         let patches: Vec<Option<Arc<str>>> =
             diff.files.iter().map(|file| file.patch.clone().filter(|_| !is_known(file))).collect();
         let read = cx.background_executor().spawn(async move {
-            let read = |patch: Arc<str>| (from_patch(&patch), count_lines(&patch));
+            let read = |patch: Arc<str>| (context::read(&patch), count_lines(&patch));
             patches.into_iter().map(|patch| patch.map(read)).collect::<Vec<_>>()
         });
         self.reading_patches = Some(cx.spawn_in(window, async move |this, cx| {
@@ -146,7 +141,7 @@ impl FileStack {
     fn take_in(
         &mut self,
         diff: GitDiff,
-        read: Vec<Option<(DiffText, FileCounts)>>,
+        read: Vec<Option<(Expanded, FileCounts)>>,
         is_pinned: bool,
         window: &Window,
         cx: &mut Context<Self>,
@@ -157,11 +152,18 @@ impl FileStack {
         for ((key, diff), read) in self.keys.iter().zip(diff.files).zip(read) {
             let before = known.remove(key);
             let is_open = before.as_ref().is_none_or(|file| file.is_open);
-            let (lines, counts) = match read {
-                Some((text, counts)) => (Some(Rc::new(text.lines(&diff.path))), Some(counts)),
-                None => before.filter(|_| diff.patch.is_some()).map_or((None, None), |f| (f.lines, f.counts)),
+            let file = match (read, before) {
+                (Some((Expanded { diff: text, gaps }, counts)), _) => {
+                    let lines = Some(Rc::new(text.lines(&diff.path)));
+                    let around = Around::new(gaps);
+                    StackFile { diff, counts: Some(counts), lines, is_open, around }
+                }
+                (None, Some(before)) if diff.patch.is_some() => StackFile { diff, ..before },
+                (None, _) => {
+                    StackFile { diff, counts: None, lines: None, is_open, around: Around::default() }
+                }
             };
-            self.files.insert(key.clone(), StackFile { diff, counts, lines, is_open });
+            self.files.insert(key.clone(), file);
         }
         self.revs = Revs { old: diff.old_rev, new: diff.new_rev, is_pinned };
         let place = self.list.logical_scroll_top();
@@ -170,7 +172,8 @@ impl FileStack {
         cx.notify();
     }
 
-    /// Goes back to showing no file, for a diff that has nothing to do with the last one.
+    /// Goes back to showing no file, for a diff that has nothing to do with the last one: what was closed in
+    /// that and the place in it are forgotten.
     pub fn clear(&mut self, cx: &mut Context<Self>) {
         self.reading_patches = None;
         self.keys.clear();
@@ -194,15 +197,8 @@ impl FileStack {
         })
     }
 
-    #[allow(dead_code, reason = "for the context of a change")]
-    pub fn file(&self, key: &FileKey) -> Option<&StackFile> {
-        self.files.get(key)
-    }
-
-    /// Shows other lines of a file, until the diff has another patch for it: those of the patch with more
-    /// around them. What is in sight stays in place.
-    #[allow(dead_code, reason = "for the context of a change")]
-    pub fn set_lines(&mut self, key: &FileKey, lines: Rc<Lines>, window: &Window, cx: &mut Context<Self>) {
+    /// Shows other lines of a file: those of its patch with more around them. What is in sight stays in place.
+    fn set_lines(&mut self, key: &FileKey, lines: Rc<Lines>, window: &Window, cx: &mut Context<Self>) {
         self.pin(window);
         if let Some(file) = self.files.get_mut(key) {
             if let Some(before) = &file.lines {
@@ -480,6 +476,12 @@ impl FileStack {
     ) -> impl IntoElement + use<> {
         let font = CodeFont::new(self.store.read(cx).review.read(cx).diff_font_size(), cx);
         let this = cx.weak_entity();
+        let buttons = {
+            let (this, key) = (this.clone(), key.clone());
+            move |strip: usize, _: &mut Window, cx: &mut App| {
+                Self::strip_buttons(&this.upgrade()?, &key, strip, cx).map(Div::into_any_element)
+            }
+        };
         let picked = {
             let key = key.clone();
             move |lines: LineSelection, window: &mut Window, cx: &mut App| {
@@ -491,10 +493,7 @@ impl FileStack {
                 add_reference(&store, &reference, window, cx);
             }
         };
-        let view = lines.view(format!("diff:{key}").into()).font(font).on_pick(picked);
-        let Some(buttons) = self.strip_buttons.clone() else { return view };
-        let key = key.clone();
-        view.strip_buttons(move |strip, window, cx| buttons(&key, strip, window, cx))
+        lines.view(format!("diff:{key}").into()).font(font).on_pick(picked).strip_buttons(buttons)
     }
 }
 

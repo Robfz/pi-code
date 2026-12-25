@@ -156,7 +156,7 @@ const { fetch } = globalThis;
 globalThis.fetch = (...request) =>
   fetch(...request).catch((error: Error) => {
     const { code } = (error.cause ?? {}) as { code?: unknown };
-    if (code !== "ECONNRESET") throw error;
+    if (code !== "ECONNRESET" && code !== "UND_ERR_SOCKET") throw error;
     return fetch(...request);
   });
 

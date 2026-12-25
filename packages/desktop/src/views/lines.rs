@@ -210,7 +210,6 @@ impl Lines {
     }
 
     /// Marks the lines that were picked in `before`: these are the same with more around them.
-    #[allow(dead_code, reason = "for the context of a change")]
     pub fn keep_picked(&self, before: &Self) {
         self.picked.set(before.picked.get());
     }
