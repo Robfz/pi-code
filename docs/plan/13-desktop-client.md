@@ -60,9 +60,31 @@ What it leaves out, besides the later phases:
 - Two instances with the same data folder share its files (drafts, place) without reading each other's changes: the last one to write wins.
 - In a window narrower than 960px the context meter shows only the percentage; its stats have the rest.
 
+## Phase 2 — the transcript
+
+What the web client shows, as `docs/design/09-ui-overhaul.md` ("Transcript") describes it, in the Balanced density (the setting is phase 5). E1 comes first and alone; E2–E5 are independent of each other.
+
+### E1 — Turns, rows and renderers
+- `web/src/store/turns.ts`, `transcript/{grouping,live-steps,entry-view}.ts`, `store/tool-status.ts`, without UI: turns, steps, exploration groups, tool status.
+- List rows are a flat projection of the turns, never a whole turn per row: a turn can be hundreds of steps. A finished turn's work folds into "Worked"; what is folded has no rows.
+- One module per kind of row, the shared step line and card, a renderer per tool with the generic one as fallback, thinking, the turn's footer, the live status phrase.
+
+### E2 — Built-in tools
+- `web/src/tools/{builtin,file-edits}.tsx`, `components/diff/`: `read`, `bash`, `grep`, `find`, `ls`, and diff cards for `edit` and `write`.
+
+### E3 — Subagents
+- `web/src/tools/subagent.tsx`, `lib/subagent-details.ts`.
+
+### E4 — Web, MCP and extension messages
+- `web/src/tools/{web-access,mcp,custom-messages}.tsx`, with the curator's Review button.
+
+### E5 — Messages
+- Images in user messages and tool results, attached files, line references, code blocks with copy, tables, dividers.
+
+Then one review of the whole phase, and a PR.
+
 ## Later phases
 
-2. Transcript: turns and grouping, every tool view in `web/src/tools`, images, file references, cost and context.
 3. Review: diffs, file viewer, PR tabs, line comments into the composer.
 4. Navigation: sidebar groups, pins and filters, palette, keyboard (`docs/design/10-keyboard.md`), `/tree`, worktrees, delete.
 5. Finish: themes, settings, outline, signed `.app` with an icon.
