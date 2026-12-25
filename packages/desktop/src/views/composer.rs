@@ -184,8 +184,9 @@ impl Composer {
     /// Whether a run is active is only known once the snapshot landed. The files being read are part
     /// of the message.
     fn can_send(&self, cx: &App) -> bool {
-        let has_session = self.store.read(cx).session().is_some();
-        self.is_ready(cx) && has_session && self.has_draft(cx) && !self.is_attaching()
+        let store = self.store.read(cx);
+        let is_known = store.session().is_some() && !store.is_behind();
+        self.is_ready(cx) && is_known && self.has_draft(cx) && !self.is_attaching()
     }
 
     /// Sends the draft: as a prompt, or during a run to steer it or, with `queue`, to follow it. `!`

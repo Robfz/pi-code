@@ -5,6 +5,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
 use gpui_kit::*;
 
+use crate::format;
+
 pub fn now_ms() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0., |since| since.as_secs_f64() * 1000.)
 }
@@ -24,10 +26,9 @@ pub fn seconds_left(at: f64) -> u64 {
     ((at - now_ms()) / 1000.).ceil().max(0.) as u64
 }
 
-/// The time since `at`, at least 1s: "12s", "1m 4s".
-pub fn elapsed(at: f64) -> String {
-    let seconds = ((now_ms() - at) / 1000.).round().max(1.) as u64;
-    if seconds < 60 { format!("{seconds}s") } else { format!("{}m {}s", seconds / 60, seconds % 60) }
+/// The time since `at`: "12s", "1m 4s".
+pub fn elapsed(at: f64) -> SharedString {
+    format::seconds(now_ms() - at).into()
 }
 
 /// The seconds left until `at`, behind a timer.

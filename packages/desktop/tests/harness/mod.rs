@@ -11,7 +11,8 @@ use pi_code_client::client::{Client, Update};
 use pi_code_client::protocol::Snapshot;
 use serde::Deserialize;
 
-const TIMEOUT: Duration = Duration::from_secs(15);
+/// Only to not hang: the machines of CI are several times slower than a developer's.
+const TIMEOUT: Duration = Duration::from_secs(120);
 
 pub struct Harness {
     pub api: Api,
@@ -50,6 +51,9 @@ impl Harness {
             .arg("dev/harness.ts")
             .args(fixtures)
             .current_dir(env!("CARGO_MANIFEST_DIR"))
+            // Its stdin ends with this process, however that ends.
+            .env("HARNESS_OF_PARENT", "1")
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .expect("node runs");

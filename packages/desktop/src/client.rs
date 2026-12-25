@@ -11,8 +11,8 @@ use async_channel::Sender;
 use serde::Deserialize;
 
 use crate::api::{Api, ApiError};
-use crate::json;
 use crate::protocol::{Snapshot, StreamFrame};
+use crate::{json, log};
 
 const RETRY_SECONDS: [u64; 4] = [1, 2, 5, 10];
 /// The server pings every 15 s: a stream silent for this long is dead.
@@ -81,9 +81,8 @@ impl Client {
                 let update = match api.snapshot(&agent_id) {
                     Ok(snapshot) => Update::Snapshot { request, snapshot },
                     Err(error) if error.code() == Some("agent_not_found") => Update::Gone { request },
-                    Err(error @ ApiError::Decode(_)) => Update::Unreadable { request, error },
-                    Err(error) => {
-                        eprintln!("snapshot: {error:?}");
+                    Err(error @ ApiError::Decode { .. }) => Update::Unreadable { request, error },
+                    Err(_) => {
                         thread::sleep(retry_delay(failures));
                         failures += 1;
                         continue;
@@ -93,6 +92,11 @@ impl Client {
                 return;
             }
         });
+    }
+
+    /// Gives up the snapshot asked for, if it is still to come.
+    pub fn cancel_snapshot(&self) {
+        self.request.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Replaces the stream with one that also carries `open`'s events after its seq. The thread
@@ -126,7 +130,9 @@ impl Client {
                             }
                         });
                     }
-                    Err(error) => eprintln!("stream: {error}"),
+                    Err(error) => {
+                        log::error(format_args!("GET /api/stream: {}", ApiError::from(error).kind()));
+                    }
                 }
                 if !is_current() || updates.send_blocking(Update::Lost { generation }).is_err() {
                     return;
@@ -146,7 +152,8 @@ fn decode_frame(data: &mut [u8]) -> Option<StreamFrame> {
     enum Unread {
         Event { agent_id: String },
     }
-    json::decode(data).inspect_err(|error| eprintln!("stream frame: {error}")).ok().or_else(|| {
+    let log = |error: &_| log::error(format_args!("stream frame: {}", json::describe(error)));
+    json::decode(data).inspect_err(log).ok().or_else(|| {
         json::decode(data).ok().map(|Unread::Event { agent_id }| StreamFrame::Resync { agent_id })
     })
 }

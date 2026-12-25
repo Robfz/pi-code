@@ -2,15 +2,14 @@
 //! its live state.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::live::LiveState;
 use crate::protocol::{
     AgentInfo, Entry, EntryBody, GitStatus, Message, PiEvent, ServerEvent, SessionState, SessionStats,
-    Snapshot, Transcript, subagent_cost,
+    Snapshot, Transcript,
 };
-
-/// The tool that runs subagents.
-const SPAWN_TOOL: &str = "spawn";
+use crate::tool_result::{SPAWN_TOOL, subagent_cost};
 
 pub struct Session {
     pub agent: AgentInfo,
@@ -40,12 +39,10 @@ impl From<Snapshot> for Session {
 }
 
 /// `spend` plus the cost of the `spawn` results in `entries`.
-fn add_spend(spend: Option<f64>, entries: &[Entry]) -> Option<f64> {
+fn add_spend(spend: Option<f64>, entries: &[Arc<Entry>]) -> Option<f64> {
     entries.iter().fold(spend, |spend, entry| match &entry.body {
-        EntryBody::Message { message: Message::ToolResult { tool_name, details, .. } }
-            if tool_name == SPAWN_TOOL =>
-        {
-            Some(spend.unwrap_or(0.) + details.subagent_cost)
+        EntryBody::Message { message: Message::ToolResult(result) } if result.tool_name == SPAWN_TOOL => {
+            Some(spend.unwrap_or(0.) + result.payload.details().map_or(0., subagent_cost))
         }
         _ => spend,
     })
@@ -59,7 +56,24 @@ pub struct Applied {
     pub became_ready: bool,
 }
 
+/// Puts the entries that are held already in the place of the same ones in `entries`: what is made of them
+/// (`turns`) holds them too, and an entry never changes.
+fn reuse(held: &[Arc<Entry>], entries: &mut [Arc<Entry>]) {
+    let held: HashMap<&str, &Arc<Entry>> = held.iter().map(|entry| (entry.id.as_str(), entry)).collect();
+    for entry in entries {
+        if let Some(held) = held.get(entry.id.as_str()) {
+            *entry = (*held).clone();
+        }
+    }
+}
+
 impl Session {
+    /// The conversation as the snapshot has it, in the place of `self`.
+    pub fn replaced_by(self, mut snapshot: Snapshot) -> Self {
+        reuse(&self.transcript.entries, &mut snapshot.transcript.entries);
+        snapshot.into()
+    }
+
     /// Applies an event once; one at or before `seq` is already included.
     pub fn apply(&mut self, seq: u64, event: ServerEvent) -> Applied {
         if seq <= self.seq {
@@ -71,14 +85,15 @@ impl Session {
         match event {
             ServerEvent::EntriesAppended { entries, leaf_id } => {
                 let known: HashSet<&str> = self.transcript.entries.iter().map(|e| e.id.as_str()).collect();
-                let fresh: Vec<Entry> =
+                let fresh: Vec<Arc<Entry>> =
                     entries.into_iter().filter(|e| !known.contains(e.id.as_str())).collect();
                 applied.transcript = !fresh.is_empty() || leaf_id != self.transcript.leaf_id;
                 self.committed_spend = add_spend(self.committed_spend, &fresh);
                 self.transcript.entries.extend(fresh);
                 self.transcript.leaf_id = leaf_id;
             }
-            ServerEvent::TranscriptReset { transcript, state } => {
+            ServerEvent::TranscriptReset { mut transcript, state } => {
+                reuse(&self.transcript.entries, &mut transcript.entries);
                 self.committed_spend = add_spend(None, &transcript.entries);
                 self.transcript = transcript;
                 self.set_state(state);
@@ -135,8 +150,8 @@ impl Session {
     }
 
     /// Entries from the root to the leaf.
-    pub fn active_branch(&self) -> Vec<&Entry> {
-        let by_id: HashMap<&str, &Entry> =
+    pub fn active_branch(&self) -> Vec<&Arc<Entry>> {
+        let by_id: HashMap<&str, &Arc<Entry>> =
             self.transcript.entries.iter().map(|e| (e.id.as_str(), e)).collect();
         let mut seen = HashSet::new();
         let mut branch = Vec::new();
@@ -147,5 +162,44 @@ impl Session {
         }
         branch.reverse();
         branch
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn transcript(ids: &[&str]) -> Value {
+        let entry =
+            |id: &&str| json!({ "id": id, "type": "message", "message": { "role": "user", "content": id } });
+        json!({ "entries": ids.iter().map(entry).collect::<Vec<_>>(), "leafId": ids.last() })
+    }
+
+    fn snapshot(ids: &[&str]) -> Snapshot {
+        let snapshot = json!({ "agent": {}, "transcript": transcript(ids), "live": {}, "seq": 1 });
+        serde_json::from_value(snapshot).unwrap()
+    }
+
+    #[test]
+    fn entries_that_come_again_are_held_once() {
+        let mut session = Session::from(snapshot(&["a", "b"]));
+        let held = session.transcript.entries.clone();
+        let is_held = |session: &Session| {
+            session
+                .transcript
+                .entries
+                .iter()
+                .zip(&held)
+                .map(|(entry, held)| Arc::ptr_eq(entry, held))
+                .collect::<Vec<_>>()
+        };
+        let reset =
+            json!({ "type": "transcript_reset", "transcript": transcript(&["a", "b", "c"]), "state": {} });
+        session.apply(2, serde_json::from_value(reset).unwrap());
+        assert_eq!((session.transcript.entries.len(), is_held(&session)), (3, vec![true, true]));
+        let session = session.replaced_by(snapshot(&["a", "d"]));
+        assert_eq!(is_held(&session), [true, false]);
     }
 }

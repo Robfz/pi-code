@@ -1,40 +1,61 @@
 //! The window's areas, each an entity that observes the store.
 
 mod agent_state;
-mod clock;
+mod blocks;
+pub mod clock;
 mod composer;
 mod context_meter;
 mod dialogs;
 mod dock;
 mod extension_ui;
 mod header;
+pub mod images;
+mod jump_to_end;
+pub mod lines;
 mod linkify;
-mod live_status;
+pub mod look;
+pub mod markdown;
 mod model_picker;
 mod project_picker;
 mod queue;
+mod scroll_box;
 mod session_dialogs;
 mod session_list;
 mod session_menu;
 mod sidebar;
+mod step_line;
+mod syntax;
+pub mod tool_line;
 mod transcript;
 
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::*;
 
+pub use blocks::{body_card, selectable};
 #[cfg(test)]
 pub use dialogs::TYPING_PAUSE;
 pub use dock::Dock;
 pub use extension_ui::{Notices, window_title};
 pub use header::{HEADER_HEIGHT, Header};
+pub use jump_to_end::JumpToEnd;
 pub use project_picker::ProjectPicker;
+pub use scroll_box::ScrollBox;
 pub use sidebar::{SIDEBAR_WIDTH, SearchSessions, Sidebar};
+pub use step_line::{StepLine, working_dots};
 pub use transcript::Transcript;
 
-/// Centres `content` in the column that the header, the transcript and the dock share.
+const COLUMN: Pixels = px(736.);
+
+/// Centres `content` in the column that the header, the transcript and the dock share. Laid out as
+/// blocks: every row of the transcript is in one, and flex boxes in each other cost the most there.
 fn column(content: impl IntoElement) -> Div {
-    h_flex().w_full().justify_center().px_6().child(div().w_full().max_w(px(688.)).min_w_0().child(content))
+    div().w_full().child(div().w_full().max_w(COLUMN).mx_auto().px_6().child(content))
+}
+
+/// How wide what is in the column is.
+fn column_width(window: &Window) -> Pixels {
+    COLUMN.min(window.viewport_size().width - SIDEBAR_WIDTH) - px(48.)
 }
 
 /// A raised surface of the dock: the composer, or a question to the user.
@@ -82,12 +103,33 @@ pub fn folder(cwd: &str) -> String {
 /// How often each of these views was rendered in this test.
 #[cfg(test)]
 pub mod renders {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
     thread_local! {
         pub static HEADER: Cell<usize> = const { Cell::new(0) };
         pub static SIDEBAR: Cell<usize> = const { Cell::new(0) };
         pub static TRANSCRIPT: Cell<usize> = const { Cell::new(0) };
+        pub static ROWS: Cell<usize> = const { Cell::new(0) };
+        /// The seconds that the transcript waited for, to draw rows that count them.
+        pub static TICKS: Cell<usize> = const { Cell::new(0) };
+        /// The rows of code, output and diffs.
+        pub static LINES: Cell<usize> = const { Cell::new(0) };
+        /// The lines of them that were found a place.
+        pub static WRAPPED: Cell<usize> = const { Cell::new(0) };
+        /// The images whose pixels are held.
+        pub static IMAGES: Cell<usize> = const { Cell::new(0) };
+        /// The nodes of Markdown parsed, and the code blocks coloured.
+        pub static PARSED: Cell<usize> = const { Cell::new(0) };
+        pub static HIGHLIGHTED: Cell<usize> = const { Cell::new(0) };
+        /// What was downloaded, and the file that every download gives.
+        pub static DOWNLOADS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        pub static DOWNLOADED: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+    }
+
+    /// Stands for the network.
+    pub fn download(url: &str) -> Option<Option<Vec<u8>>> {
+        DOWNLOADS.with_borrow_mut(|urls| urls.push(url.to_owned()));
+        Some(DOWNLOADED.with_borrow(Clone::clone))
     }
 
     pub fn count(view: &'static std::thread::LocalKey<Cell<usize>>) {

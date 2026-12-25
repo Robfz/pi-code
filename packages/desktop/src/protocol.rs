@@ -2,15 +2,17 @@
 //! to an `Unknown`/`Other` variant, so a newer server doesn't break the stream.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::live::LiveState;
+use crate::tool_result::{ImageData, ToolPayload, custom_details};
 
-/// Keeps an explicit JSON `null` as `Some(Value::Null)`, which `Option<Value>` alone reads as `None`.
-pub fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
-    Value::deserialize(d).map(Some)
+/// Keeps an explicit JSON `null` as `Some(Value::Null)`, which an `Option` alone reads as `None`.
+pub fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Arc<Value>>, D::Error> {
+    Arc::deserialize(d).map(Some)
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -186,12 +188,16 @@ pub struct ContextUsage {
 pub struct GitStatus {
     pub branch: Option<String>,
     pub dirty: bool,
+    /// Its repository on GitHub, as `owner/name`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Transcript {
-    pub entries: Vec<Entry>,
+    /// Shared with the turns made of them (`turns`).
+    pub entries: Vec<Arc<Entry>>,
     pub leaf_id: Option<String>,
 }
 
@@ -223,22 +229,16 @@ pub enum EntryBody {
     Message {
         message: Message,
     },
-    CustomMessage {
-        custom_type: String,
-        #[serde(default)]
-        content: Content,
-        #[serde(default)]
-        display: bool,
-    },
+    CustomMessage(CustomMessage),
     Compaction {
         #[serde(default)]
-        summary: String,
+        summary: Arc<str>,
         #[serde(default)]
         tokens_before: f64,
     },
     BranchSummary {
         #[serde(default)]
-        summary: String,
+        summary: Arc<str>,
     },
     ModelChange {
         provider: String,
@@ -257,47 +257,110 @@ pub enum Message {
     User {
         #[serde(default)]
         content: Content,
+        timestamp: Option<f64>,
     },
     Assistant(AssistantMessage),
-    ToolResult {
-        tool_call_id: String,
-        #[serde(default)]
-        tool_name: String,
-        #[serde(default)]
-        content: Content,
-        #[serde(default)]
-        details: Details,
-        #[serde(default)]
-        is_error: bool,
-        duration_ms: Option<f64>,
-    },
-    BashExecution {
-        command: String,
-        #[serde(default)]
-        output: String,
-        exit_code: Option<i64>,
-        #[serde(default)]
-        exclude_from_context: bool,
-    },
-    Custom {
-        custom_type: String,
-        #[serde(default)]
-        content: Content,
-        #[serde(default)]
-        display: bool,
-    },
+    ToolResult(ToolResult),
+    BashExecution(BashExecution),
+    Custom(CustomMessage),
     CompactionSummary {
         #[serde(default)]
-        summary: String,
+        summary: Arc<str>,
         #[serde(default)]
         tokens_before: f64,
     },
     BranchSummary {
         #[serde(default)]
-        summary: String,
+        summary: Arc<str>,
     },
     #[serde(other)]
     Other,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(from = "RawToolResult")]
+pub struct ToolResult {
+    pub tool_call_id: Arc<str>,
+    pub tool_name: String,
+    pub payload: Arc<ToolPayload>,
+    pub is_error: bool,
+    pub duration_ms: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawToolResult {
+    tool_call_id: Arc<str>,
+    #[serde(default)]
+    tool_name: String,
+    #[serde(default)]
+    content: Content,
+    #[serde(default)]
+    details: Value,
+    #[serde(default)]
+    is_error: bool,
+    duration_ms: Option<f64>,
+}
+
+impl From<RawToolResult> for ToolResult {
+    fn from(raw: RawToolResult) -> Self {
+        Self {
+            payload: Arc::new(ToolPayload::new(&raw.tool_name, raw.content, &raw.details)),
+            tool_call_id: raw.tool_call_id,
+            tool_name: raw.tool_name,
+            is_error: raw.is_error,
+            duration_ms: raw.duration_ms,
+        }
+    }
+}
+
+/// A `!` or `!!` command.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct BashExecution {
+    pub command: Arc<str>,
+    pub output: Arc<str>,
+    pub exit_code: Option<i64>,
+    pub cancelled: bool,
+    pub truncated: bool,
+    pub full_output_path: Option<String>,
+    pub exclude_from_context: bool,
+}
+
+/// What an extension adds to the conversation.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(from = "RawCustomMessage")]
+pub struct CustomMessage {
+    pub custom_type: Arc<str>,
+    /// Empty unless the transcript shows it.
+    pub content: Content,
+    /// What is kept of them (`custom_details`).
+    pub details: Value,
+    /// Whether the transcript shows it.
+    pub display: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawCustomMessage {
+    custom_type: Arc<str>,
+    #[serde(default)]
+    content: Content,
+    #[serde(default)]
+    details: Value,
+    #[serde(default)]
+    display: bool,
+}
+
+impl From<RawCustomMessage> for CustomMessage {
+    fn from(raw: RawCustomMessage) -> Self {
+        Self {
+            details: custom_details(&raw.custom_type, &raw.details),
+            content: if raw.display { raw.content } else { Content::default() },
+            custom_type: raw.custom_type,
+            display: raw.display,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -305,8 +368,17 @@ pub enum Message {
 pub struct AssistantMessage {
     pub content: Content,
     pub timestamp: Option<f64>,
+    pub duration_ms: Option<f64>,
+    /// Of its usage, in dollars.
+    #[serde(rename = "usage", deserialize_with = "total_cost")]
+    pub cost: f64,
     pub stop_reason: Option<String>,
     pub error_message: Option<String>,
+}
+
+fn total_cost<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let usage = Value::deserialize(d)?;
+    Ok(usage.pointer("/cost/total").and_then(Value::as_f64).unwrap_or(0.))
 }
 
 impl AssistantMessage {
@@ -319,49 +391,31 @@ impl AssistantMessage {
     }
 }
 
-/// The parts of a tool result's `details` that are shown.
-#[derive(Clone, Debug, Default)]
-pub struct Details {
-    /// Of an `edit`.
-    pub patch: Option<String>,
-    /// Of a `spawn`.
-    pub subagent_cost: f64,
-}
-
-/// What the subagents in a tool result's `details` cost so far.
-pub fn subagent_cost(details: &Value) -> f64 {
-    let results = details.get("results").and_then(Value::as_array);
-    let cost = |result: &Value| result.pointer("/usage/cost").and_then(Value::as_f64);
-    // Not `sum`, which starts from -0.
-    results.into_iter().flatten().filter_map(cost).fold(0., |total, cost| total + cost)
-}
-
-impl<'de> Deserialize<'de> for Details {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let details = Value::deserialize(d)?;
-        let patch = details.get("patch").and_then(Value::as_str).map(str::to_owned);
-        Ok(Self { patch, subagent_cost: subagent_cost(&details) })
-    }
-}
-
 #[derive(Clone, Debug, Default)]
 pub struct Content(pub Vec<Block>);
 
 impl Content {
-    pub fn text(&self) -> String {
-        let texts: Vec<&str> = self
-            .0
-            .iter()
-            .filter_map(|b| match b {
-                Block::Text { text } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
-        texts.join("\n")
+    /// Its texts, a line each. One alone is shared, not copied.
+    pub fn text(&self) -> Arc<str> {
+        let mut texts = self.0.iter().filter_map(|block| match block {
+            Block::Text { text } => Some(text),
+            _ => None,
+        });
+        match (texts.next(), texts.next()) {
+            (None, _) => Arc::default(),
+            (Some(text), None) => text.clone(),
+            (Some(first), Some(second)) => {
+                let texts: Vec<&str> = [first, second].into_iter().chain(texts).map(|text| &**text).collect();
+                texts.join("\n").into()
+            }
+        }
     }
 
-    pub fn images(&self) -> usize {
-        self.0.iter().filter(|b| matches!(b, Block::Image)).count()
+    pub fn images(&self) -> impl Iterator<Item = &ImageData> {
+        self.0.iter().filter_map(|block| match block {
+            Block::Image(image) => Some(image),
+            _ => None,
+        })
     }
 }
 
@@ -370,7 +424,7 @@ impl<'de> Deserialize<'de> for Content {
         #[derive(Deserialize)]
         #[serde(untagged)]
         enum Raw {
-            Text(String),
+            Text(Arc<str>),
             Blocks(Vec<Block>),
             Null(()),
         }
@@ -382,26 +436,25 @@ impl<'de> Deserialize<'de> for Content {
     }
 }
 
-/// Image data isn't kept: this client shows a placeholder.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Block {
     Text {
-        text: String,
+        text: Arc<str>,
     },
     Thinking {
         #[serde(default)]
-        thinking: String,
+        thinking: Arc<str>,
         #[serde(default)]
         redacted: bool,
     },
     ToolCall {
-        id: String,
-        name: String,
+        id: Arc<str>,
+        name: Arc<str>,
         #[serde(default)]
-        arguments: Value,
+        arguments: Arc<Value>,
     },
-    Image,
+    Image(ImageData),
     #[serde(other)]
     Other,
 }
@@ -457,7 +510,7 @@ pub enum ServerEvent {
         id: String,
     },
     EntriesAppended {
-        entries: Vec<Entry>,
+        entries: Vec<Arc<Entry>>,
         leaf_id: Option<String>,
     },
     TranscriptReset {
@@ -515,15 +568,15 @@ pub enum PiEvent {
         tool_call_id: String,
         tool_name: String,
         #[serde(default, deserialize_with = "present")]
-        args: Option<Value>,
+        args: Option<Arc<Value>>,
     },
     ToolExecutionUpdate {
         tool_call_id: String,
         tool_name: String,
         #[serde(default, deserialize_with = "present")]
-        args: Option<Value>,
+        args: Option<Arc<Value>>,
         #[serde(default, deserialize_with = "present")]
-        partial_result: Option<Value>,
+        partial_result: Option<Arc<Value>>,
     },
     ToolExecutionEnd {
         tool_call_id: String,
@@ -531,7 +584,7 @@ pub enum PiEvent {
         #[serde(default)]
         is_error: bool,
         #[serde(default, deserialize_with = "present")]
-        result: Option<Value>,
+        result: Option<Arc<Value>>,
         duration_ms: Option<f64>,
     },
     QueueUpdate {
@@ -615,7 +668,7 @@ pub struct ToolCall {
     pub id: String,
     pub name: String,
     #[serde(default)]
-    pub arguments: Value,
+    pub arguments: Arc<Value>,
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,
 }

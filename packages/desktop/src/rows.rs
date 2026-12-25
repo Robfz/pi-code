@@ -1,257 +1,470 @@
-//! The transcript as list rows: one per user message, text or thinking block, tool call and note.
+//! The transcript as the rows of a list: a flat projection of the turns.
+//!
+//! A turn is as many rows as it shows things: its message, a line per step or group of steps, its final
+//! text, its footer. What is folded away (a finished turn's work, a closed group) has no rows, and
+//! opening it adds them.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
+use std::sync::Arc;
 
-use gpui_kit::SharedString;
-use pi_code_client::live::{LiveState, StreamingBlock, ToolStatus, thinking_key};
-use pi_code_client::protocol::{Block, Content, Entry, EntryBody, Message};
-use pi_code_client::user_message::UserMessage;
+use gpui_kit::{Pixels, SharedString, px};
+use pi_code_client::live::LiveState;
+use pi_code_client::protocol::{BashExecution, Content};
+use pi_code_client::turns::{
+    CallStatus, EntryView, Item, Step, StepKind, Turn, TurnStats, Turns, entry_view, fold_steps, group_steps,
+    is_live, live_steps,
+};
+use pi_code_client::user_message::{UserMessage, pieces};
 use serde_json::Value;
 
-/// Longest text shown of a tool or the user, in bytes.
-const MAX_OUTPUT: usize = 20_000;
+use crate::tools::{self, Part, PartView, ToolCall};
 
-#[derive(Clone)]
-pub enum RowKind {
-    User { text: SharedString, images: usize },
-    Text { text: SharedString },
-    Thinking { text: SharedString, live: bool },
-    Tool { name: SharedString, summary: SharedString, args: SharedString },
-    Bash { command: SharedString, output: SharedString, failed: bool },
-    Error { text: SharedString },
-    Note { text: SharedString },
-}
+/// Between turns, and under a user message.
+const TURN_GAP: Pixels = px(24.);
+/// Around cards.
+const FILES_GAP: Pixels = px(12.);
+/// Beside a step line.
+const STEP_GAP: Pixels = px(4.);
 
-#[derive(Clone)]
+/// How much of a message is shown, in bytes, until the reader opens the rest. It follows in rows as long.
+pub const MESSAGE_PIECE: usize = 8_000;
+
+/// How much of the output of a `!` command is shown before it is committed, in bytes: its end, from this
+/// much to twice as much. pi keeps as little of it.
+const LIVE_OUTPUT: usize = 64 << 10;
+
+/// A failed `!` command's output is open unless it is longer.
+const SHORT_OUTPUT: usize = 12;
+
 pub struct Row {
-    /// Shared by a block's streaming and committed forms, so its view survives the commit.
+    /// The same for a block that streams and once it is committed, so its view and height survive that.
     pub key: SharedString,
     pub kind: RowKind,
+    /// Whether what it opens is shown; None when it opens nothing.
+    pub open: Option<bool>,
+    /// The space above it.
+    pub gap: Pixels,
+    /// In an open exploration group.
+    pub indented: bool,
+    /// Changes whenever the row may have another height.
+    pub version: u64,
+}
+
+pub enum RowKind {
+    User {
+        content: Content,
+        /// Not committed yet.
+        pending: bool,
+    },
+    /// More of the text of the long message in the row `message`.
+    MoreOfUser {
+        message: SharedString,
+        text: SharedString,
+        is_last: bool,
+        pending: bool,
+    },
+    /// The work of a finished turn, whose steps follow while it is open.
+    Worked {
+        duration_ms: Option<f64>,
+    },
+    /// Exploration calls and the thinking between them, which follow while it is open.
+    Group(Vec<Step>),
+    Step(Step),
+    /// A part of the body of the call above it.
+    Part {
+        view: Rc<dyn PartView>,
+        is_first: bool,
+        is_last: bool,
+    },
+    /// The files a finished turn changed.
+    Files(Rc<TurnStats>),
+    Footer {
+        stats: Rc<TurnStats>,
+        shows_duration: bool,
+    },
+    /// A `!` command that isn't committed yet.
+    Bash {
+        bash: BashExecution,
+        running: bool,
+    },
+    LiveStatus,
+    RunError(SharedString),
+}
+
+/// What decides the space between two rows.
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    User,
+    MoreOfUser,
+    Line,
+    Text,
+    Files,
+    /// Anything else that isn't a line.
+    Block,
+}
+
+/// The space above a row of a turn, after the one before it.
+fn gap(before: Option<Shape>, shape: Shape) -> Pixels {
+    match (before, shape) {
+        (_, Shape::MoreOfUser) => px(0.),
+        (None | Some(Shape::User | Shape::MoreOfUser), _) | (_, Shape::User) => TURN_GAP,
+        (_, Shape::Files) => FILES_GAP,
+        (Some(Shape::Line), Shape::Line) => px(0.),
+        _ => STEP_GAP,
+    }
+}
+
+fn hash(value: impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// What the rows are made from.
+pub struct Projection<'a> {
+    pub turns: &'a Turns,
+    pub live: &'a LiveState,
+    /// The conversation's folder.
+    pub cwd: &'a str,
+    /// Whether what is under a key is open: as the reader left it, else as said.
+    pub is_open: &'a dyn Fn(&str, bool) -> bool,
+    pub call: &'a dyn Fn(&Step) -> ToolCall,
+    pub parts: &'a KeptParts,
+}
+
+/// By the call: the id of its result, and the parts made of that.
+type PartsByCall = HashMap<Arc<str>, (u64, Vec<Part>)>;
+
+/// The parts of finished calls, which can be hundreds and are asked for at every update of their turn.
+#[derive(Default)]
+pub struct KeptParts {
+    last: PartsByCall,
+    used: RefCell<PartsByCall>,
+}
+
+impl KeptParts {
+    /// To be called before rows are made again. Those that weren't asked for the last time are dropped.
+    pub fn begin(&mut self) {
+        self.last = self.used.take();
+    }
+
+    /// For when what `make` goes by changed, besides the result.
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn of(&self, step: &Step, call: &ToolCall, make: impl FnOnce() -> Vec<Part>) -> Vec<Part> {
+        let Some(result) = &call.result else { return make() };
+        let kept = self.last.get(&step.key).filter(|(id, _)| *id == result.id);
+        let parts = kept.map_or_else(make, |(_, parts)| parts.clone());
+        self.used.borrow_mut().insert(step.key.clone(), (result.id, parts.clone()));
+        parts
+    }
+}
+
+impl Projection<'_> {
+    /// How many turns are shown. A pending user message starts one, and the last has what is in flight,
+    /// so there is always one.
+    pub fn turn_count(&self) -> usize {
+        self.turns.len() + usize::from(self.live.pending_user.is_some() || self.turns.is_empty())
+    }
+
+    /// The rows of the turn at `ix`.
+    pub fn turn(&self, ix: usize) -> Vec<Row> {
+        let mut rows = Rows::default();
+        let turn = self.turns.get(ix);
+        let is_last = ix + 1 == self.turn_count();
+        if let Some((turn, content)) = turn.and_then(|turn| Some((turn, turn.user()?))) {
+            self.push_message(turn.id.clone().into(), content.clone(), false, &mut rows);
+        } else if let Some(message) = self.live.pending_user.as_ref().filter(|_| turn.is_none()) {
+            let content = message.get("content").cloned().unwrap_or_default();
+            let content = serde_json::from_value(content).unwrap_or_default();
+            self.push_message("pending".into(), content, true, &mut rows);
+        }
+        if is_last && is_live(self.live) {
+            let in_flight = live_steps(self.live, self.turns);
+            let committed = turn.map_or(&[][..], |turn| &turn.steps);
+            self.push_steps(committed.iter().chain(&in_flight), &mut rows);
+        } else if let Some(turn) = turn {
+            // Runs without a call can outlive the live turn.
+            let in_flight = if is_last { live_steps(self.live, self.turns) } else { Vec::new() };
+            self.push_finished(turn, in_flight, &mut rows);
+        }
+        rows.rows
+    }
+
+    fn push_message(&self, key: SharedString, content: Content, pending: bool, rows: &mut Rows) {
+        let text = content.text();
+        let is_open = text.len() > MESSAGE_PIECE && (self.is_open)(&message_text_key(&key), false);
+        let row = Row::new(key.clone(), RowKind::User { content, pending });
+        rows.push(row.version(hash(is_open)), Shape::User);
+        if !is_open {
+            return;
+        }
+        let pieces = pieces(UserMessage::split(&text).body, MESSAGE_PIECE);
+        for (ix, text) in pieces.iter().enumerate().skip(1) {
+            let is_last = ix + 1 == pieces.len();
+            let kind = RowKind::MoreOfUser {
+                message: key.clone(),
+                text: (*text).to_owned().into(),
+                is_last,
+                pending,
+            };
+            rows.push(Row::new(format!("{key}:text:{ix}"), kind), Shape::MoreOfUser);
+        }
+    }
+
+    /// A turn that is over: its work folded, then its final text and what it amounts to.
+    fn push_finished(&self, turn: &Turn, in_flight: Vec<Step>, rows: &mut Rows) {
+        let steps: Vec<Step> = turn.steps.iter().cloned().chain(in_flight).collect();
+        let (work, rest) = fold_steps(&steps);
+        let stats = turn.stats(self.cwd);
+        let has_work = !work.is_empty();
+        if has_work {
+            let key = format!("{}:worked", turn.id);
+            let is_open = (self.is_open)(&key, false);
+            let kind = RowKind::Worked { duration_ms: stats.duration_ms };
+            rows.push(Row::new(key, kind).open(is_open), Shape::Line);
+            if is_open {
+                self.push_steps(work, rows);
+            }
+        }
+        for step in rest {
+            self.push_step(step, false, rows);
+        }
+        if turn.has_answer() {
+            if !stats.files.is_empty() {
+                let row = Row::new(format!("{}:files", turn.id), RowKind::Files(stats.clone()));
+                rows.push(row.version(hash(stats.files.len())), Shape::Files);
+            }
+            let kind = RowKind::Footer { stats, shows_duration: !has_work };
+            rows.push(Row::new(format!("{}:footer", turn.id), kind), Shape::Block);
+        }
+    }
+
+    /// The steps, exploration grouped.
+    fn push_steps<'s>(&self, steps: impl IntoIterator<Item = &'s Step>, rows: &mut Rows) {
+        let has_failed = |id: &str| self.turns.status(self.live, id, false) == CallStatus::Failed;
+        for item in group_steps(steps, has_failed) {
+            let steps = match item {
+                Item::Step(step) => {
+                    self.push_step(step, false, rows);
+                    continue;
+                }
+                Item::Group(steps) => steps,
+            };
+            // The first call's, so the group stays as the reader left it while it grows.
+            let key = format!("group:{}", steps[0].key);
+            let is_open = (self.is_open)(&key, false);
+            let kind = RowKind::Group(steps.iter().map(|step| (*step).clone()).collect());
+            // Closed, it has a button for each call that waits for the user.
+            let reviews = steps.iter().filter(|step| self.live.curator.contains_key(&*step.key)).count();
+            let version = hash(if is_open { 0 } else { reviews });
+            rows.push(Row::new(key, kind).open(is_open).version(version), Shape::Line);
+            if is_open {
+                for step in steps {
+                    self.push_step(step, true, rows);
+                }
+            }
+        }
+    }
+
+    fn push_step(&self, step: &Step, indented: bool, rows: &mut Rows) {
+        let mut row = Row::new(step.key.clone(), RowKind::Step(step.clone()));
+        let mut parts = Vec::new();
+        let shape = match &step.kind {
+            StepKind::Text { text, .. } => {
+                row = row.version(hash(text.len()));
+                Shape::Text
+            }
+            StepKind::Thinking(thinking) => {
+                if !thinking.redacted {
+                    row = row.open((self.is_open)(&step.key, false));
+                }
+                let has_preview = thinking.live && !thinking.text.trim().is_empty();
+                row.version = match row.open {
+                    Some(true) => hash(thinking.text.len()),
+                    _ => hash(has_preview),
+                };
+                Shape::Line
+            }
+            StepKind::Tool(_) => {
+                let call = (self.call)(step);
+                let renderer = tools::renderer(&call.name);
+                if call.has_body() {
+                    row = row.open((self.is_open)(&step.key, false));
+                }
+                let is_open = row.open == Some(true);
+                row.version = call_version(&call, is_open && !renderer.has_parts());
+                if is_open && renderer.has_parts() {
+                    let is_open = |part: &str| (self.is_open)(&format!("{}:{part}", step.key), false);
+                    parts = self.parts.of(step, &call, || renderer.parts(&call, &is_open));
+                }
+                Shape::Line
+            }
+            StepKind::Stop(_) => Shape::Block,
+            StepKind::Entry(entry) => {
+                let is_open = |default: bool| (self.is_open)(&step.key, default);
+                row.open = match entry_view(entry) {
+                    Some(EntryView::Bash(bash)) => bash_opens(bash, false).map(is_open),
+                    Some(EntryView::Compaction { .. } | EntryView::BranchSummary { .. }) => {
+                        Some(is_open(false))
+                    }
+                    _ => None,
+                };
+                Shape::Block
+            }
+        };
+        row.indented = indented;
+        rows.push(row, shape);
+        let count = parts.len();
+        for (ix, Part { name, version, view }) in parts.into_iter().enumerate() {
+            let (is_first, is_last) = (ix == 0, ix + 1 == count);
+            let kind = RowKind::Part { view, is_first, is_last };
+            let row = Row::new(format!("{}:{name}", step.key), kind);
+            rows.push(row.version(hash((version, is_first, is_last))), Shape::Line);
+        }
+    }
+
+    /// What follows the turns: `!` commands in flight, what the agent is doing, and why it stopped.
+    pub fn end(&self, is_first: bool) -> Vec<Row> {
+        let mut rows = Rows { last: (!is_first).then_some(Shape::Block), ..Default::default() };
+        for (id, run) in &self.live.bash {
+            let done = |key: &str| run.done.as_ref()?.get(key);
+            let flag = |key: &str| done(key).and_then(Value::as_bool).unwrap_or(false);
+            let output = end_of_output(&run.output);
+            let bash = BashExecution {
+                command: run.command.as_str().into(),
+                output: output.into(),
+                exit_code: done("exitCode").and_then(Value::as_i64),
+                cancelled: flag("cancelled"),
+                truncated: flag("truncated") || output.len() < run.output.len(),
+                full_output_path: done("fullOutputPath").and_then(Value::as_str).map(str::to_owned),
+                exclude_from_context: run.exclude_from_context == Some(true),
+            };
+            let running = run.done.is_none();
+            let open = bash_opens(&bash, running).map(|default| (self.is_open)(id, default));
+            let version = hash((open, run.output.len(), bash.truncated, &bash.full_output_path));
+            let row = Row { open, ..Row::new(id.clone(), RowKind::Bash { bash, running }) };
+            rows.push(row.version(version), Shape::Block);
+        }
+        if self.turns.activity(self.live).is_some_and(|activity| !activity.shown_by_row) {
+            rows.push(Row::new("live-status", RowKind::LiveStatus), Shape::Block);
+        }
+        if let Some(error) = self.run_error() {
+            let version = hash(&error);
+            rows.push(Row::new("run-error", RowKind::RunError(error)).version(version), Shape::Block);
+        }
+        rows.rows
+    }
+
+    /// The error of a run that failed outside an answer, whose own error is a step.
+    fn run_error(&self) -> Option<SharedString> {
+        let run = &self.live.run;
+        let error = run.last_error.as_ref().filter(|_| !run.active)?;
+        let answer = self.turns.last_answer();
+        let is_shown = answer.is_some_and(|answer| answer.error_message.as_ref() == Some(error));
+        (!is_shown).then(|| error.clone().into())
+    }
+}
+
+/// What is shown of an output that grows: whole lines of its end. They start at the same place for as long as
+/// they can, so that what is made of them can grow as well.
+fn end_of_output(output: &str) -> &str {
+    let before = (output.len() / LIVE_OUTPUT).saturating_sub(1) * LIVE_OUTPUT;
+    if before == 0 {
+        return output;
+    }
+    let end = &output[output.ceil_char_boundary(before)..];
+    end.split_once('\n').map_or(end, |(_, lines)| lines)
+}
+
+/// Whether a `!` command's output is open by default; None without any.
+fn bash_opens(bash: &BashExecution, running: bool) -> Option<bool> {
+    let output = bash.output.trim_end_matches('\n');
+    let has_failed = bash.cancelled || bash.exit_code.is_some_and(|code| code != 0);
+    let is_short = || output.lines().count() <= SHORT_OUTPUT;
+    (!output.is_empty() || bash.truncated).then(|| running || has_failed && is_short())
+}
+
+/// What a call's height depends on.
+fn call_version(call: &ToolCall, is_open: bool) -> u64 {
+    if !is_open {
+        return hash(call.curator_url.is_some());
+    }
+    let payload = call.result.as_ref().or(call.partial.as_ref());
+    let waits = call.curator_url.is_some();
+    let args = call.args_text.as_ref().map(|text| text.len());
+    // The payload is replaced, never changed.
+    hash((call.status.is_active(), waits, args, payload.map(|payload| payload.id)))
+}
+
+/// What the whole text of the message in the row `message` is open under.
+pub fn message_text_key(message: &SharedString) -> SharedString {
+    format!("{message}:text").into()
 }
 
 impl Row {
     fn new(key: impl Into<SharedString>, kind: RowKind) -> Self {
-        Self { key: key.into(), kind }
+        Self { key: key.into(), kind, open: None, gap: px(0.), indented: false, version: 0 }
     }
 
-    /// Changes whenever the row may look (and measure) different under the same key.
-    pub fn version(&self) -> (usize, usize) {
-        match &self.kind {
-            RowKind::User { text, images } => (text.len(), *images),
-            RowKind::Text { text } | RowKind::Error { text } | RowKind::Note { text } => (text.len(), 0),
-            RowKind::Thinking { text, live } => (text.len(), usize::from(*live)),
-            RowKind::Tool { summary, args, .. } => (summary.len(), args.len()),
-            RowKind::Bash { output, failed, .. } => (output.len(), usize::from(*failed)),
-        }
+    fn open(mut self, is_open: bool) -> Self {
+        self.open = Some(is_open);
+        self
     }
-}
 
-/// A tool call's outcome, from its committed result or its live run.
-#[derive(Clone)]
-pub struct ToolOutcome {
-    pub status: ToolStatus,
-    pub output: SharedString,
-    pub patch: Option<SharedString>,
-    pub images: usize,
-    pub duration_ms: Option<f64>,
-}
-
-fn clip(text: &str) -> SharedString {
-    if text.len() <= MAX_OUTPUT {
-        return text.to_owned().into();
+    fn version(mut self, version: u64) -> Self {
+        self.version = version;
+        self
     }
-    let end = text.floor_char_boundary(MAX_OUTPUT);
-    format!("{}\n… {} more bytes", &text[..end], text.len() - end).into()
-}
 
-fn tool_row(id: &str, name: &str, args: &Value) -> Row {
-    const SUMMARY_KEYS: [&str; 9] =
-        ["command", "path", "file_path", "pattern", "query", "url", "task", "agent", "description"];
-    let summary = SUMMARY_KEYS
-        .iter()
-        .find_map(|key| args.get(key).and_then(Value::as_str))
-        .and_then(|text| text.lines().next())
-        .unwrap_or_default()
-        .to_owned();
-    let pretty = serde_json::to_string_pretty(args).unwrap_or_default();
-    let kind = RowKind::Tool { name: name.to_owned().into(), summary: summary.into(), args: clip(&pretty) };
-    Row::new(id.to_owned(), kind)
-}
-
-/// The attached files come before what was typed, so each is clipped on its own.
-fn clip_user(text: String) -> SharedString {
-    if text.len() <= MAX_OUTPUT {
-        return text.into();
-    }
-    let (files, typed) = text.split_at(text.len() - UserMessage::split(&text).body.len());
-    if files.is_empty() { clip(typed) } else { format!("{}\n{}", clip(files).trim_end(), clip(typed)).into() }
-}
-
-fn user_row(key: &str, content: &Content) -> Row {
-    let text = clip_user(content.text());
-    Row::new(key.to_owned(), RowKind::User { text, images: content.images() })
-}
-
-/// Appends the rows of one committed entry, and records the tool result it may hold.
-pub fn push_entry(entry: &Entry, rows: &mut Vec<Row>, results: &mut HashMap<String, ToolOutcome>) {
-    let key = &entry.id;
-    let mut note = |text: String| rows.push(Row::new(key.clone(), RowKind::Note { text: text.into() }));
-    match &entry.body {
-        EntryBody::Message { message } => match message {
-            Message::User { content } => rows.push(user_row(key, content)),
-            Message::Assistant(message) => {
-                for (index, block) in message.content.0.iter().enumerate() {
-                    let block_key = match message.timestamp {
-                        Some(timestamp) => thinking_key(timestamp, index as u32),
-                        None => format!("{key}:{index}"),
-                    };
-                    match block {
-                        Block::Text { text } if !text.trim().is_empty() => {
-                            rows.push(Row::new(block_key, RowKind::Text { text: text.clone().into() }));
-                        }
-                        Block::Thinking { thinking, redacted }
-                            if *redacted || !thinking.trim().is_empty() =>
-                        {
-                            let text = if *redacted { "(redacted)" } else { thinking.as_str() };
-                            let kind = RowKind::Thinking { text: text.to_owned().into(), live: false };
-                            rows.push(Row::new(block_key, kind));
-                        }
-                        Block::ToolCall { id, name, arguments } => rows.push(tool_row(id, name, arguments)),
-                        _ => {}
-                    }
-                }
-                let text = match message.effective_stop_reason() {
-                    "error" => message.error_message.clone().unwrap_or_else(|| "Unknown error".into()),
-                    "aborted" => "Aborted".into(),
-                    "length" => "Truncated: the output token limit was reached".into(),
-                    _ => return,
-                };
-                rows.push(Row::new(format!("{key}:stop"), RowKind::Error { text: text.into() }));
-            }
-            Message::ToolResult { tool_call_id, content, details, is_error, duration_ms, .. } => {
-                let outcome = ToolOutcome {
-                    status: if *is_error { ToolStatus::Error } else { ToolStatus::Done },
-                    output: clip(&content.text()),
-                    patch: details.patch.as_deref().map(clip),
-                    images: content.images(),
-                    duration_ms: *duration_ms,
-                };
-                results.insert(tool_call_id.clone(), outcome);
-            }
-            Message::BashExecution { command, output, exit_code, .. } => {
-                let failed = exit_code.is_some_and(|code| code != 0);
-                let kind = RowKind::Bash { command: command.clone().into(), output: clip(output), failed };
-                rows.push(Row::new(key.clone(), kind));
-            }
-            Message::Custom { custom_type, content, display: true } => {
-                note(format!("{custom_type}: {}", content.text()));
-            }
-            Message::CompactionSummary { summary, tokens_before } => {
-                note(format!("Compacted from {tokens_before} tokens\n{summary}"));
-            }
-            Message::BranchSummary { summary } => note(format!("Branch summary\n{summary}")),
-            Message::Custom { .. } | Message::Other => {}
-        },
-        EntryBody::CustomMessage { custom_type, content, display: true } => {
-            note(format!("{custom_type}: {}", content.text()));
-        }
-        EntryBody::Compaction { summary, tokens_before } => {
-            note(format!("Compacted from {tokens_before} tokens\n{summary}"));
-        }
-        EntryBody::BranchSummary { summary } => note(format!("Branch summary\n{summary}")),
-        // The starting model and thinking level are in the header.
-        EntryBody::ModelChange { provider, model_id } if !rows.is_empty() => {
-            rows.push(Row::new(
-                key.clone(),
-                RowKind::Note { text: format!("Model: {provider}/{model_id}").into() },
-            ));
-        }
-        EntryBody::ThinkingLevelChange { thinking_level } if !rows.is_empty() => {
-            rows.push(Row::new(
-                key.clone(),
-                RowKind::Note { text: format!("Thinking: {thinking_level}").into() },
-            ));
-        }
-        _ => {}
+    /// Whether it is something the agent or the user said or did, not a summary of it.
+    pub fn is_content(&self) -> bool {
+        !matches!(
+            self.kind,
+            RowKind::Worked { .. } | RowKind::Files(_) | RowKind::Footer { .. } | RowKind::LiveStatus
+        )
     }
 }
 
-/// The rows after the committed ones: the pending user message, the streaming blocks, `!` runs.
-/// Live tools whose call is committed already show in that call's row.
-pub fn live_rows(live: &LiveState) -> Vec<Row> {
-    let mut rows = Vec::new();
-    if let Some(message) = &live.pending_user {
-        let content = message.get("content").cloned().unwrap_or_default();
-        rows.push(user_row("pending", &serde_json::from_value(content).unwrap_or_default()));
-    }
-    if let Some(message) = &live.streaming {
-        for (index, block) in &message.blocks {
-            let key = message.timestamp.map_or_else(|| format!("live:{index}"), |t| thinking_key(t, *index));
-            match block {
-                StreamingBlock::Text { text, .. } if !text.trim().is_empty() => {
-                    rows.push(Row::new(key, RowKind::Text { text: text.clone().into() }));
-                }
-                StreamingBlock::Thinking { text, done, .. } if !text.trim().is_empty() => {
-                    rows.push(Row::new(key, RowKind::Thinking { text: text.clone().into(), live: !done }));
-                }
-                StreamingBlock::ToolCall { id, name, args_text, call, .. } => {
-                    let key = if id.is_empty() { &key } else { id };
-                    rows.push(match call {
-                        Some(call) => tool_row(key, &call.name, &call.arguments),
-                        None => {
-                            let summary = format!("{} bytes of arguments", args_text.len()).into();
-                            let kind =
-                                RowKind::Tool { name: name.clone().into(), summary, args: clip(args_text) };
-                            Row::new(key.clone(), kind)
-                        }
-                    });
-                }
-                _ => {}
-            }
-        }
-    }
-    for (id, run) in &live.bash {
-        let kind =
-            RowKind::Bash { command: run.command.clone().into(), output: clip(&run.output), failed: false };
-        rows.push(Row::new(id.clone(), kind));
-    }
-    rows
+#[derive(Default)]
+struct Rows {
+    rows: Vec<Row>,
+    last: Option<Shape>,
 }
 
-/// The live outcome of a tool call that has no committed result yet.
-pub fn live_outcome(live: &LiveState, id: &str) -> Option<ToolOutcome> {
-    let run = live.tools.get(id)?;
-    let result = run.result.as_ref().or(run.partial_result.as_ref());
-    let content: Content = result
-        .and_then(|r| r.get("content"))
-        .and_then(|c| serde_json::from_value(c.clone()).ok())
-        .unwrap_or_default();
-    let patch = result.and_then(|r| r.pointer("/details/patch")).and_then(Value::as_str).map(clip);
-    Some(ToolOutcome {
-        status: run.status,
-        output: clip(&content.text()),
-        patch,
-        images: content.images(),
-        duration_ms: run.duration_ms,
-    })
+impl Rows {
+    fn push(&mut self, mut row: Row, shape: Shape) {
+        row.gap = gap(self.last, shape);
+        row.version = hash((row.version, row.open, f32::from(row.gap).to_bits(), row.indented));
+        self.last = Some(shape);
+        self.rows.push(row);
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use pi_code_client::user_message::format_file_block;
+    use super::{LIVE_OUTPUT, end_of_output};
 
     #[test]
-    fn long_user_messages_are_clipped() {
-        let short = format!("{}Explain", format_file_block("a.ts", "x"));
-        assert_eq!(clip_user(short.clone()), short);
-
-        // What was typed stays in sight under a long file.
-        let shown = clip_user(format!("{}Explain", format_file_block("a.ts", &"é".repeat(MAX_OUTPUT))));
-        assert!(shown.len() < MAX_OUTPUT + 100);
-        assert!(shown.starts_with("<file name=\"a.ts\"") && shown.ends_with(" more bytes\nExplain"));
-
-        let shown = clip_user("x".repeat(MAX_OUTPUT + 7));
-        assert_eq!(shown, format!("{}\n… 7 more bytes", "x".repeat(MAX_OUTPUT)));
+    fn of_a_long_output_the_end_is_shown() {
+        let output: String = (0..40_000).map(|line| format!("line {line} é\n")).collect();
+        let mut start = 0;
+        let mut moved = 0;
+        for length in (0..output.len()).step_by(997) {
+            let output = &output[..output.floor_char_boundary(length)];
+            let shown = end_of_output(output);
+            assert!(shown.len() >= output.len().min(LIVE_OUTPUT - 100) && shown.len() < 2 * LIVE_OUTPUT);
+            assert!(output.ends_with(shown) && (shown.is_empty() || shown.starts_with("line")));
+            moved += usize::from(output.len() - shown.len() != start);
+            start = output.len() - shown.len();
+        }
+        assert!(moved <= output.len() / LIVE_OUTPUT, "{moved}");
+        // Without line breaks.
+        assert!(end_of_output(&"é".repeat(LIVE_OUTPUT * 3)).len() < 2 * LIVE_OUTPUT);
     }
 }

@@ -170,7 +170,7 @@ fn search_finds_folders_and_titles(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn closing_asks_only_during_a_run(cx: &mut TestAppContext) {
-    let harness = Harness::start(&["history", "long-stream@1"]);
+    let harness = Harness::start(&["history", "abort"]);
     let [idle, running] = [0, 1].map(|i| harness.conversations[i].id());
     let (store, cx) = open_window(&harness, cx);
     select(&store, cx, running);

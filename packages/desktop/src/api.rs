@@ -1,6 +1,7 @@
 //! The server's request/response routes: a port of the parts of `packages/web/src/lib/api.ts` this
 //! client uses. Every request runs on its own thread, from the moment its method is called.
 
+use std::error::Error as _;
 use std::fmt;
 use std::io::{self, Read as _};
 use std::pin::Pin;
@@ -15,6 +16,7 @@ use serde_json::{Map, Value, json};
 
 use crate::json;
 use crate::live::Queue;
+use crate::log;
 use crate::protocol::{
     AgentInfo, CompactionResult, DirSuggestion, ForkMessage, ForkResult, Model, ProjectSummary, SessionStats,
     SessionSummary, SlashCommand, Snapshot,
@@ -25,6 +27,8 @@ pub const RPC_BODY_LIMIT: usize = 25 * 1024 * 1024;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const GET_TIMEOUT: Duration = Duration::from_secs(30);
+/// The most that is set aside for a body on the word of its headers.
+const MAX_CAPACITY: usize = 64 << 20;
 
 /// JavaScript's `encodeURIComponent`.
 const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
@@ -45,8 +49,8 @@ pub enum ApiError {
     Response { status: u16, code: String, message: String, details: Map<String, Value> },
     /// No answer: the server can't be reached, or the connection was lost.
     Network(String),
-    /// A successful response this client can't read.
-    Decode(String),
+    /// A successful response this client can't read. `message` can quote it, unlike `kind`.
+    Decode { message: String, kind: String },
 }
 
 impl ApiError {
@@ -54,7 +58,15 @@ impl ApiError {
     pub fn code(&self) -> Option<&str> {
         match self {
             Self::Response { code, .. } => Some(code),
-            Self::Network(_) | Self::Decode(_) => None,
+            Self::Network(_) | Self::Decode { .. } => None,
+        }
+    }
+
+    /// What to log: nothing of what was sent or received.
+    pub(crate) fn kind(&self) -> String {
+        match self {
+            Self::Response { status, code, .. } => format!("{status} {code}"),
+            Self::Network(kind) | Self::Decode { kind, .. } => kind.clone(),
         }
     }
 
@@ -91,12 +103,25 @@ impl fmt::Display for ApiError {
         match self {
             Self::Response { message, .. } => f.write_str(message),
             Self::Network(_) => f.write_str("Can't reach the Pi Code server."),
-            Self::Decode(error) => write!(f, "Unexpected response from the server: {error}"),
+            Self::Decode { message, .. } => write!(f, "Unexpected response from the server: {message}"),
         }
     }
 }
 
 impl std::error::Error for ApiError {}
+
+impl From<ureq::Error> for ApiError {
+    fn from(error: ureq::Error) -> Self {
+        match error {
+            ureq::Error::Status(status, response) => Self::from_response(status, response),
+            ureq::Error::Transport(error) => {
+                let cause = error.source().and_then(|cause| cause.downcast_ref::<io::Error>());
+                let cause = cause.map(|cause| format!(": {}", cause.kind())).unwrap_or_default();
+                Self::Network(format!("{}{cause}", error.kind()))
+            }
+        }
+    }
+}
 
 /// A request's result. Dropping it doesn't cancel the request.
 pub type Pending<T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send>>;
@@ -148,14 +173,17 @@ fn message_command(kind: &str, message: &str, images: &[Image]) -> Value {
 }
 
 fn read_body(response: ureq::Response) -> io::Result<Vec<u8>> {
-    let mut body = Vec::new();
+    // Of its size from the start: macOS keeps the blocks that a growing one leaves, each of megabytes.
+    let length = response.header("Content-Length").and_then(|length| length.parse().ok());
+    let mut body = Vec::with_capacity(length.unwrap_or(0).min(MAX_CAPACITY));
     response.into_reader().read_to_end(&mut body)?;
     Ok(body)
 }
 
 fn decode<T: DeserializeOwned>(response: ureq::Response) -> Result<T, ApiError> {
-    let mut body = read_body(response).map_err(|error| ApiError::Network(error.to_string()))?;
-    json::decode(&mut body).map_err(|error| ApiError::Decode(error.to_string()))
+    let mut body = read_body(response).map_err(|error| ApiError::Network(error.kind().to_string()))?;
+    json::decode(&mut body)
+        .map_err(|error| ApiError::Decode { message: error.to_string(), kind: json::describe(&error) })
 }
 
 fn ignore_body(_: ureq::Response) -> Result<(), ApiError> {
@@ -212,8 +240,14 @@ impl Api {
         format!("{}/api/stream?open={}", self.base, encode(&cursor))
     }
 
-    /// Blocks the calling thread.
-    fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<ureq::Response, ApiError> {
+    /// Makes a request and logs its failure. Blocks the calling thread.
+    fn call<T>(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+        read: impl FnOnce(ureq::Response) -> Result<T, ApiError>,
+    ) -> Result<T, ApiError> {
         let client = ureq::AgentBuilder::new().timeout_connect(CONNECT_TIMEOUT).build();
         let mut request = client.request(method, &format!("{}{path}", self.base));
         if method == "GET" {
@@ -223,13 +257,14 @@ impl Api {
             // answers a prompt running an extension command only when the command ends.
             request = request.set("Origin", &self.base).set("Content-Type", "application/json");
         }
-        let result = match body {
+        let response = match body {
             Some(body) => request.send_string(&body.to_string()),
             None => request.call(),
         };
-        result.map_err(|error| match error {
-            ureq::Error::Status(status, response) => ApiError::from_response(status, response),
-            ureq::Error::Transport(error) => ApiError::Network(error.to_string()),
+        response.map_err(ApiError::from).and_then(read).inspect_err(|error| {
+            // The query can hold what was typed, or a folder.
+            let route = path.split('?').next().unwrap_or_default();
+            log::error(format_args!("{method} {route}: {}", error.kind()));
         })
     }
 
@@ -243,7 +278,7 @@ impl Api {
         let (sender, receiver) = async_channel::bounded(1);
         let api = self.clone();
         thread::spawn(move || {
-            let result = api.call(method, &path, body).and_then(read);
+            let result = api.call(method, &path, body, read);
             // Fails when nobody awaits the result.
             let _ = sender.send_blocking(result);
         });
@@ -252,7 +287,7 @@ impl Api {
 
     /// Blocks the calling thread.
     pub(crate) fn snapshot(&self, agent: &str) -> Result<Box<Snapshot>, ApiError> {
-        self.call("GET", &agent_path(agent, "/snapshot"), None).and_then(decode)
+        self.call("GET", &agent_path(agent, "/snapshot"), None, decode)
     }
 
     // -----------------------------------------------------------------------

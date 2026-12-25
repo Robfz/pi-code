@@ -10,10 +10,16 @@ use serde_json::{Value, json};
 pub struct Recording(PathBuf);
 
 impl Recording {
-    /// A session of messages, given with their role, with nothing to run.
+    /// A session of messages, given with their role or, for what else an answer can be, `thinking` or
+    /// `error`, with nothing to run.
     pub fn session(messages: &[(&str, String)]) -> Self {
         let entries = messages.iter().enumerate().map(|(ix, (role, text))| entry(ix, role, text));
         Self::write(&[], entries.collect())
+    }
+
+    /// A session of messages as pi writes them, with nothing to run.
+    pub fn messages(messages: &[Value]) -> Self {
+        Self::write(&[], messages.iter().enumerate().map(|(ix, message)| wrap(ix, message.clone())).collect())
     }
 
     /// A run that ends with `answer`, which is also what pi says its last answer was.
@@ -46,6 +52,31 @@ impl Recording {
         Self::write(&lines, Vec::new())
     }
 
+    /// A run whose call has returned `output` so far, and doesn't end.
+    pub fn running(tool: &str, args: Value, output: &str) -> Self {
+        let user = entry(0, "user", "Go")["message"].clone();
+        let mut asked = entry(1, "assistant", "")["message"].clone();
+        asked["content"] = json!([{ "type": "toolCall", "id": "r", "name": tool, "arguments": args }]);
+        let event = |kind: &str, more: Value| {
+            let mut event = json!({ "type": kind, "toolCallId": "r", "toolName": tool, "args": args });
+            event.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            ("out", event)
+        };
+        let partial = json!({ "content": [{ "type": "text", "text": output }] });
+        let lines = [
+            ("in", json!({ "id": "c1", "type": "prompt", "message": "Go" })),
+            ("out", json!({ "id": "c1", "type": "response", "command": "prompt", "success": true })),
+            ("out", json!({ "type": "agent_start" })),
+            ("out", json!({ "type": "message_start", "message": user })),
+            ("out", json!({ "type": "message_end", "message": user })),
+            ("out", json!({ "type": "message_start", "message": asked })),
+            ("out", json!({ "type": "message_end", "message": asked })),
+            event("tool_execution_start", json!({})),
+            event("tool_execution_update", json!({ "partialResult": partial })),
+        ];
+        Self::write(&lines, Vec::new())
+    }
+
     pub fn path(&self) -> &str {
         self.0.to_str().unwrap()
     }
@@ -64,7 +95,9 @@ impl Recording {
         let text: String = start.into_iter().chain(lines).map(|line| format!("{line}\n")).collect();
         let name =
             format!("recording-{}-{}.jsonl", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
-        let path = std::env::temp_dir().join(name);
+        let folder = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/recordings"));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(name);
         fs::write(&path, text).unwrap();
         Self(path)
     }
@@ -77,10 +110,20 @@ impl Drop for Recording {
 }
 
 fn entry(ix: usize, role: &str, text: &str) -> Value {
-    let message = json!({
-        "role": role, "content": [{ "type": "text", "text": text }], "stopReason": "stop",
-        "timestamp": 1_790_000_000_000_u64 + ix as u64,
-    });
+    let mut message = match role {
+        "thinking" => {
+            json!({ "role": "assistant", "content": [{ "type": "thinking", "thinking": text }], "stopReason": "stop" })
+        }
+        "error" => json!({ "role": "assistant", "content": [], "stopReason": "error", "errorMessage": text }),
+        "custom" => json!({ "role": role, "customType": "note", "content": text, "display": true }),
+        _ => json!({ "role": role, "content": [{ "type": "text", "text": text }], "stopReason": "stop" }),
+    };
+    message["timestamp"] = json!(1_790_000_000_000_u64 + ix as u64);
+    wrap(ix, message)
+}
+
+/// The entry of the message at `ix`, after the one before.
+fn wrap(ix: usize, message: Value) -> Value {
     json!({
         "type": "message", "id": format!("m{ix}"), "parentId": ix.checked_sub(1).map(|ix| format!("m{ix}")),
         "timestamp": "2026-09-21T14:13:21.000Z", "message": message,

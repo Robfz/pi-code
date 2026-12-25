@@ -5,15 +5,17 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{Cursor, Read as _};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use gpui_kit::{ImageFormat, RenderImage, SharedString};
 use image::codecs::jpeg::JpegEncoder;
+use image::error::{LimitError, LimitErrorKind};
 use image::imageops::FilterType;
-use image::{DynamicImage, Frame, ImageDecoder as _, ImageReader, Rgb, RgbImage};
+use image::metadata::Orientation;
+use image::{DynamicImage, Frame, ImageDecoder as _, ImageError, ImageReader, Limits, Rgb, RgbImage};
 use pi_code_client::api;
 use pi_code_client::user_message::format_file_block;
 
@@ -26,6 +28,8 @@ const KEEP_MAX_BYTES: usize = 1536 * 1024;
 const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 const JPEG_QUALITY: u8 = 85;
 const MAX_TEXT_BYTES: usize = 512 * 1024;
+/// An image of more isn't decoded: 256 MB of pixels.
+const MAX_PIXELS: u64 = 64 << 20;
 /// Shortest side of a thumbnail, in pixels: twice its size on screen.
 const THUMBNAIL_EDGE: u32 = 128;
 
@@ -135,6 +139,7 @@ fn prepare_text(name: &str, bytes: Vec<u8>) -> Result<String, String> {
 
 /// Small images of the formats models take go as they are; others as a JPEG that fits `MAX_EDGE`.
 fn prepare_image(name: &str, mime_type: &str, bytes: Vec<u8>) -> Result<Content, String> {
+    let _alone = one_at_a_time();
     let decoded = decode(&bytes).map_err(|_| format!("Couldn't read {name}"))?;
     let thumbnail = thumbnail(&decoded);
     let fits = decoded.width().max(decoded.height()) <= MAX_EDGE;
@@ -158,9 +163,41 @@ fn prepare_image(name: &str, mime_type: &str, bytes: Vec<u8>) -> Result<Content,
     Ok(Content::Image { image, thumbnail })
 }
 
-/// Decodes an image upright, as its orientation says.
-fn decode(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
+/// To be held while an image is decoded and made smaller: whole, one takes hundreds of megabytes.
+pub fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static ALONE: Mutex<()> = Mutex::new(());
+    ALONE.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+/// The width and height of an image that is upright, without decoding it. None when it can't be shown.
+pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut decoder = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
+    let is_turned = matches!(
+        decoder.orientation().ok()?,
+        Orientation::Rotate90
+            | Orientation::Rotate270
+            | Orientation::Rotate90FlipH
+            | Orientation::Rotate270FlipH
+    );
+    let (width, height) = decoder.dimensions();
+    has_pixels(width, height).then_some(if is_turned { (height, width) } else { (width, height) })
+}
+
+/// Whether an image has as many pixels as it may, and any.
+fn has_pixels(width: u32, height: u32) -> bool {
+    (1..=MAX_PIXELS).contains(&(u64::from(width) * u64::from(height)))
+}
+
+/// Decodes an image upright, as its orientation says. Fails for one of more than `MAX_PIXELS`.
+pub fn decode(bytes: &[u8]) -> image::ImageResult<DynamicImage> {
     let mut decoder = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?.into_decoder()?;
+    let (width, height) = decoder.dimensions();
+    if !has_pixels(width, height) {
+        return Err(ImageError::Limits(LimitError::from_kind(LimitErrorKind::DimensionError)));
+    }
+    let mut limits = Limits::default();
+    limits.reserve(decoder.total_bytes())?;
+    decoder.set_limits(limits)?;
     let orientation = decoder.orientation()?;
     let mut image = DynamicImage::from_decoder(decoder)?;
     image.apply_orientation(orientation);
@@ -180,7 +217,23 @@ fn on_white(image: DynamicImage) -> RgbImage {
 }
 
 fn thumbnail(image: &DynamicImage) -> Arc<RenderImage> {
-    let mut pixels = image.resize_to_fill(THUMBNAIL_EDGE, THUMBNAIL_EDGE, FilterType::Triangle).into_rgba8();
+    render_image(cover(image, THUMBNAIL_EDGE, THUMBNAIL_EDGE))
+}
+
+/// The middle of the image in this size. It is cut before it is resized: covering the place with all of a
+/// very thin one would make it many times as large.
+pub fn cover(image: &DynamicImage, width: u32, height: u32) -> DynamicImage {
+    let (whole_width, whole_height) = (f64::from(image.width()), f64::from(image.height()));
+    let scale = (whole_width / f64::from(width)).min(whole_height / f64::from(height));
+    let part = |edge: u32, whole: u32| ((f64::from(edge) * scale).round() as u32).clamp(1, whole);
+    let (part_width, part_height) = (part(width, image.width()), part(height, image.height()));
+    let (x, y) = ((image.width() - part_width) / 2, (image.height() - part_height) / 2);
+    image.crop_imm(x, y, part_width, part_height).resize_exact(width, height, FilterType::Triangle)
+}
+
+/// The image as gpui draws it.
+pub fn render_image(image: DynamicImage) -> Arc<RenderImage> {
+    let mut pixels = image.into_rgba8();
     // gpui draws BGRA.
     for pixel in pixels.pixels_mut() {
         pixel.0.swap(0, 2);
@@ -253,6 +306,33 @@ mod tests {
             // The transparent pixels turned white.
             assert!(decoded.to_rgb8().get_pixel(0, 0).0.iter().all(|c| *c > 250));
         }
+    }
+
+    #[test]
+    fn an_image_without_pixels_or_with_too_many_is_refused() {
+        // Its header says this size.
+        let gif = |width: u16, height: u16| {
+            let mut bytes = encoded(3, 2, Format::Gif);
+            bytes[6..10].copy_from_slice(&[width.to_le_bytes(), height.to_le_bytes()].concat());
+            bytes
+        };
+        assert_eq!(image_size(&gif(3, 2)), Some((3, 2)));
+        for (width, height) in [(0, 5), (5, 0), (0, 0), (u16::MAX, u16::MAX)] {
+            assert_eq!(image_size(&gif(width, height)), None, "{width}x{height}");
+            assert!(decode(&gif(width, height)).is_err());
+        }
+    }
+
+    #[test]
+    fn a_thin_image_covers_its_place_from_its_middle() {
+        let mut image = RgbaImage::from_pixel(1, 60_000, Rgba([255, 0, 0, 255]));
+        (29_900..30_100).for_each(|y| image.put_pixel(0, y, Rgba([0, 0, 255, 255])));
+        let start = std::time::Instant::now();
+        let covered = cover(&image.into(), 160, 160).into_rgba8();
+        assert!(start.elapsed() < std::time::Duration::from_secs(5));
+        assert_eq!((covered.dimensions(), covered.get_pixel(80, 80).0), ((160, 160), [0, 0, 255, 255]));
+        let wide = cover(&RgbaImage::new(300, 100).into(), 80, 80);
+        assert_eq!((wide.width(), wide.height()), (80, 80));
     }
 
     #[test]

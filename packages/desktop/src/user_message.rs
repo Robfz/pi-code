@@ -1,35 +1,87 @@
 //! What a prompt's text holds besides what the user typed: a port of `packages/protocol`'s
 //! `user-message.ts` and of the blocks it reads. Lengths in the blocks are in UTF-16 units.
 
+use std::sync::Arc;
+
 use crate::protocol::{Entry, EntryBody, Message};
 
 const SKILL_CLOSE: &str = "\n</skill>";
 const FILE_CLOSE: &str = "\n</file>";
 const PR_CLOSE: &str = "\n</pr>";
 
-/// A prompt's text without its leading blocks: an expanded skill, attached files, pull requests.
+/// A prompt's text, split into its leading blocks and what was typed.
 #[derive(Debug, Eq, PartialEq)]
 pub struct UserMessage<'a> {
-    /// The name of the expanded skill.
-    pub skill: Option<&'a str>,
-    /// `#12 Title` of the first pull request block.
-    pub pr: Option<String>,
+    pub skill: Option<Skill<'a>>,
+    pub files: Vec<File<'a>>,
+    pub prs: Vec<PullRequest<'a>>,
     pub body: &'a str,
+}
+
+/// An expanded `/skill:name` command.
+#[derive(Debug, Eq, PartialEq)]
+pub struct Skill<'a> {
+    pub name: &'a str,
+    pub content: &'a str,
+}
+
+/// An attached text file.
+#[derive(Debug, Eq, PartialEq)]
+pub struct File<'a> {
+    /// Often its path.
+    pub name: String,
+    pub text: &'a str,
+}
+
+/// The context of a pull request.
+#[derive(Debug, Eq, PartialEq)]
+pub struct PullRequest<'a> {
+    pub number: u64,
+    pub title: String,
+    /// `open`, `closed` or `merged`.
+    pub state: &'a str,
+    /// Whether it brings one given before up to date.
+    pub update: bool,
+    pub text: &'a str,
+}
+
+impl PullRequest<'_> {
+    /// `#12 Title`.
+    pub fn label(&self) -> String {
+        format!("#{} {}{}", self.number, self.title, if self.update { " (updated)" } else { "" })
+    }
 }
 
 impl<'a> UserMessage<'a> {
     pub fn split(text: &'a str) -> Self {
-        let (skill, mut body) = split_skill(text).map_or((None, text), |(name, args)| (Some(name), args));
-        while let Some(rest) = skip_file(body) {
+        let (skill, mut body) = split_skill(text).map_or((None, text), |(skill, args)| (Some(skill), args));
+        let (mut files, mut prs) = (Vec::new(), Vec::new());
+        while let Some((file, rest)) = split_file(body) {
+            files.push(file);
             body = rest;
         }
-        let mut pr = None;
-        while let Some((label, rest)) = split_pr(body) {
-            pr.get_or_insert(label);
+        while let Some((pr, rest)) = split_pr(body) {
+            prs.push(pr);
             body = rest;
         }
-        Self { skill, pr, body }
+        Self { skill, files, prs, body }
     }
+}
+
+/// `text` in pieces of about `size` bytes, each ending with a line where one ends in its second half.
+/// The line break between two pieces is in neither.
+pub fn pieces(text: &str, size: usize) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut rest = text;
+    while rest.len() > size {
+        let most = rest.floor_char_boundary(size);
+        let line = rest.as_bytes()[most / 2..most].iter().rposition(|byte| *byte == b'\n');
+        let end = line.map_or(most, |line| most / 2 + line);
+        pieces.push(&rest[..end]);
+        rest = &rest[end + usize::from(line.is_some())..];
+    }
+    pieces.push(rest);
+    pieces
 }
 
 /// The block an attached text file is sent as, ahead of the typed text.
@@ -43,12 +95,13 @@ fn unescape(value: &str) -> String {
     value.replace("&#10;", "\n").replace("&lt;", "<").replace("&quot;", "\"").replace("&amp;", "&")
 }
 
-/// Splits the text after a block's header into its content's end and what follows the block. The
-/// content ends at `length` when a closing line is there, else at the first closing line.
-fn after_block<'a>(text: &'a str, length: Option<usize>, close: &str) -> Option<&'a str> {
+/// Splits the text after a block's header into its content and what follows the block. The content ends
+/// at `length` when a closing line is there, else at the first closing line.
+fn split_block<'a>(text: &'a str, length: Option<usize>, close: &str) -> Option<(&'a str, &'a str)> {
     let closes_at = |at: usize| {
         let after = text.get(at..)?.strip_prefix(close)?;
-        if after.is_empty() { Some(after) } else { after.strip_prefix('\n') }
+        let after = if after.is_empty() { after } else { after.strip_prefix('\n')? };
+        Some((&text[..at], after))
     };
     let measured = length.and_then(|length| closes_at(utf16_offset(text, length)?));
     measured.or_else(|| text.match_indices(close).find_map(|(at, _)| closes_at(at)))
@@ -56,6 +109,9 @@ fn after_block<'a>(text: &'a str, length: Option<usize>, close: &str) -> Option<
 
 /// The byte offset of the UTF-16 offset `units`.
 fn utf16_offset(text: &str, units: usize) -> Option<usize> {
+    if text.as_bytes().get(..units)?.is_ascii() {
+        return Some(units);
+    }
     let mut left = units;
     for (at, char) in text.char_indices() {
         if left == 0 {
@@ -66,69 +122,70 @@ fn utf16_offset(text: &str, units: usize) -> Option<usize> {
     (left == 0).then_some(text.len())
 }
 
-/// The name of a leading skill block, and its arguments. pi neither escapes its attributes nor
-/// writes its length: it ends at the first closing line that ends the text or precedes the arguments.
-fn split_skill(text: &str) -> Option<(&str, &str)> {
+/// A leading skill block, and its arguments. pi neither escapes its attributes nor writes its length: it
+/// ends at the first closing line that ends the text or precedes the arguments.
+fn split_skill(text: &str) -> Option<(Skill<'_>, &str)> {
     let (name, rest) = text.strip_prefix("<skill name=\"")?.split_once('"')?;
     let (location, rest) = rest.strip_prefix(" location=\"")?.split_once('"')?;
     let content = rest.strip_prefix(">\n")?;
     if name.is_empty() || location.is_empty() {
         return None;
     }
-    let args = content.match_indices(SKILL_CLOSE).find_map(|(at, close)| {
+    let (end, args) = content.match_indices(SKILL_CLOSE).find_map(|(at, close)| {
         let after = &content[at + close.len()..];
-        if after.is_empty() { Some(after) } else { after.strip_prefix("\n\n").filter(|a| !a.is_empty()) }
+        let args = if after.is_empty() { Some(after) } else { after.strip_prefix("\n\n") };
+        Some((at, args.filter(|args| after.is_empty() || !args.is_empty())?))
     })?;
-    Some((name, args))
+    Some((Skill { name, content: &content[..end] }, args))
 }
 
-/// The text after a leading file block.
-fn skip_file(text: &str) -> Option<&str> {
+/// A leading file block, and the text after it.
+fn split_file(text: &str) -> Option<(File<'_>, &str)> {
     let (header, rest) = text.strip_prefix("<file name=\"")?.split_once('\n')?;
     let attributes = header.strip_suffix("\">")?;
-    let length = attributes.rsplit_once("\" length=\"").and_then(|(_, length)| length.parse().ok());
-    after_block(rest, length, FILE_CLOSE)
+    let measured = attributes.rsplit_once("\" length=\"");
+    let measured = measured.and_then(|(name, length)| Some((name, length.parse().ok()?)));
+    let (name, length) = measured.map_or((attributes, None), |(name, length)| (name, Some(length)));
+    let (text, rest) = split_block(rest, length, FILE_CLOSE)?;
+    Some((File { name: unescape(name), text }, rest))
 }
 
-/// The label of a leading pull request block, and the text after it.
-fn split_pr(text: &str) -> Option<(String, &str)> {
+/// A leading pull request block, and the text after it.
+fn split_pr(text: &str) -> Option<(PullRequest<'_>, &str)> {
     let (header, rest) = text.strip_prefix("<pr number=\"")?.split_once('\n')?;
     let (number, header) = header.split_once("\" state=\"")?;
     let (state, header) = header.split_once("\" title=\"")?;
     let (title, header) = header.split_once("\" url=\"")?;
     let (_, header) = header.split_once('"')?;
-    let (updated, header) = match header.strip_prefix(" update=\"true\"") {
-        Some(header) => (" (updated)", header),
-        None => ("", header),
-    };
-    let length = header.strip_prefix(" length=\"")?.strip_suffix("\">")?.parse().ok()?;
-    let number: u64 = number.parse().ok()?;
+    let updated = header.strip_prefix(" update=\"true\"");
+    let length = updated.unwrap_or(header).strip_prefix(" length=\"")?.strip_suffix("\">")?.parse().ok()?;
     if !["open", "closed", "merged"].contains(&state) {
         return None;
     }
-    let rest = after_block(rest, Some(length), PR_CLOSE)?;
-    Some((format!("#{number} {}{updated}", unescape(title)), rest))
+    let (text, rest) = split_block(rest, Some(length), PR_CLOSE)?;
+    let title = unescape(title);
+    Some((PullRequest { number: number.parse().ok()?, title, state, update: updated.is_some(), text }, rest))
 }
 
 /// What the user typed on `branch`, newest first: prompts without their blocks (an expanded skill as
 /// its command) and bash commands. Leaves out blank prompts, those led by pull request blocks, which
 /// the user didn't type, and repeats of the one before.
-pub fn prompt_history(branch: &[&Entry]) -> Vec<String> {
+pub fn prompt_history(branch: &[&Arc<Entry>]) -> Vec<String> {
     let mut history: Vec<String> = Vec::new();
     for entry in branch.iter().rev() {
         let typed = match &entry.body {
-            EntryBody::Message { message: Message::User { content } } => {
+            EntryBody::Message { message: Message::User { content, .. } } => {
                 let text = content.text();
                 let message = UserMessage::split(&text);
                 let body = message.body.trim();
                 match message.skill {
-                    _ if message.pr.is_some() => continue,
-                    Some(skill) => format!("/skill:{skill} {body}").trim_end().to_owned(),
+                    _ if !message.prs.is_empty() => continue,
+                    Some(skill) => format!("/skill:{} {body}", skill.name).trim_end().to_owned(),
                     None => body.to_owned(),
                 }
             }
-            EntryBody::Message { message: Message::BashExecution { command, exclude_from_context, .. } } => {
-                format!("{}{command}", if *exclude_from_context { "!!" } else { "!" })
+            EntryBody::Message { message: Message::BashExecution(bash) } => {
+                format!("{}{}", if bash.exclude_from_context { "!!" } else { "!" }, bash.command)
             }
             _ => continue,
         };
@@ -148,8 +205,8 @@ mod tests {
     const PR: &str = "<pr number=\"12\" state=\"open\" title=\"Fix &quot;a&quot; &amp; &lt;b>\" url=\"u\" length=\"3\">\nx\ny\n</pr>\n";
 
     fn split(text: &str) -> (Option<&str>, Option<String>, &str) {
-        let UserMessage { skill, pr, body } = UserMessage::split(text);
-        (skill, pr, body)
+        let UserMessage { skill, prs, body, .. } = UserMessage::split(text);
+        (skill.map(|skill| skill.name), prs.first().map(PullRequest::label), body)
     }
 
     #[test]
@@ -160,7 +217,38 @@ mod tests {
         );
         let files = [("a.ts", "const a = 1;\n"), ("b.md", ""), ("c.xml", "😀1\n</file>\n2")];
         let blocks: String = files.iter().map(|(name, text)| format_file_block(name, text)).collect();
-        assert_eq!(split(&format!("{blocks}explain")), (None, None, "explain"));
+        let text = format!("{blocks}explain");
+        let message = UserMessage::split(&text);
+        assert_eq!(message.body, "explain");
+        let read: Vec<_> = message.files.iter().map(|file| (&*file.name, file.text)).collect();
+        assert_eq!(read, files);
+    }
+
+    #[test]
+    fn a_block_has_all_that_was_in_it() {
+        let text = format!("{SKILL}\n\n{PR}{}", PR.replace("open", "merged"));
+        let message = UserMessage::split(&text);
+        assert_eq!(message.skill, Some(Skill { name: "review", content: "Steps" }));
+        let states: Vec<_> = message.prs.iter().map(|pr| (pr.number, pr.state, pr.update, pr.text)).collect();
+        assert_eq!(states, [(12, "open", false, "x\ny"), (12, "merged", false, "x\ny")]);
+        // Out of their order, blocks are text.
+        let text = format!("{PR}{}hi", format_file_block("a.ts", "x"));
+        let message = UserMessage::split(&text);
+        assert_eq!((message.files.len(), message.body), (0, &text[PR.len()..]));
+        // A closing line that isn't followed by the arguments is part of the skill.
+        let skill = "<skill name=\"x\" location=\"/x\">\na\n</skill>\nb\n</skill>\n\nargs";
+        let message = UserMessage::split(skill);
+        assert_eq!((message.skill.unwrap().content, message.body), ("a\n</skill>\nb", "args"));
+    }
+
+    #[test]
+    fn a_text_is_cut_between_lines() {
+        assert_eq!(pieces("", 4), [""]);
+        assert_eq!(pieces("abcd", 4), ["abcd"]);
+        assert_eq!(pieces("ab\ncd\nef\n", 6), ["ab\ncd", "ef\n"]);
+        // Without a line break, or with one too early to be worth it.
+        assert_eq!(pieces("ééé", 3), ["é", "é", "é"]);
+        assert_eq!(pieces("a\nbcdefgh", 6), ["a\nbcde", "fgh"]);
     }
 
     #[test]
@@ -190,7 +278,7 @@ mod tests {
     }
 
     fn history(messages: &[Value]) -> Vec<String> {
-        let entries: Vec<Entry> = messages
+        let entries: Vec<Arc<Entry>> = messages
             .iter()
             .map(|message| {
                 serde_json::from_value(json!({ "id": "e", "type": "message", "message": message })).unwrap()

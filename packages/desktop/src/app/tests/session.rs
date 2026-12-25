@@ -1,5 +1,7 @@
 //! The model picker, the context meter, and the session menu with its dialogs.
 
+use std::sync::Arc;
+
 use futures_lite::future::block_on;
 use gpui_kit::Window;
 use gpui_kit::component::notification::NotificationDelivery;
@@ -114,7 +116,8 @@ fn compacting(cx: &mut TestAppContext) {
     record_notifications(cx);
     let answers = |store: &Store| {
         let entries = &store.session().unwrap().transcript.entries;
-        let answer = |e: &&Entry| matches!(e.body, EntryBody::Message { message: Message::Assistant(_) });
+        let answer =
+            |e: &&Arc<Entry>| matches!(e.body, EntryBody::Message { message: Message::Assistant(_) });
         (entries.iter().filter(answer).count(), store.session().unwrap().live.run.active)
     };
     select(&store, cx, id);
@@ -163,26 +166,27 @@ fn forking_and_cloning(cx: &mut TestAppContext) {
     let shown = |store: &Store| {
         let conversation = store.conversation.as_ref().unwrap();
         let file = conversation.session.as_ref().unwrap().agent.session_file.clone().unwrap();
-        (file.rsplit_once('/').unwrap().1.to_owned(), conversation.list.item_count())
+        (
+            file.rsplit_once('/').unwrap().1.to_owned(),
+            conversation.turns().iter().map(|turn| turn.steps.len()).sum(),
+        )
     };
-    assert_eq!(store.read_with(cx, |store, _| shown(store)), ("session.jsonl".into(), 5));
+    assert_eq!(store.read_with(cx, |store, _| shown(store)), ("session.jsonl".into(), 3));
 
-    let tool = store.update(cx, |store, cx| {
-        let conversation = store.conversation.as_ref().unwrap();
-        let is_tool = |ix: &usize| matches!(conversation.row(*ix).unwrap().kind, RowKind::Tool { .. });
-        let ix = (0..5).find(is_tool).unwrap();
-        let key = conversation.row(ix).unwrap().key.clone();
-        store.toggle(ix, key.clone(), cx);
+    let work = store.update(cx, |store, cx| {
+        let is_work = |row: &&Row| matches!(row.kind, RowKind::Worked { .. });
+        let key = rows(store.conversation.as_ref().unwrap()).find(is_work).unwrap().key.clone();
+        store.set_open(&key, key.clone(), true, cx);
         key
     });
-    let is_expanded = |store: &Store| store.conversation.as_ref().unwrap().is_expanded(&tool);
-    assert!(store.read_with(cx, |store, _| is_expanded(store)));
+    let is_open = |store: &Store| store.conversation.as_ref().unwrap().is_open(&work, false);
+    assert!(store.read_with(cx, |store, _| is_open(store)));
 
     let message = "Fix it, and have a reviewer look at the change.";
     choose_in_menu(cx, "Fork");
     click(cx, message);
-    run_until(&store, cx, |store| shown(store) == ("forked.jsonl".into(), 2));
-    assert!(!store.read_with(cx, |store, _| is_expanded(store)), "another branch");
+    run_until(&store, cx, |store| shown(store) == ("forked.jsonl".into(), 1));
+    assert!(!store.read_with(cx, |store, _| is_open(store)), "another branch");
     wait(cx, |cx| was_notified(cx, "Forked into a new session") && !dialog_is_open(cx));
     // The message is in the composer, ready to be changed.
     cx.simulate_input("!");
@@ -192,7 +196,7 @@ fn forking_and_cloning(cx: &mut TestAppContext) {
     wait(cx, |cx| label_of(cx, "context-meter") == "Session stats: 11% context, $0.042");
 
     choose_in_menu(cx, "Clone");
-    run_until(&store, cx, |store| shown(store) == ("cloned.jsonl".into(), 2));
+    run_until(&store, cx, |store| shown(store) == ("cloned.jsonl".into(), 1));
     wait(cx, |cx| was_notified(cx, "Cloned the session"));
 }
 

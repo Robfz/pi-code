@@ -249,9 +249,14 @@ impl Dialog {
         self.answer(DialogAnswer::Value(value.into()), window, cx);
     }
 
+    /// Not while an answer is on its way, nor before it is known that the dialog still waits.
+    fn takes_answer(&self, cx: &App) -> bool {
+        !self.busy && !self.store.read(cx).is_behind()
+    }
+
     /// Sends the answer. If that fails, the dialog stays, to try again.
     fn answer(&mut self, answer: DialogAnswer, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
+        if !self.takes_answer(cx) {
             return;
         }
         self.busy = true;
@@ -325,6 +330,7 @@ impl Dialog {
     }
 
     fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = !self.takes_answer(cx);
         let waiting = (self.more > 0).then(|| {
             div()
                 .id("waiting")
@@ -356,7 +362,7 @@ impl Dialog {
                             .small()
                             .icon(IconName::Close)
                             .accessibility_label("Close")
-                            .disabled(self.busy)
+                            .disabled(busy)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.answer(DialogAnswer::Cancelled, window, cx);
                             })),
@@ -371,6 +377,7 @@ impl Dialog {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let busy = !self.takes_answer(cx);
         let muted = cx.theme().muted_foreground;
         let buttons = options.iter().enumerate().map(|(ix, (option, focus))| {
             let answer = option.to_string();
@@ -380,7 +387,7 @@ impl Dialog {
                 .role(Role::ListBoxOption)
                 .accessibility_label(option.clone())
                 .track_focus(focus)
-                .disabled(self.busy)
+                .disabled(busy)
                 .w_full()
                 .h_auto()
                 .min_h(px(36.))
@@ -413,15 +420,12 @@ impl Dialog {
     }
 
     fn render_body(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let busy = !self.takes_answer(cx);
         let answer = |answer: DialogAnswer| {
             cx.listener(move |this, _: &ClickEvent, window, cx| this.answer(answer.clone(), window, cx))
         };
         let buttons = |first: Button, second: Button| {
-            h_flex()
-                .justify_end()
-                .gap_2()
-                .child(first.disabled(self.busy))
-                .child(second.primary().disabled(self.busy))
+            h_flex().justify_end().gap_2().child(first.disabled(busy)).child(second.primary().disabled(busy))
         };
         let submit = || {
             buttons(
@@ -460,7 +464,7 @@ impl Dialog {
                 .into_any_element(),
             Body::Input(input) => v_flex()
                 .gap_4()
-                .child(Input::new(input).aria_label(self.title.clone()).disabled(self.busy))
+                .child(Input::new(input).aria_label(self.title.clone()).disabled(busy))
                 .child(submit())
                 .into_any_element(),
             Body::Editor(editor) => v_flex()
@@ -468,7 +472,7 @@ impl Dialog {
                 .child(
                     Textarea::new(editor)
                         .aria_label(self.title.clone())
-                        .disabled(self.busy)
+                        .disabled(busy)
                         .h(window.viewport_size().height * 0.4)
                         .font_family(cx.theme().mono_font_family.clone())
                         .text_sm(),

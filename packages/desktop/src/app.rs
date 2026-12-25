@@ -10,10 +10,11 @@ use pi_code_client::api::Api;
 
 use crate::conversation::Conversation;
 use crate::notifier::Notifier;
+use crate::place::Place;
 use crate::store::Store;
 use crate::views::{
-    Dock, HEADER_HEIGHT, Header, Notices, ProjectPicker, SIDEBAR_WIDTH, SearchSessions, Sidebar, Transcript,
-    error_text, window_title,
+    Dock, HEADER_HEIGHT, Header, JumpToEnd, Notices, ProjectPicker, SIDEBAR_WIDTH, SearchSessions, Sidebar,
+    Transcript, error_text, window_title,
 };
 
 #[cfg(test)]
@@ -24,8 +25,10 @@ pub struct PiCode {
     sidebar: Entity<Sidebar>,
     header: Entity<Header>,
     transcript: Entity<Transcript>,
+    jump_to_end: Entity<JumpToEnd>,
     dock: Entity<Dock>,
     _notifier: Entity<Notifier>,
+    _place: Entity<Place>,
 }
 
 /// The caret stops blinking when nothing was typed for this long.
@@ -40,10 +43,34 @@ pub fn init(cx: &mut App) {
     theme.cursor_blink = theme.cursor_blink.with_idle_timeout(CARET_IDLE);
 }
 
+/// Opens the window where it was, on the conversation of `agent` or else on the one last open.
+pub fn open(
+    api: Api,
+    agent: Option<String>,
+    cx: &mut App,
+) -> Task<Result<(AnyWindowHandle, Entity<PiCode>)>> {
+    let place = Place::read(api.base(), cx);
+    gpui_kit::open_window(place.window_options(cx), cx, move |window, cx| {
+        Theme::sync_system_appearance(Some(window), cx);
+        window
+            .observe_window_appearance(|window, cx| Theme::sync_system_appearance(Some(window), cx))
+            .detach();
+        window.set_window_title("Pi Code");
+        cx.new(|cx| PiCode::new(api, agent, place, window, cx))
+    })
+}
+
 impl PiCode {
-    pub fn new(api: Api, agent: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        api: Api,
+        agent: Option<String>,
+        place: Place,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let store = cx.new(|cx| Store::new(api, cx));
         store.update(cx, |store, cx| store.set_window_active(window.is_window_active(), cx));
+        store.update(cx, |store, _| store.restore(place.conversation()));
         if let Some(id) = agent {
             // Showing a conversation asks for the window's dialogs, which it has once it is open.
             let store = store.clone();
@@ -70,8 +97,10 @@ impl PiCode {
             sidebar: cx.new(|cx| Sidebar::new(store.clone(), window, cx)),
             header: cx.new(|cx| Header::new(store.clone(), cx)),
             transcript: cx.new(|cx| Transcript::new(store.clone(), cx)),
+            jump_to_end: cx.new(|_| JumpToEnd::new(store.clone())),
             dock: cx.new(|cx| Dock::new(store.clone(), window, cx)),
             _notifier: cx.new(|cx| Notifier::new(store.clone(), window, cx)),
+            _place: cx.new(|cx| place.follow(&store, window, cx)),
             store,
         }
     }
@@ -120,7 +149,8 @@ impl Render for PiCode {
                         .gap_2()
                         .text_sm()
                         .text_color(muted)
-                        .children([Spinner::new().small().into_any_element(), "Loading…".into_any_element()]),
+                        .child(Spinner::new().small())
+                        .child("Loading…"),
                 )
                 .child(self.dock.clone()),
             // The composer of an empty conversation sits in the middle.
@@ -130,8 +160,10 @@ impl Render for PiCode {
                 Dock::accept_files(&self.dock, main.child(room()), cx)
             }
             Some(_) => {
-                let transcript =
-                    self.transcript.clone().cached(StyleRefinement::default().w_full().flex_1().min_h_0());
+                let transcript = self.transcript.clone().cached(StyleRefinement::default().size_full());
+                // The button is beside the transcript: inside, a change of it would render the rows.
+                let transcript = div().relative().w_full().flex_1().min_h_0().child(transcript);
+                let transcript = transcript.child(self.jump_to_end.clone());
                 let main = main.child(header).child(transcript).child(self.dock.clone());
                 Dock::accept_files(&self.dock, main, cx)
             }

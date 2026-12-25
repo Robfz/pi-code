@@ -3,29 +3,43 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gpui_kit::base::Root;
+use gpui_kit::base::{Root, TextSelection};
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
-use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui_kit::{AppContext as _, Bounds, Entity, Pixels, Point, TestAppContext, VisualTestContext};
 use pi_code_client::api::Api;
+use pi_code_client::turns::{Step, StepKind};
 
 use super::PiCode;
-use crate::rows::RowKind;
+use crate::conversation::Conversation;
+use crate::place::Place;
+use crate::rows::{Row, RowKind};
 use crate::store::Store;
 use harness::Harness;
+use proxy::Proxy;
 
 #[path = "../../tests/harness/mod.rs"]
 mod harness;
 mod proxy;
 mod recording;
 
+mod builtin_tools;
 mod composer;
 mod dialogs;
 mod flows;
+mod images;
+mod live_output;
+mod messages;
+mod place;
+mod recent;
+mod selection;
 mod session;
 mod sessions;
+mod subagents;
 mod transcript;
+mod turns;
 
-const TIMEOUT: Duration = Duration::from_secs(15);
+/// Only to not hang: the machines of CI are several times slower than a developer's.
+const TIMEOUT: Duration = Duration::from_secs(120);
 
 fn open_window<'a>(
     harness: &Harness,
@@ -38,9 +52,10 @@ fn open_window_on(api: Api, cx: &mut TestAppContext) -> (Entity<Store>, &mut Vis
     // Updates come from the client's threads, which the test scheduler doesn't know.
     cx.executor().allow_parking();
     cx.update(super::init);
+    let place = cx.update(|cx| Place::read(api.base(), cx));
     let mut store = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
-        let app = cx.new(|cx| PiCode::new(api, None, window, cx));
+        let app = cx.new(|cx| PiCode::new(api, None, place, window, cx));
         store = Some(app.read(cx).store.clone());
         Root::new(app, window, cx)
     });
@@ -99,12 +114,38 @@ fn shows(cx: &mut VisualTestContext, label: &str) -> bool {
     })
 }
 
+/// What is selected by dragging the pointer from one place to another.
+fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) -> String {
+    cx.update(|window, cx| {
+        window.drag(from, to, cx);
+        window.render_frame(cx);
+        TextSelection::selected_text(window, cx)
+    })
+}
+
+/// Where the row at `ix` is in the window.
+#[track_caller]
+fn bounds(store: &Entity<Store>, cx: &mut VisualTestContext, ix: usize) -> Bounds<Pixels> {
+    store.read_with(cx, |store, _| {
+        store.conversation.as_ref().unwrap().list.bounds_for_item(ix).expect("the row is in sight")
+    })
+}
+
 /// The text of the open conversation's draft.
 fn draft_text(store: &Entity<Store>, cx: &mut VisualTestContext) -> String {
     store.read_with(cx, |store, cx| {
         let agent = &store.conversation.as_ref().unwrap().agent_id;
         store.drafts.read(cx).get(agent).map(|draft| draft.text.clone()).unwrap_or_default()
     })
+}
+
+/// The rows of the open conversation.
+fn rows(conversation: &Conversation) -> impl DoubleEndedIterator<Item = &Row> {
+    (0..conversation.list.item_count()).map(|ix| &**conversation.row(ix).expect("a row per item"))
+}
+
+fn is_text(row: &&Row) -> bool {
+    matches!(&row.kind, RowKind::Step(Step { kind: StepKind::Text { .. }, .. }))
 }
 
 fn is_running(store: &Store) -> bool {
@@ -162,27 +203,36 @@ fn the_conversation_on_screen_is_acked(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_streamed_block_keeps_its_view_when_committed(cx: &mut TestAppContext) {
     let harness = Harness::start(&["short-answer@10"]);
+    let proxy = Proxy::new(&harness);
     let id = harness.conversations[0].id();
-    let (store, cx) = open_window(&harness, cx);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
     select(&store, cx, id);
+    proxy.stall_after(Some("\"text_delta\""));
     send_prompt(&store, cx, id);
 
     let answer = |store: &Store| {
         let conversation = store.conversation.as_ref()?;
-        let mut rows =
-            (0..conversation.list.item_count()).map(|ix| conversation.row(ix).expect("a row per item"));
-        let row = rows.next_back().filter(|row| matches!(row.kind, RowKind::Text { .. }))?;
-        Some(conversation.view(&row.key)?.entity_id())
+        Some(conversation.view(&rows(conversation).rfind(is_text)?.key)?.state().entity_id())
     };
-    run_until(&store, cx, |store| {
-        store.session().unwrap().live.streaming.is_some() && answer(store).is_some()
+    run_until(&store, cx, |store| answer(store).is_some());
+    let streaming = store.read_with(cx, |store, _| {
+        assert!(store.session().unwrap().live.streaming.is_some());
+        answer(store)
     });
-    let streaming = store.read_with(cx, |store, _| answer(store));
-    run_until(&store, cx, |store| !store.session().unwrap().live.run.active);
+
+    // The message has ended, and its entry is still to come.
+    proxy.stall_after(Some("\"message_end\""));
+    let start = Instant::now();
+    run_until(&store, cx, |store| {
+        assert_eq!(answer(store), streaming);
+        proxy.is_stalled() && start.elapsed() > Duration::from_millis(300)
+    });
+    proxy.stall_after(None);
+    run_until(&store, cx, |store| !is_running(store));
     store.read_with(cx, |store, _| {
         assert!(store.session().unwrap().live.streaming.is_none());
         assert_eq!(answer(store), streaming);
         let conversation = store.conversation.as_ref().unwrap();
-        assert!(conversation.row(conversation.list.item_count()).is_none(), "an item per row");
+        assert_eq!(rows(conversation).count(), conversation.list.item_count());
     });
 }

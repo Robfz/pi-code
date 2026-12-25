@@ -10,14 +10,12 @@ use super::column;
 use super::composer::Composer;
 use super::dialogs::Dialogs;
 use super::extension_ui::{statuses, widgets};
-use super::live_status::LiveStatus;
 use super::queue::Queue;
 use crate::attachments::Source;
 use crate::store::Store;
 
 pub struct Dock {
     store: Entity<Store>,
-    live_status: Entity<LiveStatus>,
     agent_state: Entity<AgentState>,
     queue: Entity<Queue>,
     dialogs: Entity<Dialogs>,
@@ -29,7 +27,6 @@ impl Dock {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
         cx.on_focus_lost(window, Self::take_focus).detach();
         Self {
-            live_status: cx.new(|cx| LiveStatus::new(store.clone(), cx)),
             agent_state: cx.new(|cx| AgentState::new(store.clone(), window, cx)),
             queue: cx.new(|cx| Queue::new(store.clone(), cx)),
             // Before the dialogs, which take the focus from it.
@@ -84,7 +81,6 @@ impl Render for Dock {
         let session = store.session();
         let asking = store.is_asking();
         let panels = v_flex()
-            .child(self.live_status.clone())
             .children((!asking).then(|| self.queue.clone()))
             .children(session.and_then(|session| widgets("aboveEditor", session, cx)))
             .children(session.and_then(statuses))

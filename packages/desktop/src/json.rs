@@ -9,6 +9,11 @@ pub fn decode<T: DeserializeOwned>(json: &mut [u8]) -> serde_json::Result<T> {
     serde_json::from_slice(json)
 }
 
+/// What was wrong with the JSON and where. The error's own message can quote the text.
+pub fn describe(error: &serde_json::Error) -> String {
+    format!("{:?} error at line {} column {}", error.classify(), error.line(), error.column())
+}
+
 /// The UTF-16 unit of the `\uXXXX` that `json` starts with.
 fn unicode_escape(json: &[u8]) -> Option<u16> {
     let digits = json.strip_prefix(b"\\u")?.get(..4)?;

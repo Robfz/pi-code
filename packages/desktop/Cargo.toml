@@ -18,23 +18,30 @@ base64 = "0.22"
 block2 = "0.6"
 gpui-kit = { version = "=1.1.0", features = [
   "tree-sitter-bash", "tree-sitter-css", "tree-sitter-diff", "tree-sitter-go", "tree-sitter-html",
-  "tree-sitter-javascript", "tree-sitter-python", "tree-sitter-rust", "tree-sitter-typescript",
+  "tree-sitter-javascript", "tree-sitter-markdown", "tree-sitter-python", "tree-sitter-rust",
+  "tree-sitter-toml", "tree-sitter-tsx", "tree-sitter-typescript", "tree-sitter-yaml",
 ] }
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
 indexmap = { version = "2", features = ["serde"] }
 jiff = "1"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSDockTile", "NSResponder"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSBundle", "NSError", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "NSBundle", "NSData", "NSDate", "NSError", "NSOperation", "NSString", "NSURL", "NSURLRequest", "NSURLResponse",
+  "NSURLSession", "block2",
+] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNUserNotificationCenter", "block2"] }
 percent-encoding = "2"
 serde = { version = "1", features = ["derive", "rc"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 ureq = { version = "2", default-features = false }
+url = "2"
 
 [dev-dependencies]
 futures-lite = "2"
 gpui-kit = { version = "=1.1.0", features = ["test-support"] }
+# The parser of the kit, to compare with.
+markdown = "=1.0.0"
 
 [profile.release]
-strip = "symbols"
+strip = "debuginfo"

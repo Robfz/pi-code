@@ -6,8 +6,8 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::clock::next_second;
-use super::live_status::working_dots;
 use super::session_menu::session_menu;
+use super::step_line::working_dots;
 use super::{column, text_tone};
 use crate::overview::{Status, base_name, project_path};
 use crate::store::{OverviewChanged, Store};

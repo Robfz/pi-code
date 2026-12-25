@@ -284,7 +284,7 @@ fn failures_without_an_answer_from_the_server() {
     let proxy = answering("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 4\r\n\r\noops");
     assert_eq!(refusal(block_on(proxy.list_projects())), (502, "http_502".into()));
     let other = answering("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
-    assert!(matches!(block_on(other.list_projects()), Err(ApiError::Decode(_))));
+    assert!(matches!(block_on(other.list_projects()), Err(ApiError::Decode { .. })));
 }
 
 #[test]

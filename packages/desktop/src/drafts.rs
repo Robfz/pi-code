@@ -3,23 +3,17 @@
 //! message until the server has it; attachments last as long as the app.
 
 use std::collections::HashMap;
-use std::fs;
-use std::io;
 use std::mem;
 use std::ops::Range;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use gpui_kit::{App, Context, EventEmitter, Global};
-use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use gpui_kit::{App, Context, EventEmitter};
 use pi_code_client::live::EditorText;
+use pi_code_client::log;
 use serde::{Deserialize, Serialize};
 
 use crate::attachments::Attachment;
-
-/// The folder the app keeps its files in. While it isn't set, as in tests, nothing is written.
-pub struct DataDir(pub PathBuf);
-
-impl Global for DataDir {}
+use crate::data_dir;
 
 #[derive(Clone, Default)]
 pub struct Draft {
@@ -82,9 +76,8 @@ fn caret_at(offset: usize) -> Range<usize> {
 impl Drafts {
     /// The drafts of the conversations on the server at `origin`.
     pub fn new(origin: &str, cx: &App) -> Self {
-        let name = format!("{}.json", utf8_percent_encode(origin, NON_ALPHANUMERIC));
-        let file = cx.try_global::<DataDir>().map(|dir| dir.0.join("drafts").join(name));
-        Self { drafts: file.as_ref().map(read).unwrap_or_default(), next_id: 0, file }
+        let file = data_dir::file("drafts", origin, cx);
+        Self { drafts: file.as_deref().map(read).unwrap_or_default(), next_id: 0, file }
     }
 
     pub fn get(&self, agent: &str) -> Option<&Draft> {
@@ -233,25 +226,24 @@ impl Drafts {
     /// A failure is only logged: the drafts stay in memory, and the next change writes them again.
     fn save(&self) {
         if let Some(file) = &self.file
-            && let Err(error) = write(file, &self.drafts)
+            && let Err(error) = data_dir::write(file, &stored(&self.drafts))
         {
-            eprintln!("drafts: {error}");
+            log::error(format_args!("drafts: {error}"));
         }
     }
 }
 
-fn read(file: &PathBuf) -> HashMap<String, Draft> {
-    let stored = fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    let stored: HashMap<String, Stored> = stored.unwrap_or_default();
+fn read(file: &Path) -> HashMap<String, Draft> {
     let restore = |Stored { text, selection }: Stored| {
         let valid = text.get(selection.clone()).is_some();
         let selection = if valid { selection } else { caret_at(text.len()) };
         Draft { text, selection, ..Draft::default() }
     };
+    let stored: HashMap<String, Stored> = data_dir::read(file);
     stored.into_iter().map(|(agent, draft)| (agent, restore(draft))).collect()
 }
 
-fn write(file: &PathBuf, drafts: &HashMap<String, Draft>) -> io::Result<()> {
+fn stored(drafts: &HashMap<String, Draft>) -> HashMap<&str, Stored> {
     let store = |draft: &Draft| {
         let (text, selection) = if draft.sending.is_empty() {
             (draft.text.clone(), draft.selection.clone())
@@ -263,41 +255,20 @@ fn write(file: &PathBuf, drafts: &HashMap<String, Draft>) -> io::Result<()> {
         };
         (!text.is_empty()).then_some(Stored { text, selection })
     };
-    let stored: HashMap<&str, Stored> =
-        drafts.iter().filter_map(|(agent, draft)| Some((agent.as_str(), store(draft)?))).collect();
-    if let Some(folder) = file.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    // Renamed into place, so a crash can't leave half a file. Another instance has its own.
-    let partial = file.with_extension(format!("{}.tmp", std::process::id()));
-    fs::write(&partial, serde_json::to_vec(&stored)?)?;
-    fs::rename(partial, file)
+    drafts.iter().filter_map(|(agent, draft)| Some((agent.as_str(), store(draft)?))).collect()
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
     use crate::attachments::Content;
+    use crate::data_dir::TestDir;
     use gpui_kit::{AppContext as _, Entity, TestAppContext};
 
     fn drafts(cx: &mut TestAppContext) -> Entity<Drafts> {
         cx.new(|cx| Drafts::new("http://localhost:1", cx))
-    }
-
-    /// A folder removed at the end of the test.
-    struct Folder(PathBuf);
-
-    impl Folder {
-        fn new(name: &str) -> Self {
-            let path = std::env::temp_dir().join(format!("pi-code-drafts-{}-{name}", std::process::id()));
-            Self(path)
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
     }
 
     fn shown(drafts: &Drafts, agent: &str) -> (String, Range<usize>) {
@@ -310,8 +281,7 @@ mod tests {
 
     #[gpui::test]
     fn drafts_are_kept_per_conversation_and_across_restarts(cx: &mut TestAppContext) {
-        let folder = Folder::new("restart");
-        cx.update(|cx| cx.set_global(DataDir(folder.0.clone())));
+        let _folder = TestDir::new("drafts-restart", cx);
         let first = drafts(cx);
         first.update(cx, |drafts, cx| {
             drafts.edit("a", "héllo".into(), 1..3);
@@ -340,8 +310,7 @@ mod tests {
 
     #[gpui::test]
     fn an_unreadable_file_is_replaced_on_the_next_change(cx: &mut TestAppContext) {
-        let folder = Folder::new("corrupt");
-        cx.update(|cx| cx.set_global(DataDir(folder.0.clone())));
+        let _folder = TestDir::new("drafts-corrupt", cx);
         let path = drafts(cx).read_with(cx, |drafts, _| drafts.file.clone().unwrap());
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, "{nope").unwrap();
@@ -357,8 +326,7 @@ mod tests {
 
     #[gpui::test]
     fn a_message_being_sent_survives_a_restart(cx: &mut TestAppContext) {
-        let folder = Folder::new("sending");
-        cx.update(|cx| cx.set_global(DataDir(folder.0.clone())));
+        let _folder = TestDir::new("drafts-sending", cx);
         let first = drafts(cx);
         let sent = first.update(cx, |drafts, cx| {
             drafts.edit("a", "sent".into(), 1..1);

@@ -1,6 +1,6 @@
 /**
  * Prints, for each recorded fixture, its server events and the state the TypeScript reducers reach
- * after every one, as JSON. `tests/oracle.rs` runs this and replays them.
+ * after every one, with the turns the web client makes of it, as JSON. `tests/oracle.rs` runs this and replays them.
  */
 import { registerHooks } from "node:module";
 import {
@@ -16,28 +16,90 @@ import {
 } from "../../protocol/src/testing/fixture-events.ts";
 import type { LiveState, ServerEvent } from "../../protocol/src/types.ts";
 
-// The web client imports its own modules as `@/…`, which its bundler resolves.
+// The web client imports its own modules as `@/…` or without the extension, which its bundler
+// resolves. Hooks aren't called here, so what they need of the component tree is left out.
+const WEB = new URL("../../web/src/", import.meta.url).href;
 registerHooks({
   resolve: (specifier, context, next) => {
-    const path = specifier.startsWith("@/") && `../../web/src/${specifier.slice(2)}.ts`;
-    return next(path ? new URL(path, import.meta.url).href : specifier, context);
+    if (specifier === "@/store/context") {
+      return next("data:text/javascript,export const useConversation = undefined;", context);
+    }
+    if (specifier.startsWith("@/")) return next(`${WEB}${specifier.slice(2)}.ts`, context);
+    const extensionless = /^\.\.?\/[^.]*$/.test(specifier) && context.parentURL?.startsWith(WEB);
+    return next(extensionless ? `${specifier}.ts` : specifier, context);
   },
 });
 const { selectSubagentSpend } = await import("../../web/src/store/selectors.ts");
+const { selectTurns, turnStats } = await import("../../web/src/store/turns.ts");
+const { selectLiveActivity, toolStatus } = await import("../../web/src/store/tool-status.ts");
+const { failedToolCalls, foldSteps, groupCountLabel, groupSteps } = await import(
+  "../../web/src/features/conversation/transcript/grouping.ts"
+);
+const { streamingSteps } = await import(
+  "../../web/src/features/conversation/transcript/live-steps.ts"
+);
 
-const summary = (caches: SessionCaches, live: LiveState) => ({
-  live,
-  stats: caches.stats,
-  gitStatus: caches.gitStatus ?? null,
-  subagentSpend:
-    selectSubagentSpend({ ...caches, live } as Parameters<typeof selectSubagentSpend>[0]) ?? null,
-  leafId: caches.transcript.leafId,
-  entries: caches.transcript.entries.length,
-  branch: activeBranch(caches.transcript).map((e) => e.id),
-  sessionName: caches.agent.sessionName ?? null,
-  isStreaming: caches.agent.isStreaming,
-  thinkingLevel: caches.state?.thinkingLevel ?? null,
+type State = Parameters<typeof selectTurns>[0];
+type Step = ReturnType<typeof selectTurns>[number]["steps"][number];
+
+const keys = (steps: readonly Step[]) => steps.map((step) => step.key);
+
+/** Rust reads the last digit of some numbers differently. */
+const roundCost = <T extends { cost: number }>(stats: T): T => ({
+  ...stats,
+  cost: Number(stats.cost.toFixed(9)),
 });
+
+/** The transcript's turns, and what is in flight, as the web client makes them. */
+function transcript(state: State) {
+  const activity = selectLiveActivity(state);
+  const step = (step: Step) => ({
+    kind: step.kind,
+    key: step.key,
+    status:
+      step.kind === "tool" ? toolStatus(state, step.toolCallId, step.streaming ?? false) : null,
+  });
+  return {
+    turns: selectTurns(state).map((turn) => ({
+      id: turn.id,
+      user: turn.user !== undefined,
+      steps: turn.steps.map(step),
+      items: groupSteps(turn.steps, failedToolCalls(turn.entries)).map((item) =>
+        item.kind === "group"
+          ? { label: groupCountLabel(item.steps), keys: keys(item.steps) }
+          : item.key,
+      ),
+      folded: keys(foldSteps(turn.steps).folded),
+      stats: roundCost(turnStats(turn, "/")),
+    })),
+    streaming: streamingSteps(state.live.streaming).map(step),
+    activity: activity
+      ? {
+          kind: activity.kind,
+          // A call without an id yet has its place in the message for a key.
+          call: activity.kind === "tool" ? activity.call.toolCallId || "pending" : null,
+          shownByRow: activity.rowShimmers,
+        }
+      : null,
+  };
+}
+
+const summary = (caches: SessionCaches, live: LiveState) => {
+  const state = { ...caches, live } as unknown as State;
+  return {
+    live,
+    stats: caches.stats,
+    gitStatus: caches.gitStatus ?? null,
+    subagentSpend: selectSubagentSpend(state) ?? null,
+    leafId: caches.transcript.leafId,
+    entries: caches.transcript.entries.length,
+    branch: activeBranch(caches.transcript).map((e) => e.id),
+    sessionName: caches.agent.sessionName ?? null,
+    isStreaming: caches.agent.isStreaming,
+    thinkingLevel: caches.state?.thinkingLevel ?? null,
+    transcript: transcript(state),
+  };
+};
 
 function run(name: string, events: ServerEvent[]) {
   let live = initialLiveState();
