@@ -18,6 +18,7 @@ use super::{Body, Target, ToolCall, ToolLabel, ToolRenderer, plural};
 use crate::views::lines::Lines;
 use crate::views::look::{ICON, INSET, LABEL_COLUMN, LEAD_GAP, Look, META, MICRO, ROW};
 use crate::views::{body_card, hoverable};
+use crate::visible::visible;
 
 /// A change of up to this many lines shows whole; of a longer one, the first `PREVIEW_LINES`.
 const PREVIEW_MAX_LINES: usize = 12;
@@ -152,9 +153,19 @@ fn diff_card(icon: IconName, call: &ToolCall, change: &Change, body: &Body, cx: 
                 .flex_1()
                 .min_w_0()
                 .gap_2()
-                .child(look.mono(div()).flex_none().font_weight(FontWeight::MEDIUM).child(name.to_owned()))
                 .child(
-                    div().min_w_0().truncate().text_size(MICRO).text_color(look.faint).child(dir.to_owned()),
+                    look.mono(div())
+                        .flex_none()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(visible(name.to_owned())),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .text_size(MICRO)
+                        .text_color(look.faint)
+                        .child(visible(dir.to_owned())),
                 ),
         )
         .child(diff_counts(change.1, cx));

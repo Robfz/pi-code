@@ -37,6 +37,15 @@ pub fn terminal_text(output: &str) -> Cow<'_, str> {
     Cow::Owned(lines.collect::<Vec<_>>().join("\n"))
 }
 
+/// Output that isn't written to a terminal, without escapes: all of it, with any line break as one.
+pub fn plain_text(output: &str) -> Cow<'_, str> {
+    let output = output.trim_end_matches(['\n', '\r']);
+    if !output.contains([ESC, '\r']) {
+        return Cow::Borrowed(output);
+    }
+    Cow::Owned(strip_ansi(output).replace("\r\n", "\n").replace('\r', "\n"))
+}
+
 /// The length of the escape sequence whose ESC precedes `text`, if it is complete.
 fn sequence_length(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
@@ -63,7 +72,7 @@ fn sequence_length(text: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::{strip_ansi, terminal_text};
+    use super::{plain_text, strip_ansi, terminal_text};
 
     #[test]
     fn strips_escape_sequences() {
@@ -77,5 +86,11 @@ mod tests {
     fn output_is_what_a_terminal_would_show() {
         assert_eq!(terminal_text("a\nb\n\n"), "a\nb");
         assert_eq!(terminal_text("\u{1b}[31mred\u{1b}[0m\r\n10%\r55%\r100%\r\nend\n"), "red\n100%\nend");
+    }
+
+    #[test]
+    fn output_of_no_terminal_is_whole() {
+        assert_eq!(plain_text("a\nb\n\n"), "a\nb");
+        assert_eq!(plain_text("\u{1b}[31ma.csv\u{1b}[0m:1: x\ry\r\nend\r"), "a.csv:1: x\ny\nend");
     }
 }

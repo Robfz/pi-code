@@ -1,10 +1,12 @@
 //! What the bodies of several tools are made of, besides the step line, the card and Markdown.
 
+use std::borrow::Cow;
+
 use gpui_kit::component::v_flex;
 use gpui_kit::*;
 
 use super::{Body, ToolCall};
-use crate::ansi::terminal_text;
+use crate::ansi::{plain_text, terminal_text};
 use crate::views::lines::Lines;
 use crate::views::look::{Look, META, MICRO};
 use crate::views::{ScrollBox, StepLine};
@@ -36,19 +38,20 @@ pub fn section<E: IntoElement>(
     v_flex().child(line).children(is_open.then(|| div().pt_1().child(content(cx))))
 }
 
-/// Output as a terminal shows it, in a box of its own that scrolls once it is long. Its end stays in sight
-/// while it `grows`. `name` is unique in the body. None without any.
+/// Output in a box of its own that scrolls once it is long. `read` makes what is shown of it:
+/// `terminal_text` for a command's, else `plain_text`. Its end stays in sight while it `grows`. `name` is
+/// unique in the body. None without any.
 pub fn output(
     body: &Body,
     name: &str,
     text: &str,
+    read: fn(&str) -> Cow<str>,
     grows: bool,
     is_error: bool,
     cx: &mut App,
 ) -> Option<AnyElement> {
-    let lines = body.keep_grown(&format!("{name}-lines"), cx, |before, _| {
-        Lines::grown(before, terminal_text(text).into_owned())
-    });
+    let lines = body
+        .keep_grown(&format!("{name}-lines"), cx, |before, _| Lines::grown(before, read(text).into_owned()));
     if lines.text().is_empty() {
         return None;
     }
@@ -62,7 +65,8 @@ pub fn output(
 /// The error of a failed call.
 pub fn failure(call: &ToolCall, body: &Body, cx: &mut App) -> AnyElement {
     let text = call.result.as_ref().map(|result| result.text()).unwrap_or_default();
-    output(body, "error", &text, false, true, cx).unwrap_or_else(|| {
+    let read = if &*call.name == "bash" { terminal_text } else { plain_text };
+    output(body, "error", &text, read, false, true, cx).unwrap_or_else(|| {
         let color = Look::of(cx).error_text;
         div().text_size(META).text_color(color).child("Failed (no output)").into_any_element()
     })

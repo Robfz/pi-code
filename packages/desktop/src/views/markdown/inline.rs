@@ -21,6 +21,7 @@ use super::nesting::TooDeep;
 use super::source::REF_QUOTE;
 use crate::views::images::{Origin, image_in_text};
 use crate::views::look::Look;
+use crate::web_url::WebUrl;
 
 /// A link with more text than this stays one: a chip doesn't wrap.
 const MAX_LABEL: usize = 48;
@@ -236,16 +237,10 @@ fn origin(url: &str) -> Origin {
         let bytes = data.and_then(|(_, data)| BASE64_STANDARD.decode(data).ok());
         return bytes.map_or(Origin::Blocked, |bytes| Origin::Data(bytes.into()));
     }
-    if !is_scheme("https://") {
-        return Origin::Blocked;
+    match WebUrl::parse(url).filter(WebUrl::is_secure) {
+        Some(WebUrl { url, host }) => Origin::Remote { url, host },
+        None => Origin::Blocked,
     }
-    let host = url["https://".len()..].split(['/', '?', '#', '\\']).next().unwrap_or_default();
-    // Without a name that is only there to look like another host.
-    let host = host.rsplit('@').next().unwrap_or_default();
-    if host.is_empty() || url.contains(char::is_whitespace) {
-        return Origin::Blocked;
-    }
-    Origin::Remote { url: url.to_owned().into(), host: host.to_lowercase().into() }
 }
 
 impl MarkdownPlugin for InlineImage {
@@ -297,10 +292,7 @@ mod tests {
             host: host.to_owned().into(),
         };
         assert_eq!(origin("https://x.example/a.png"), remote("https://x.example/a.png", "x.example"));
-        assert_eq!(
-            origin("https://a.example@X.example?b"),
-            remote("https://a.example@X.example?b", "x.example")
-        );
+        assert_eq!(origin(" HTTPS://X.example?b"), remote("https://x.example/?b", "x.example"));
         assert_eq!(origin("data:image/png;base64,AQID"), Origin::Data([1, 2, 3].into()));
         for url in [
             "http://x.example/a.png",
@@ -309,6 +301,8 @@ mod tests {
             "file:///etc/hosts",
             "relative/a.png",
             "https://",
+            "https://a.example@x.example/a.png",
+            "https://x.example\\@a.example/a.png",
             "",
         ] {
             assert_eq!(origin(url), Origin::Blocked, "{url}");

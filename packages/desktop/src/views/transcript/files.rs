@@ -9,6 +9,7 @@ use pi_code_client::turns::{TurnFile, TurnStats};
 
 use crate::tools::{file_edits::diff_counts, plural};
 use crate::views::look::{ICON, LEAD_GAP, Look, MICRO, ROW, STEP};
+use crate::visible::visible;
 
 /// Files listed; the rest are counted.
 const MAX_FILES: usize = 5;
@@ -20,11 +21,11 @@ fn line() -> Div {
 
 pub fn render(stats: &TurnStats, cx: &App) -> AnyElement {
     let look = Look::of(cx);
-    let dir = |file: &TurnFile| split_path(&file.path).1.to_owned();
+    let dir = |file: &TurnFile| visible(split_path(&file.path).1.to_owned());
     // The folder they share is said once.
     let shared =
         stats.files.first().map(dir).filter(|shared| stats.files.iter().all(|file| dir(file) == *shared));
-    let faint = |dir: String| {
+    let faint = |dir: SharedString| {
         div()
             .min_w_0()
             .truncate()
@@ -48,7 +49,7 @@ pub fn render(stats: &TurnStats, cx: &App) -> AnyElement {
     let files = stats.files.iter().take(MAX_FILES).map(|file| {
         let letter =
             look.mono(div()).text_size(MICRO).font_weight(FontWeight::SEMIBOLD).text_color(look.muted);
-        let name = look.mono(div()).flex_none().child(split_path(&file.path).0.to_owned());
+        let name = look.mono(div()).flex_none().child(visible(split_path(&file.path).0.to_owned()));
         let own_dir = shared.is_none().then(|| faint(dir(file)));
         line()
             .child(h_flex().flex_none().w(ICON).justify_center().child(letter.child(if file.written {

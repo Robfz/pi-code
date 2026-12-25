@@ -260,7 +260,7 @@ fn a_command_is_one_surface(cx: &mut TestAppContext) {
         )
     };
     let (_harness, store, cx) = open_calls(vec![failed], cx);
-    assert!(shows(cx, "Command failed make exit 2 · boom"));
+    assert!(shows(cx, "Command failed make… exit 2 · boom"));
     toggle(&store, cx, FIRST_CALL);
     // The command whole, the output without what pi says after it.
     assert_eq!(text_of(&store, cx, FIRST_CALL), "cd /x && make\nmake test\nboom");

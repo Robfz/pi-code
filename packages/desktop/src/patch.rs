@@ -7,7 +7,7 @@ pub fn line_count(text: &str) -> usize {
     if text.is_empty() { 0 } else { text.strip_suffix('\n').unwrap_or(text).split('\n').count() }
 }
 
-/// A line of a patch, without its sign.
+/// A line of a patch, without its sign. One of a file with the line breaks of Windows ends with `\r`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PatchLine<'a> {
     /// The header of a hunk: the numbers of its first line on both sides, unless it isn't as it should
@@ -39,7 +39,10 @@ fn hunk_header(header: &str) -> Option<([(usize, usize); 2], &str)> {
 pub fn patch_lines(patch: &str) -> impl Iterator<Item = PatchLine<'_>> {
     let mut left = (0, 0);
     let mut in_file = false;
-    patch.lines().filter_map(move |line| {
+    let patch = patch.strip_suffix('\n').unwrap_or(patch);
+    patch.split('\n').filter_map(move |whole| {
+        // A line of the file keeps the end that it has there.
+        let line = whole.strip_suffix('\r').unwrap_or(whole);
         if line.starts_with('\\') {
             return in_file.then_some(PatchLine::NoNewline);
         }
@@ -59,9 +62,9 @@ pub fn patch_lines(patch: &str) -> impl Iterator<Item = PatchLine<'_>> {
             return Some(PatchLine::Hunk { starts: Some((first(old), first(new))), scope });
         }
         let (old, new, line) = match line.as_bytes().first() {
-            Some(b'+') => (0, 1, PatchLine::Added(&line[1..])),
-            Some(b'-') => (1, 0, PatchLine::Removed(&line[1..])),
-            Some(b' ') => (1, 1, PatchLine::Context(&line[1..])),
+            Some(b'+') => (0, 1, PatchLine::Added(&whole[1..])),
+            Some(b'-') => (1, 0, PatchLine::Removed(&whole[1..])),
+            Some(b' ') => (1, 1, PatchLine::Context(&whole[1..])),
             None => (1, 1, PatchLine::Context(line)),
             Some(_) => {
                 left = (0, 0);

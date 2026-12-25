@@ -25,7 +25,7 @@ pub fn from_patch(patch: &str, path: &str) -> (Rc<Lines>, FileCounts) {
     for line in patch_lines(patch) {
         let (change, line) = match line {
             PatchLine::Hunk { starts, scope } => {
-                run.compare(&mut diff.marks);
+                run.compare(&mut diff);
                 let skipped = next.zip(starts).map_or(0, |(next, starts)| starts.0.saturating_sub(next.0));
                 let skipped = (skipped > 0).then(|| plural(skipped, "unchanged line", "unchanged lines"));
                 let scope = (!scope.is_empty()).then(|| scope.to_owned());
@@ -50,17 +50,17 @@ pub fn from_patch(patch: &str, path: &str) -> (Rc<Lines>, FileCounts) {
             [next.filter(|_| is_old).map(|next| next.0), next.filter(|_| is_new).map(|next| next.1)];
         next = next.map(|(old, new)| (old + usize::from(is_old), new + usize::from(is_new)));
         match change {
-            None => run.compare(&mut diff.marks),
+            None => run.compare(&mut diff),
             Some(Change::Added) => run.added.push((diff.marks.len(), line)),
             Some(Change::Removed) => run.removed.push((diff.marks.len(), line)),
         }
         counts.additions += usize::from(change == Some(Change::Added));
         counts.deletions += usize::from(change == Some(Change::Removed));
         diff.marks.push(Mark { numbers, change, emphasis: None });
-        text.push_str(line);
+        text.push_str(line.trim_end_matches('\r'));
         text.push('\n');
     }
-    run.compare(&mut diff.marks);
+    run.compare(&mut diff);
     text.pop();
     (Lines::diff(text, diff, path).into(), counts)
 }
@@ -83,14 +83,24 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    /// Marks what changed of each line, when as many were added as removed, and starts over.
-    fn compare(&mut self, marks: &mut [Mark]) {
+    /// Marks what changed of each line, when as many were added as removed, and starts over. That only the
+    /// line breaks did is said above them, as they don't show.
+    fn compare(&mut self, diff: &mut Diff) {
         if self.removed.len() == self.added.len() {
+            let mut breaks = None;
             for ((old_ix, old), (new_ix, new)) in self.removed.iter().zip(&self.added) {
-                if let Some([old, new]) = changed_part(old, new) {
-                    marks[*old_ix].emphasis = Some(old).filter(|part| !part.is_empty());
-                    marks[*new_ix].emphasis = Some(new).filter(|part| !part.is_empty());
+                let [old_line, new_line] = [old, new].map(|line| line.trim_end_matches('\r'));
+                if let Some([old, new]) = changed_part(old_line, new_line) {
+                    diff.marks[*old_ix].emphasis = Some(old).filter(|part| !part.is_empty());
+                    diff.marks[*new_ix].emphasis = Some(new).filter(|part| !part.is_empty());
                 }
+                if old != new && old_line == new_line {
+                    breaks = Some(if old.ends_with('\r') { "CRLF → LF" } else { "LF → CRLF" });
+                }
+            }
+            if let Some((breaks, (first, _))) = breaks.zip(self.removed.first()) {
+                let place = diff.strips.partition_point(|(line, _)| line <= first);
+                diff.strips.insert(place, (*first, format!("Line breaks changed · {breaks}").into()));
             }
         }
         self.removed.clear();
@@ -160,6 +170,23 @@ mod tests {
         assert_eq!(changed_part("  one", "  two"), None, "only space in common");
         assert_eq!(changed_part("", "a"), None);
         assert_eq!(changed_part(&"a".repeat(1000), "a"), None);
+    }
+
+    #[test]
+    fn that_only_line_breaks_changed_is_said() {
+        let strips = |patch: &str| from_patch(patch, "a").0.diff_marks().unwrap().strips.clone();
+        let patch = "@@ -3,3 +3,3 @@\n-a\r\n-b\r\n+a\n+b\n c\n";
+        assert_eq!(
+            strips(patch),
+            [(0, "2 unchanged lines".into()), (0, "Line breaks changed · CRLF → LF".into()),]
+        );
+        assert_eq!(&**from_patch(patch, "a").0.text(), "a\nb\na\nb\nc");
+        assert_eq!(
+            strips("@@ -1,2 +1,2 @@\n c\n-a\n+a\r\n"),
+            [(1, "Line breaks changed · LF → CRLF".into())]
+        );
+        // In a file that has them all through, they are no change.
+        assert_eq!(strips("@@ -1,2 +1,2 @@\r\n c\r\n-a\r\n+b\r\n"), []);
     }
 
     #[test]

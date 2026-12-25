@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use super::parts::{MAX_IMAGE, failure, note, output};
 use super::{Body, Target, ToolCall, ToolLabel, ToolRenderer, plural, truncate};
+use crate::ansi::{plain_text, terminal_text};
 use crate::views::images::images;
 use crate::views::lines::Lines;
 use crate::views::look::{INSET, Look, MICRO};
@@ -126,7 +127,7 @@ impl ToolRenderer for Bash {
         let command = div().text_color(look.foreground).child(command.view(body.id("command"), None));
         let is_error = call.has_failed() && outcome.is_none();
         let waiting = if is_live { "Waiting for output…" } else { "No output" };
-        let output = self::output(body, "output", output, is_live, is_error, cx)
+        let output = self::output(body, "output", output, terminal_text, is_live, is_error, cx)
             .unwrap_or_else(|| div().text_color(look.faint).child(waiting).into_any_element());
 
         let has_failed = !matches!(outcome, None | Some(Outcome::Exit(0)));
@@ -277,7 +278,8 @@ fn results(call: &ToolCall, body: &Body, cx: &mut App) -> AnyElement {
     }
     let text = result.text();
     let (found, notice) = split_notice(&text);
-    let found = if is_nothing(found) { None } else { output(body, "output", found, false, false, cx) };
+    let found =
+        if is_nothing(found) { None } else { output(body, "output", found, plain_text, false, false, cx) };
     let found = found.unwrap_or_else(|| {
         let nothing = if text.trim().is_empty() { "No results" } else { text.trim() };
         note(nothing.to_owned(), cx).into_any_element()
@@ -315,12 +317,36 @@ fn is_match(line: &str) -> bool {
     })
 }
 
+/// Whether the text is what pi's tools say after what they return, rather than the last line of that.
+fn is_notice(text: &str) -> bool {
+    let after_number = text.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+    let of_number = [
+        "more lines in file. Use offset=",
+        "matches limit reached",
+        "results limit reached",
+        "entries limit reached",
+    ];
+    let is_limit = |rest: &str| {
+        ["B", "KB", "MB"]
+            .iter()
+            .any(|unit| rest.strip_prefix(unit).is_some_and(|rest| rest.starts_with(" limit reached")))
+    };
+    let has_number = after_number.len() < text.len();
+    has_number
+        && after_number
+            .strip_prefix(' ')
+            .is_some_and(|rest| of_number.iter().any(|start| rest.starts_with(start)))
+        || has_number && is_limit(after_number)
+        || text.starts_with("Showing lines ") && text.contains("Use offset=")
+        || text.starts_with("Some lines truncated to ")
+}
+
 /// The output, and what pi says after it: `[Showing lines 1-50 of 200. …]`, without the brackets.
 fn split_notice(output: &str) -> (&str, Option<&str>) {
     let split = || {
         let (body, notice) = output.rsplit_once("\n\n[")?;
         let notice = notice.trim_end().strip_suffix(']')?;
-        (!notice.contains('\n')).then_some((body, notice))
+        is_notice(notice).then_some((body, notice))
     };
     split().map_or((output, None), |(body, notice)| (body, Some(notice)))
 }
@@ -431,7 +457,21 @@ mod tests {
     fn notices_and_context_are_not_results() {
         let limit = "100 matches limit reached";
         assert_eq!(split_notice(&format!("a\nb\n\n[{limit}]\n")), ("a\nb", Some(limit)));
-        assert_eq!(split_notice("a\n\n[x]\nb"), ("a\n\n[x]\nb", None));
+        for notice in [
+            "Showing lines 1-50 of 200. Use offset=51 to continue.",
+            "Showing lines 1-50 of 200 (50.0KB limit). Use offset=51 to continue.",
+            "12 more lines in file. Use offset=13 to continue.",
+            "100 matches limit reached. Use limit=200 for more, or refine pattern. 50.0KB limit reached",
+            "1000 results limit reached",
+            "500 entries limit reached. Use limit=1000 for more",
+            "50.0KB limit reached",
+            "Some lines truncated to 500 chars. Use read tool to see full lines",
+        ] {
+            assert_eq!(split_notice(&format!("a\n\n[{notice}]")), ("a", Some(notice)));
+        }
+        for text in ["a\n\n[x]\nb", "a\n\n[package]", "a\n\n[1, 2]", "a\n\n[limit reached]", "[x]"] {
+            assert_eq!(split_notice(text), (text, None));
+        }
         assert!(is_match("src/a.ts:12: let a") && is_match("C:a:1: b"));
         assert!(!is_match("src/a.ts-12- let a") && !is_match("a: 1: b"));
     }

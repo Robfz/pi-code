@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use super::parts::{MAX_IMAGE, note, output, section};
 use super::{Body, Target, ToolCall, ToolLabel, ToolRenderer, generic};
+use crate::ansi::plain_text;
 use crate::views::body_card;
 use crate::views::images::images;
 
@@ -33,7 +34,7 @@ impl ToolRenderer for Mcp {
             // Open while it runs, and closed again once there is a result.
             let name = if running { "arguments-running" } else { "arguments" };
             section(body, name, "Arguments", running, cx, |cx| {
-                div().children(output(body, "args", &text, false, false, cx))
+                div().children(output(body, "args", &text, plain_text, false, false, cx))
             })
         });
         let payload = call.result.as_ref().or(call.partial.as_ref());
@@ -43,15 +44,16 @@ impl ToolRenderer for Mcp {
             let text = payload.map(|payload| payload.text()).unwrap_or_default();
             if running { text } else { indent_json(text) }
         });
-        let output = output(body, "output", &text, running, call.has_failed(), cx).or_else(|| {
-            let none = match () {
-                () if running => call.status.is_active().then_some("Running…"),
-                () if images.is_some() => None,
-                () if call.has_failed() => Some("Failed (no output)"),
-                () => Some("No output"),
-            };
-            none.map(|none| note(none, cx).into_any_element())
-        });
+        let output =
+            output(body, "output", &text, plain_text, running, call.has_failed(), cx).or_else(|| {
+                let none = match () {
+                    () if running => call.status.is_active().then_some("Running…"),
+                    () if images.is_some() => None,
+                    () if call.has_failed() => Some("Failed (no output)"),
+                    () => Some("No output"),
+                };
+                none.map(|none| note(none, cx).into_any_element())
+            });
         body_card(cx)
             .child(v_flex().gap_2().children(arguments).children(images).children(output))
             .into_any_element()

@@ -10,6 +10,7 @@ use super::look::Look;
 use super::step_line::StepLine;
 use crate::format;
 use crate::tools::{Body, Target, Tone, ToolCall, renderer};
+use crate::visible::visible;
 
 /// Narrower, a window has no room for directories.
 const WIDE: Pixels = px(1024.);
@@ -21,13 +22,14 @@ const SHORT: usize = 16;
 pub fn tool_line(id: SharedString, call: &ToolCall, body: &Body, window: &Window, cx: &App) -> StepLine {
     let look = Look::of(cx);
     let label = renderer(&call.name).label(call);
+    let verb = visible(label.verb);
     let active = call.status.is_active();
     let own_color = (label.tone == Tone::Ultraspawn).then_some(look.ultraspawn);
     let meta: Vec<SharedString> = label.meta.into_iter().chain(call.error()).collect();
-    let meta = SharedString::from(meta.join(" · "));
+    let meta = visible(meta.join(" · "));
     let target = label.target.map(|target| target_parts(target, &call.cwd));
 
-    let words = [Some(label.verb.clone()), target.as_ref().map(Parts::text), Some(meta.clone())];
+    let words = [Some(verb.clone()), target.as_ref().map(Parts::text), Some(meta.clone())];
     let name = words.into_iter().flatten().filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
     let verb_color = match () {
         () if call.has_failed() => look.error_text,
@@ -44,7 +46,7 @@ pub fn tool_line(id: SharedString, call: &ToolCall, body: &Body, window: &Window
         None if active => line.working(body.working_since(cx)),
         None => line.icon(label.icon),
     };
-    line.child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(verb_color).child(label.verb))
+    line.child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(verb_color).child(verb))
         .children(target.map(|target| {
             let target = target.render(own_color, window.viewport_size().width >= WIDE, &look);
             // An error is often longer than the line, and would leave nothing of what it is about.
@@ -68,8 +70,8 @@ struct Parts {
 
 fn target_parts(target: Target, cwd: &str) -> Parts {
     let parts = |main: String, dir: Option<&str>, is_code, is_path| {
-        let dir = dir.filter(|dir| !dir.is_empty()).map(|dir| dir.to_owned().into());
-        Parts { main: main.into(), dir, is_code, is_path }
+        let dir = dir.filter(|dir| !dir.is_empty()).map(|dir| visible(dir.to_owned()));
+        Parts { main: visible(main), dir, is_code, is_path }
     };
     match target {
         Target::Path(path) => {

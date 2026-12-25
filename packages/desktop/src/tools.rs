@@ -31,6 +31,7 @@ use crate::ansi::strip_ansi;
 use crate::rows::Row;
 use crate::store::Store;
 use crate::views::markdown::{Markdown, markdown};
+use crate::visible::visible;
 
 /// A call as its renderer sees it.
 #[derive(Clone)]
@@ -82,7 +83,8 @@ impl ToolCall {
     pub fn error(&self) -> Option<SharedString> {
         let text = self.result.as_ref().filter(|_| self.has_failed())?.content.text();
         let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
-        (!line.starts_with("Command exited with code ")).then(|| strip_ansi(line).into())
+        // The line shows no more of it.
+        (!line.starts_with("Command exited with code ")).then(|| strip_ansi(&truncate(line, 500)).into())
     }
 
     /// Whether there is anything to open the row for.
@@ -371,17 +373,20 @@ pub fn running_phrase(step: &Step) -> SharedString {
         Target::Code { text, .. } | Target::Text(text) => text,
     });
     match target.filter(|target| !target.is_empty()) {
-        Some(target) => format!("{verb} {target}").into(),
+        Some(target) => visible(format!("{verb} {target}")),
         None => verb,
     }
 }
 
 /// The first line of `text`, cut to `max` characters. An ellipsis says that there is more, of it or after it.
 fn truncate(text: &str, max: usize) -> String {
-    let line = text.split('\n').next().unwrap_or_default();
-    match line.char_indices().nth(max) {
-        None => line.to_owned(),
-        Some(_) => line.chars().take(max - 1).chain(['…']).collect(),
+    let (line, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let line = line.trim_end_matches('\r');
+    let is_cut = line.char_indices().nth(max).is_some();
+    let has_more = rest.contains(|c: char| !c.is_whitespace());
+    match is_cut || has_more {
+        true => line.chars().take(if is_cut { max - 1 } else { max }).chain(['…']).collect(),
+        false => line.to_owned(),
     }
 }
 

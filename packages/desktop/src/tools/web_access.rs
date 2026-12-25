@@ -13,7 +13,7 @@ use super::{Body, NamedText, Target, ToolCall, ToolLabel, ToolRenderer, plural, 
 use crate::views::images::images;
 use crate::views::look::{Look, MICRO, MICRO_LINE};
 use crate::views::{body_card, selectable};
-pub use links::{is_web_url, review};
+pub use links::review;
 use links::{link, listed_sources, source_list, sources_in_text};
 
 const MAX_TARGET: usize = 120;
@@ -270,8 +270,8 @@ fn content_body(
     cx: &mut App,
 ) -> AnyElement {
     let links = urls.iter().enumerate().map(|(ix, url)| {
-        let url = SharedString::from((*url).to_owned());
-        div().flex().child(link(body.id(&format!("url-{ix}")), &url, url.clone(), cx))
+        let text = SharedString::from((*url).to_owned());
+        div().flex().child(link(body.id(&format!("url-{ix}")), url, &text, cx))
     });
     let links = (!urls.is_empty()).then(|| v_flex().gap_0p5().children(links));
     let parts = v_flex().gap_2().children(links);
@@ -350,7 +350,7 @@ mod tests {
             ("get_search_content", json!({ "queryIndex": 1 }), Done, "Got content query #1"),
             ("get_search_content", json!({ "urlIndex": 0 }), Running, "Getting content URL #0"),
             ("web_search", json!({ "query": "gpui" }), Failed, "Web search failed \"gpui\""),
-            ("source_check", json!({ "claim": "x\ny" }), Failed, "Check failed x"),
+            ("source_check", json!({ "claim": "x\ny" }), Failed, "Check failed x…"),
             ("fetch_content", json!({}), Failed, "Fetch failed"),
         ] {
             assert_eq!(line(&call(name, args, status)), expected);

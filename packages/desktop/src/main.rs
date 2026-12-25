@@ -25,6 +25,8 @@ mod slash;
 mod store;
 mod tools;
 mod views;
+mod visible;
+mod web_url;
 
 use std::path::PathBuf;
 

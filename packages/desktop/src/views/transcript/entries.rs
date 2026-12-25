@@ -9,11 +9,13 @@ use pi_code_client::protocol::BashExecution;
 use pi_code_client::turns::EntryView;
 
 use super::RowContext;
+use crate::ansi::terminal_text;
 use crate::format;
 use crate::tools::parts::{note, output};
 use crate::tools::{Body, NamedText, custom_messages};
 use crate::views::look::{Look, MICRO};
 use crate::views::{StepLine, body_card, selectable};
+use crate::visible::visible;
 
 const SUMMARY: &str = "summary";
 
@@ -66,24 +68,23 @@ fn divider(row: &RowContext, label: String, summary: SharedString, cx: &App) -> 
 /// A `!` command over its output; muted when the agent doesn't see it (`!!`).
 pub fn bash(row: &RowContext, bash: &BashExecution, running: bool, cx: &mut App) -> AnyElement {
     let look = Look::of(cx);
-    let command = format!("{} {}", if bash.exclude_from_context { "!!" } else { "$" }, bash.command);
+    let sign = if bash.exclude_from_context { "!!" } else { "$" };
+    let command = visible(format!("{sign} {}", bash.command.replace('\n', " ")));
     let status = match bash.exit_code {
         _ if running => Some(("running…".into(), look.foreground)),
         _ if bash.cancelled => Some(("cancelled".into(), look.muted)),
         Some(code) if code != 0 => Some((format!("exit {code}"), look.error_text)),
         _ => None,
     };
-    let name = [Some(command.as_str()), status.as_ref().map(|(status, _)| status.as_str())];
+    let name = [Some(&*command), status.as_ref().map(|(status, _)| status.as_str())];
     let line = StepLine::new(row.key.clone(), name.into_iter().flatten().collect::<Vec<_>>().join(" "))
         .icon(IconName::SquareTerminal)
-        .child(
-            look.mono(div()).min_w_0().truncate().text_color(look.subtle).child(command.replace('\n', " ")),
-        )
+        .child(look.mono(div()).min_w_0().truncate().text_color(look.subtle).child(command.clone()))
         .children(status.map(|(status, color)| div().flex_none().text_color(color).child(status)));
     let output = row.is_open().then(|| {
         let path = bash.full_output_path.as_ref().map(|path| format!(" · full output in {path}"));
         let note = format!("Output truncated{}", path.unwrap_or_default()).into();
-        let output = output(&row.body, "output", &bash.output, running, false, cx);
+        let output = output(&row.body, "output", &bash.output, terminal_text, running, false, cx);
         let card = body_card(cx).flex().flex_col().gap_2().children(output);
         // For its path.
         let note = || selectable(&row.body.id("cut"), &note).text_size(MICRO).text_color(look.muted);

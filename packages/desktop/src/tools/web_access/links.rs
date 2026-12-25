@@ -2,6 +2,7 @@
 //! the pages they read.
 
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Sizable as _;
@@ -11,42 +12,39 @@ use gpui_kit::*;
 use serde_json::Value;
 
 use crate::tools::Body;
+use crate::views::lines::Lines;
 use crate::views::look::{Look, MICRO};
 use crate::views::selectable;
-
-/// Whether the browser may be asked to open it. Another scheme can open a file or start an app.
-pub fn is_web_url(url: &str) -> bool {
-    let has = |scheme: &str| url.get(..scheme.len()).is_some_and(|start| start.eq_ignore_ascii_case(scheme));
-    has("https://") || has("http://")
-}
+use crate::visible::visible;
+use crate::web_url::WebUrl;
 
 /// `text` as a link to `url`. Only as text when that isn't a web page.
-pub fn link(id: SharedString, url: &SharedString, text: SharedString, cx: &App) -> AnyElement {
-    if !is_web_url(url) {
-        return selectable(&id, &text).max_w_full().into_any_element();
-    }
-    let url = url.clone();
+pub fn link(id: SharedString, url: &str, text: &SharedString, cx: &App) -> AnyElement {
+    let Some(WebUrl { url, .. }) = WebUrl::parse(url) else {
+        // As it is when it is copied, with what doesn't show in it told.
+        return div().w_full().child(Rc::new(Lines::plain(text.clone())).view(id, None)).into_any_element();
+    };
+    let shown = visible(text.clone());
     div()
         .id(id)
         .role(Role::Link)
-        .aria_label(text.clone())
+        .aria_label(shown.clone())
         .test_support()
         .max_w_full()
         .text_color(Look::of(cx).link)
         .cursor_pointer()
         .hover(|link| link.underline())
         .on_click(move |_, _, cx| cx.open_url(&url))
-        .child(text)
+        .child(shown)
         .into_any_element()
 }
 
 /// Leads to the page where the user picks the sources of a search, which waits for it.
 pub fn review(id: SharedString, url: &SharedString, cx: &App) -> Div {
-    if !is_web_url(url) {
-        let text = SharedString::from(format!("Curator: {url}"));
+    let Some(WebUrl { url, .. }) = WebUrl::parse(url) else {
+        let text = SharedString::from(format!("Curator: {}", visible(url.clone())));
         return div().text_size(MICRO).text_color(Look::of(cx).muted).child(selectable(&id, &text));
-    }
-    let url = url.clone();
+    };
     let button = Button::new(id)
         .outline()
         .small()
@@ -96,24 +94,16 @@ fn source_line(line: &str) -> Option<(&str, &str)> {
     (is_url && !title.is_empty()).then_some((title, url))
 }
 
-/// The host of a URL, with its port unless that is the scheme's own.
-fn host(url: &str) -> String {
-    let Some((scheme, rest)) = url.split_once("://") else { return url.to_owned() };
-    let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or_default();
-    // What is before an `@` can look like another host.
-    let host = authority.rsplit('@').next().unwrap_or_default().to_ascii_lowercase();
-    let port = if scheme.eq_ignore_ascii_case("https") { ":443" } else { ":80" };
-    host.strip_suffix(port).map(str::to_owned).unwrap_or(host)
-}
-
 /// The sources, a line each: the title as a link, and the host. `name` tells the list from others in the
 /// body. None without any.
 pub fn source_list(name: &str, sources: &[Source], body: &Body, cx: &App) -> Option<Div> {
     let look = Look::of(cx);
     let lines = sources.iter().enumerate().map(|(ix, Source { title, url })| {
         let text = if title.is_empty() { url } else { title };
-        let link = link(body.id(&format!("{name}-{ix}")), url, text.clone(), cx);
-        let host = div().text_color(look.muted).child(format!("· {}", host(url)));
+        let link = link(body.id(&format!("{name}-{ix}")), url, text, cx);
+        // Without a host that would be opened, all of it.
+        let host = WebUrl::parse(url).map_or_else(|| visible(url.clone()), |url| url.host);
+        let host = div().text_color(look.muted).child(format!("· {host}"));
         div().flex().flex_wrap().gap_x_1().child(link).child(host)
     });
     (!sources.is_empty()).then(|| v_flex().gap_1().children(lines))
@@ -123,18 +113,7 @@ pub fn source_list(name: &str, sources: &[Source], body: &Body, cx: &App) -> Opt
 mod tests {
     use serde_json::json;
 
-    use super::{Source, host, is_web_url, listed_sources, sources_in_text};
-
-    #[test]
-    fn only_web_pages_are_opened() {
-        for url in ["https://a.example", "http://a.example", "HTTPS://A.EXAMPLE"] {
-            assert!(is_web_url(url), "{url}");
-        }
-        for url in ["", "http:", "file:///etc/hosts", "javascript:alert(1)", " https://a.example", "/a", "é"]
-        {
-            assert!(!is_web_url(url), "{url}");
-        }
-    }
+    use super::{Source, listed_sources, sources_in_text};
 
     #[test]
     fn sources_are_read_from_a_search_text() {
@@ -152,19 +131,5 @@ mod tests {
             json!({ "sources": [{ "title": "A", "url": "https://a.example" }, { "title": "B" }, 1] });
         assert_eq!(listed_sources(&sources), [Source::new("A", "https://a.example")]);
         assert_eq!(listed_sources(&json!(null)), []);
-    }
-
-    #[test]
-    fn the_host_is_the_one_that_is_opened() {
-        for (url, expected) in [
-            ("https://Docs.Example/a?b=https://c.example", "docs.example"),
-            ("https://a.example:443/", "a.example"),
-            ("http://a.example:8080#b", "a.example:8080"),
-            ("https://bank.example@b.example/", "b.example"),
-            ("https://b.example\\@bank.example", "b.example"),
-            ("not a url", "not a url"),
-        ] {
-            assert_eq!(host(url), expected);
-        }
     }
 }

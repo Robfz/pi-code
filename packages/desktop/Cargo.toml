@@ -27,13 +27,15 @@ jiff = "1"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSDockTile", "NSResponder"] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
-  "NSBundle", "NSData", "NSError", "NSString", "NSURL", "NSURLResponse", "NSURLSession", "block2",
+  "NSBundle", "NSData", "NSDate", "NSError", "NSOperation", "NSString", "NSURL", "NSURLRequest", "NSURLResponse",
+  "NSURLSession", "block2",
 ] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNUserNotificationCenter", "block2"] }
 percent-encoding = "2"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 ureq = { version = "2", default-features = false }
+url = "2"
 
 [dev-dependencies]
 futures-lite = "2"

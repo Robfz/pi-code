@@ -205,10 +205,39 @@ fn remote_images_load_on_a_click(cx: &mut TestAppContext) {
     DOWNLOADED.set(None);
     click(cx, &load("raw", "raw.example"));
     assert!(!shows(cx, &load("raw", "raw.example")));
+    assert!(shows(cx, "Reload image “raw” from raw.example"));
     let urls =
         ["https://tracker.example/pixel.png?u=1", "https://badge.example/b.png", "https://raw.example/a.png"];
     assert_eq!(DOWNLOADS.take(), urls);
     assert_eq!(IMAGES.get(), 2);
+}
+
+#[gpui::test]
+fn each_image_of_a_text_is_its_own(cx: &mut TestAppContext) {
+    let tag = |name: &str| format!("<img src=\"https://a.example/{name}.png\" alt=\"{name}\">");
+    let text = ["one", "two", "cut"].map(tag).join("\n\n");
+    let (_harness, _store, cx) = open(&[user("Go"), answer(&text)], cx);
+    let load = |cx: &mut VisualTestContext, verb: &str, name: &str, file: Option<Vec<u8>>| {
+        DOWNLOADED.set(file);
+        click(cx, &format!("{verb} image “{name}” from a.example"));
+    };
+    let size_of = |cx: &mut VisualTestContext, name: &str| {
+        cx.update(|window, _| window.find_by_label(name).bounds().size)
+    };
+    load(cx, "Load", "one", Some(png(40, 20)));
+    // One that fails can be asked for again.
+    load(cx, "Load", "two", None);
+    load(cx, "Reload", "two", Some(png(60, 90)));
+    assert_eq!(size_of(cx, "one"), size(px(40.), px(20.)));
+    assert_eq!(size_of(cx, "two"), size(px(60.), px(90.)));
+    assert_eq!(IMAGES.get(), 2);
+
+    // One whose start alone is an image's keeps its place and says so.
+    let mut cut = png(400, 200);
+    cut.truncate(60);
+    load(cx, "Load", "cut", Some(cut));
+    assert_eq!(size_of(cx, "cut"), size(px(400.), px(200.)));
+    assert!(shows(cx, "An image that can't be shown"));
 }
 
 const MARKDOWN: &str = "# Title\n\nSome **bold** `code`, see @src/a.ts:3\nand #12.\n\n- one\n- two\n\n\
@@ -301,7 +330,7 @@ fn nothing_but_pages_and_mail_opens_from_markdown(cx: &mut TestAppContext) {
     }
     opened.sort();
     opened.dedup();
-    assert_eq!(opened, ["", "HTTPS://A.EXAMPLE/ok"]);
+    assert_eq!(opened, ["", "https://a.example/ok"]);
 }
 
 #[gpui::test]

@@ -21,6 +21,7 @@ use crate::views::images::thumbnails;
 use crate::views::lines::Lines;
 use crate::views::look::{BODY, BODY_LINE, LABEL_COLUMN, Look, META};
 use crate::views::{ScrollBox, StepLine};
+use crate::visible::visible;
 
 const MAX_WIDTH: Pixels = px(560.);
 /// The highest that what is attached is, without the space around it; more scrolls.
@@ -83,12 +84,12 @@ impl Parts {
         let message = UserMessage::split(&text);
         let prs = message.prs.iter().map(|pr| {
             let state = if pr.update { format!("updated · {}", pr.state) } else { pr.state.to_owned() };
-            [format!("#{}", pr.number).into(), pr.title.clone().into(), state.into()]
+            [format!("#{}", pr.number).into(), visible(pr.title.clone()), state.into()]
         });
         let shown = pieces(message.body, MESSAGE_PIECE)[0];
         Self {
-            skill: message.skill.map(|skill| skill.name.to_owned().into()),
-            files: message.files.iter().map(|file| file.name.clone().into()).collect(),
+            skill: message.skill.map(|skill| visible(skill.name.to_owned())),
+            files: message.files.iter().map(|file| visible(file.name.clone())).collect(),
             prs: prs.collect(),
             text: Text::new(shown),
             whole: (shown.len() < message.body.len()).then_some(message.body.len()),

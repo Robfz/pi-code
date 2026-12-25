@@ -332,7 +332,7 @@ fn extension_messages_show_by_their_type(cx: &mut TestAppContext) {
     assert_eq!(all(&mut live), format!("{title}\nFound it\nMake it\nblue\ntwo nodes\nfile\npage"));
 
     // The start of the text, under the type.
-    for (ix, opened) in [(3, None), (4, Some("https://p.example"))] {
+    for (ix, opened) in [(3, None), (4, Some("https://p.example/"))] {
         let row = live.list().bounds_for_item(ix).unwrap();
         let link = point(row.center().x - px(320.), row.bottom() - px(24.));
         live.cx.simulate_click(link, Default::default());

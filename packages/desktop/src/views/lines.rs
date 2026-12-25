@@ -24,6 +24,7 @@ use gpui_kit::*;
 
 use super::look::{INSET, Look, MICRO};
 use super::syntax::{self, Colors, Source};
+use crate::visible;
 
 const TAB: usize = 4;
 /// What the rows a line wraps into are moved in by, past where its code starts: in characters.
@@ -250,32 +251,38 @@ fn split(text: &str, mut start: usize) -> impl Iterator<Item = Range<usize>> {
     })
 }
 
-/// A line as it is drawn: with its tabs as spaces.
-fn expand_tabs(line: &str) -> Cow<'_, str> {
-    if !line.contains('\t') {
+/// A line as it is drawn: with its tabs as spaces, and with escapes for what doesn't show.
+fn expand(line: &str) -> Cow<'_, str> {
+    if visible::is_plain(line) {
         return Cow::Borrowed(line);
     }
     let mut expanded = String::with_capacity(line.len() + 16);
     let mut column = 0;
-    for c in line.chars() {
-        let width = if c == '\t' { TAB - column % TAB } else { 1 };
-        if c == '\t' {
-            expanded.extend(std::iter::repeat_n(' ', width));
-        } else {
-            expanded.push(c);
+    for (_, c, is_escaped) in visible::places(line) {
+        let start = expanded.len();
+        match c {
+            '\t' => expanded.extend(std::iter::repeat_n(' ', TAB - column % TAB)),
+            _ if is_escaped => expanded.push_str(&visible::escape(c)),
+            _ => expanded.push(c),
         }
-        column += width;
+        column += if c == '\t' || is_escaped { expanded.len() - start } else { 1 };
     }
     Cow::Owned(expanded)
 }
 
-/// The places in the line before each character, and at its end: in it, and with its tabs expanded.
+/// The places in the line before each character, and at its end: in it, and as it is drawn.
 fn places(line: &str) -> impl Iterator<Item = (usize, usize)> {
     let (mut drawn, mut column) = (0, 0);
-    line.char_indices().map(|(at, c)| (at, Some(c))).chain([(line.len(), None)]).map(move |(at, c)| {
+    let chars = visible::places(line).map(|(at, c, is_escaped)| (at, Some((c, is_escaped))));
+    chars.chain([(line.len(), None)]).map(move |(at, c)| {
         let place = (at, drawn);
-        let width = if c == Some('\t') { TAB - column % TAB } else { 1 };
-        drawn += if c == Some('\t') { width } else { c.map_or(0, char::len_utf8) };
+        let (length, width) = match c {
+            Some(('\t', _)) => (TAB - column % TAB, TAB - column % TAB),
+            Some((c, true)) => (visible::escape(c).len(), visible::escape(c).len()),
+            Some((c, false)) => (c.len_utf8(), 1),
+            None => (0, 0),
+        };
+        drawn += length;
         column += width;
         place
     })
@@ -283,7 +290,7 @@ fn places(line: &str) -> impl Iterator<Item = (usize, usize)> {
 
 /// The place in the line as it is drawn of the place `at` in it.
 fn to_drawn(line: &str, at: usize) -> usize {
-    if !line.contains('\t') {
+    if visible::is_plain(line) {
         return at.min(line.len());
     }
     places(line).take_while(|(place, _)| *place <= at).last().map_or(0, |(_, drawn)| drawn)
@@ -291,7 +298,7 @@ fn to_drawn(line: &str, at: usize) -> usize {
 
 /// The place in the line of the place `at` in it as it is drawn.
 fn from_drawn(line: &str, at: usize) -> usize {
-    if !line.contains('\t') {
+    if visible::is_plain(line) {
         return at.min(line.len());
     }
     places(line).take_while(|(_, drawn)| *drawn <= at).last().map_or(0, |(place, _)| place)
@@ -405,7 +412,7 @@ impl Layout {
             while let Some((ix, _)) = strips.next_if(|(_, before)| *before == line) {
                 layout.push_strip(ix);
             }
-            let text = expand_tabs(&lines.text[range.clone()]);
+            let text = expand(&lines.text[range.clone()]);
             let (mut start, mut hang) = (0, 0);
             if !text.is_ascii() || widest * text.len() as f32 > room {
                 for boundary in wrapper.wrap_line(&[LineFragment::text(&text)], room, indent) {
@@ -569,7 +576,7 @@ impl LinesView {
     fn row_text(&self, row: &RowPlace) -> (SharedString, Vec<(Range<usize>, HighlightStyle)>) {
         let range = self.lines.lines[row.line].clone();
         let line = &self.lines.text[range.clone()];
-        let text = SharedString::from(expand_tabs(line)[row.range.clone()].to_owned());
+        let text = SharedString::from(expand(line)[row.range.clone()].to_owned());
         let part =
             range.start + from_drawn(line, row.range.start)..range.start + from_drawn(line, row.range.end);
         let mut colors = Vec::new();
@@ -890,12 +897,12 @@ impl Element for LinesView {
 
 #[cfg(test)]
 mod tests {
-    use super::{expand_tabs, from_drawn, to_drawn};
+    use super::{expand, from_drawn, to_drawn};
 
     #[test]
     fn tabs_are_drawn_as_spaces_and_kept_in_the_text() {
         let line = "\ta\té\tb";
-        let drawn = expand_tabs(line);
+        let drawn = expand(line);
         assert_eq!(drawn, "    a   é   b");
         // Both ways, for every character and the end.
         let places = [(0, 0), (1, 4), (2, 5), (3, 8), (5, 10), (6, 13), (7, 14)];
@@ -905,5 +912,9 @@ mod tests {
         }
         assert_eq!(from_drawn(line, 6), 2, "within a tab");
         assert_eq!((to_drawn("ab", 1), from_drawn("ab", 9)), (1, 2));
+        // What doesn't show is drawn as an escape.
+        let line = "a\u{202e}b";
+        assert_eq!(expand(line), "a\\u{202e}b");
+        assert_eq!((to_drawn(line, 4), from_drawn(line, 9), from_drawn(line, 5)), (9, 4, 1));
     }
 }
