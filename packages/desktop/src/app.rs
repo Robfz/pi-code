@@ -1,7 +1,8 @@
-//! The window: conversations on the left, one conversation on the right.
+//! The window: conversations on the left, one conversation on the right, with its review beside it.
 
 use std::time::Duration;
 
+use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, Theme, h_flex, v_flex};
@@ -13,9 +14,10 @@ use crate::notifier::Notifier;
 use crate::place::Place;
 use crate::review::OpenFailed;
 use crate::store::Store;
+use crate::views::panels::{Panels, is_narrow};
 use crate::views::{
-    Dock, HEADER_HEIGHT, Header, JumpToEnd, Notices, ProjectPicker, SIDEBAR_WIDTH, SearchSessions, Sidebar,
-    Transcript, error_text, show_error, window_title,
+    Dock, HEADER_HEIGHT, Header, JumpToEnd, Notices, ProjectPicker, ReviewPane, SIDEBAR_WIDTH,
+    SearchSessions, Sidebar, Transcript, error_text, show_error, window_title,
 };
 use crate::visible::visible;
 
@@ -29,6 +31,9 @@ pub struct PiCode {
     transcript: Entity<Transcript>,
     jump_to_end: Entity<JumpToEnd>,
     dock: Entity<Dock>,
+    pane: Entity<ReviewPane>,
+    /// The conversation that waits for an answer in a window too narrow for the pane as well.
+    asking: Option<String>,
     _notifier: Entity<Notifier>,
     _place: Entity<Place>,
 }
@@ -90,9 +95,12 @@ impl PiCode {
             show_error(lines.join("\n"), window, cx);
         })
         .detach();
+        cx.observe(&review, |_, _, cx| cx.notify()).detach();
+        cx.observe_window_bounds(window, |this, window, cx| this.show_question(window, cx)).detach();
         let mut notices = Notices::default();
         let mut title = String::new();
-        cx.observe_in(&store, window, move |_, store, window, cx| {
+        cx.observe_in(&store, window, move |this, store, window, cx| {
+            this.show_question(window, cx);
             notices.show_new(&store, window, cx);
             let current = window_title(store.read(cx));
             if current != title {
@@ -108,24 +116,43 @@ impl PiCode {
             transcript: cx.new(|cx| Transcript::new(store.clone(), cx)),
             jump_to_end: cx.new(|_| JumpToEnd::new(store.clone())),
             dock: cx.new(|cx| Dock::new(store.clone(), window, cx)),
+            pane: cx.new(|cx| ReviewPane::new(store.clone(), window, cx)),
+            asking: None,
             _notifier: cx.new(|cx| Notifier::new(store.clone(), window, cx)),
             _place: cx.new(|cx| place.follow(&store, window, cx)),
             store,
         }
     }
-}
 
-impl Render for PiCode {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Closes the pane when the conversation it is in the place of begins to wait for an answer. It can be
+    /// opened again meanwhile: what is reviewed may be what the question is about.
+    fn show_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.store.read(cx);
-        let main = v_flex().flex_1().min_w_0().h_full();
+        let asking = store.conversation.as_ref().filter(|conversation| conversation.is_asking());
+        let asking = asking.map(|conversation| conversation.agent_id.clone()).filter(|_| is_narrow(window));
+        if self.asking == asking {
+            return;
+        }
+        self.asking = asking;
+        if let Some(agent) = &self.asking {
+            store.review.clone().update(cx, |review, cx| review.close_pane(agent, cx));
+        }
+    }
+
+    /// Whether the review pane is open beside the conversation or in its place. One that can't be read has
+    /// its error there.
+    fn shows_pane(&self, cx: &App) -> bool {
+        let store = self.store.read(cx);
+        let conversation = store.conversation.as_ref().filter(|conversation| conversation.error.is_none());
+        conversation.is_some_and(|conversation| store.review.read(cx).of(&conversation.agent_id).pane_open)
+    }
+
+    fn render_main(&self, cx: &mut Context<Self>) -> Div {
+        let store = self.store.read(cx);
+        let main = v_flex().size_full();
         let muted = cx.theme().muted_foreground;
-        // Every frame renders this view. A cached one is only rendered when it changed, so typing in
-        // the composer doesn't render the transcript, nor a streamed answer the sidebar.
-        let fixed = || StyleRefinement::default().flex_none();
-        let sidebar = self.sidebar.clone().cached(fixed().w(SIDEBAR_WIDTH).h_full());
         let header = self.header.clone().cached(fixed().w_full().h(HEADER_HEIGHT));
-        let main = match &store.conversation {
+        match &store.conversation {
             None => main.child(
                 v_flex()
                     .flex_1()
@@ -176,7 +203,31 @@ impl Render for PiCode {
                 let main = main.child(header).child(transcript).child(self.dock.clone());
                 Dock::accept_files(&self.dock, main, cx)
             }
-        };
+        }
+    }
+}
+
+/// The style of a cached view. Every frame renders the window; a cached view is only rendered when it
+/// changed, so typing in the composer renders neither the transcript nor the review, and a streamed answer
+/// not the sidebar.
+fn fixed() -> StyleRefinement {
+    StyleRefinement::default().flex_none()
+}
+
+impl Render for PiCode {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let panels = Panels::of(window, self.shows_pane(cx));
+        cx.set_global(panels);
+        let sidebar = self.sidebar.clone().cached(fixed().w(SIDEBAR_WIDTH).h_full());
+        // A selection of text stays on the side it started on.
+        let main = panels.main.map(|width| {
+            let main = div().flex_none().w(width).h_full().child(self.render_main(cx));
+            main.contain_text_selection("conversation")
+        });
+        let pane = panels.pane.map(|width| {
+            let pane = self.pane.clone().cached(fixed().size_full());
+            div().flex_none().w(width).h_full().child(pane).contain_text_selection("review")
+        });
         h_flex()
             .on_action(cx.listener(|this, _: &SearchSessions, window, cx| {
                 this.sidebar.update(cx, |sidebar, cx| sidebar.focus_search(window, cx));
@@ -186,6 +237,7 @@ impl Render for PiCode {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(sidebar)
-            .child(main)
+            .children(main)
+            .children(pane)
     }
 }

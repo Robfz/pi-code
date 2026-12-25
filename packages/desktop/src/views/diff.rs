@@ -2,18 +2,33 @@
 //! of a line that changed.
 
 use std::ops::Range;
-use std::rc::Rc;
 
+use gpui_kit::SharedString;
 use pi_code_client::patch::{PatchLine, patch_lines};
 
+use super::lines::{Change, Diff, Lines, Mark, Strip};
 use crate::tools::plural;
-use crate::views::lines::{Change, Diff, Lines, Mark};
 
 /// Longer lines aren't compared, in bytes.
 const MAX_COMPARED: usize = 1000;
 
-/// The change that `patch` makes to the file at `path`.
-pub fn from_patch(patch: &str, path: &str) -> Rc<Lines> {
+/// The lines of a diff without their signs, and what is beside them: `Lines`, before a view needs them. It
+/// can be made on another thread, as a large patch should be.
+#[derive(Default)]
+pub struct DiffText {
+    pub text: String,
+    pub diff: Diff,
+}
+
+impl DiffText {
+    /// As a diff of the file at `path`.
+    pub fn lines(self, path: &str) -> Lines {
+        Lines::diff(self.text, self.diff, path)
+    }
+}
+
+/// The change that `patch` makes to a file.
+pub fn from_patch(patch: &str) -> DiffText {
     let mut text = String::new();
     let mut diff = Diff::default();
     // The numbers of the next line, unless the hunk doesn't say.
@@ -24,19 +39,19 @@ pub fn from_patch(patch: &str, path: &str) -> Rc<Lines> {
         let (change, line) = match line {
             PatchLine::Hunk { starts, scope } => {
                 run.compare(&mut diff);
-                let skipped = next.zip(starts).map_or(0, |(next, starts)| starts.0.saturating_sub(next.0));
-                let skipped = (skipped > 0).then(|| plural(skipped, "unchanged line", "unchanged lines"));
+                let hidden = next.zip(starts).map_or(0, |(next, starts)| starts.0.saturating_sub(next.0));
+                let words = (hidden > 0).then(|| plural(hidden, "unchanged line", "unchanged lines"));
                 let scope = (!scope.is_empty()).then(|| scope.to_owned());
-                if skipped.is_some() || !diff.hunks.is_empty() {
-                    let label = skipped.into_iter().chain(scope).collect::<Vec<_>>().join(" · ");
-                    diff.strips.push((diff.marks.len(), label.into()));
+                if hidden > 0 || !diff.hunks.is_empty() {
+                    let label = words.into_iter().chain(scope).collect::<Vec<_>>().join(" · ");
+                    diff.strips.push(Strip { line: diff.marks.len(), label: label.into(), hidden });
                 }
                 diff.hunks.push(diff.marks.len());
                 next = starts;
                 continue;
             }
             PatchLine::NoNewline => {
-                diff.strips.push((diff.marks.len(), "No newline at end of file".into()));
+                diff.strips.push(note(diff.marks.len(), "No newline at end of file"));
                 continue;
             }
             PatchLine::Context(line) => (None, line),
@@ -58,17 +73,22 @@ pub fn from_patch(patch: &str, path: &str) -> Rc<Lines> {
     }
     run.compare(&mut diff);
     text.pop();
-    Lines::diff(text, diff, path).into()
+    DiffText { text, diff }
+}
+
+/// A strip that stands for no lines.
+fn note(line: usize, label: impl Into<SharedString>) -> Strip {
+    Strip { line, label: label.into(), hidden: 0 }
 }
 
 /// A file written whole: every line is new.
-pub fn from_content(content: &str, path: &str) -> Rc<Lines> {
+pub fn from_content(content: &str) -> DiffText {
     let text = content.lines().collect::<Vec<_>>().join("\n");
     let count = text.split('\n').count();
     let mark =
         |number| Mark { numbers: [None, Some(number)], change: Some(Change::Added), ..Default::default() };
     let diff = Diff { marks: (1..=count).map(mark).collect(), hunks: vec![0], strips: Vec::new() };
-    Lines::diff(text, diff, path).into()
+    DiffText { text, diff }
 }
 
 /// Lines removed and added in the same place, with where they are in the diff.
@@ -95,8 +115,8 @@ impl Run<'_> {
                 }
             }
             if let Some((breaks, (first, _))) = breaks.zip(self.removed.first()) {
-                let place = diff.strips.partition_point(|(line, _)| line <= first);
-                diff.strips.insert(place, (*first, format!("Line breaks changed · {breaks}").into()));
+                let place = diff.strips.partition_point(|strip| strip.line <= *first);
+                diff.strips.insert(place, note(*first, format!("Line breaks changed · {breaks}")));
             }
         }
         self.removed.clear();
@@ -127,15 +147,17 @@ mod tests {
     const PATCH: &str = "--- a.ts\n+++ a.ts\n@@ -3,2 +3,3 @@ function a()\n one\n-let two = 2;\n+let two = 3;\n\
                          +more\n@@ -10,2 +11,2 @@\n-  ten(1);\n+  ten(2);\n last\n\\ No newline at end of file\n";
 
-    fn diff(lines: &Lines) -> &Diff {
-        lines.diff_marks().unwrap()
+    /// The strips, without how many lines each stands for.
+    fn labels(patch: &str) -> Vec<(usize, SharedString)> {
+        let strips = from_patch(patch).diff.strips;
+        strips.into_iter().map(|strip| (strip.line, strip.label)).collect()
     }
 
     #[test]
     fn a_patch_becomes_its_lines_and_what_is_beside_them() {
-        let lines = from_patch(PATCH, "a.ts");
-        assert_eq!(&**lines.text(), "one\nlet two = 2;\nlet two = 3;\nmore\n  ten(1);\n  ten(2);\nlast");
-        let numbers: Vec<_> = diff(&lines).marks.iter().map(|mark| mark.numbers).collect();
+        let DiffText { text, diff } = from_patch(PATCH);
+        assert_eq!(text, "one\nlet two = 2;\nlet two = 3;\nmore\n  ten(1);\n  ten(2);\nlast");
+        let numbers: Vec<_> = diff.marks.iter().map(|mark| mark.numbers).collect();
         let expected = [
             [Some(3), Some(3)],
             [Some(4), None],
@@ -146,19 +168,20 @@ mod tests {
             [Some(11), Some(12)],
         ];
         assert_eq!(numbers, expected);
-        assert_eq!(diff(&lines).hunks, [0, 4]);
+        assert_eq!(diff.hunks, [0, 4]);
         let strips = [
             (0, "2 unchanged lines · function a()".into()),
             (4, "5 unchanged lines".into()),
             (7, "No newline at end of file".into()),
         ];
-        assert_eq!(diff(&lines).strips, strips);
+        assert_eq!(labels(PATCH), strips);
+        assert_eq!(diff.strips.iter().map(|strip| strip.hidden).collect::<Vec<_>>(), [2, 5, 0]);
     }
 
     #[test]
     fn what_changed_of_a_line_is_marked_where_as_many_were_added_as_removed() {
-        let lines = from_patch(PATCH, "a.ts");
-        let parts: Vec<_> = diff(&lines).marks.iter().map(|mark| mark.emphasis.clone()).collect();
+        let diff = from_patch(PATCH).diff;
+        let parts: Vec<_> = diff.marks.iter().map(|mark| mark.emphasis.clone()).collect();
         assert_eq!(parts, [None, None, None, None, Some(6..7), Some(6..7), None]);
         assert_eq!(changed_part("let a = é;", "let a = è1;"), Some([8..10, 8..11]));
         assert_eq!(changed_part("a(b)", "a(b, c)"), Some([3..3, 3..6]));
@@ -169,36 +192,33 @@ mod tests {
 
     #[test]
     fn that_only_line_breaks_changed_is_said() {
-        let strips = |patch: &str| from_patch(patch, "a").diff_marks().unwrap().strips.clone();
         let patch = "@@ -3,3 +3,3 @@\n-a\r\n-b\r\n+a\n+b\n c\n";
         assert_eq!(
-            strips(patch),
+            labels(patch),
             [(0, "2 unchanged lines".into()), (0, "Line breaks changed · CRLF → LF".into()),]
         );
-        assert_eq!(&**from_patch(patch, "a").text(), "a\nb\na\nb\nc");
+        assert_eq!(from_patch(patch).text, "a\nb\na\nb\nc");
         assert_eq!(
-            strips("@@ -1,2 +1,2 @@\n c\n-a\n+a\r\n"),
+            labels("@@ -1,2 +1,2 @@\n c\n-a\n+a\r\n"),
             [(1, "Line breaks changed · LF → CRLF".into())]
         );
         // In a file that has them all through, they are no change.
-        assert_eq!(strips("@@ -1,2 +1,2 @@\r\n c\r\n-a\r\n+b\r\n"), []);
+        assert_eq!(labels("@@ -1,2 +1,2 @@\r\n c\r\n-a\r\n+b\r\n"), []);
     }
 
     #[test]
     fn a_hunk_that_starts_the_file_has_no_strip() {
-        let lines = from_patch("@@ -1 +1 @@\n-a\n+b\n", "a");
-        assert_eq!(diff(&lines).strips, []);
-        let lines = from_patch("@@ -0,0 +1,2 @@\n+a\n+b\n", "a");
-        assert_eq!((lines.len(), diff(&lines).strips.len()), (2, 0));
-        let lines = from_patch("@@ nonsense\n+a\n", "a");
-        assert_eq!(diff(&lines).marks[0].numbers, [None, None]);
-        assert_eq!(from_patch("Binary files differ\n", "a").len(), 0);
+        assert_eq!(labels("@@ -1 +1 @@\n-a\n+b\n"), []);
+        let diff = from_patch("@@ -0,0 +1,2 @@\n+a\n+b\n").diff;
+        assert_eq!((diff.marks.len(), diff.strips.len()), (2, 0));
+        assert_eq!(from_patch("@@ nonsense\n+a\n").diff.marks[0].numbers, [None, None]);
+        assert_eq!(from_patch("Binary files differ\n").lines("a").len(), 0);
     }
 
     #[test]
     fn a_file_written_is_all_new() {
-        let lines = from_content("a\r\n\nb\n", "a.txt");
-        assert_eq!(&**lines.text(), "a\n\nb");
-        assert_eq!(diff(&lines).marks[2].numbers, [None, Some(3)]);
+        let DiffText { text, diff } = from_content("a\r\n\nb\n");
+        assert_eq!(text, "a\n\nb");
+        assert_eq!(diff.marks[2].numbers, [None, Some(3)]);
     }
 }

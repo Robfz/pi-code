@@ -133,7 +133,7 @@ impl MarkdownPlugin for Chips {
         };
         let reference = chip()
             .px(size * 0.38)
-            .max_w(crate::views::column_width(window))
+            .max_w(crate::views::column_width(window, cx))
             .truncate()
             .text_ellipsis_start()
             .child(label.clone());

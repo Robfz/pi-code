@@ -7,9 +7,17 @@
 //!
 //! The text joins the window's selection as one participant whose points are offsets in the text, so what
 //! is copied doesn't depend on what is in sight, and leaves out numbers and signs.
+//!
+//! Where a view has `on_pick`, lines are picked by their numbers (`lines/picking.rs`).
+
+mod drawn;
+mod picking;
+#[cfg(test)]
+pub mod testing;
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,11 +30,12 @@ use gpui_kit::component::h_flex;
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::*;
 
+use self::drawn::{Expanded, LineText, expand};
+use self::picking::{Area, OnPick, Picking};
+pub use self::picking::{LineSelection, Side};
 use super::look::{INSET, Look, MICRO};
 use super::syntax::{self, Colors, Source};
-use crate::visible;
 
-const TAB: usize = 4;
 /// What the rows a line wraps into are moved in by, past where its code starts: in characters.
 const HANG: u32 = 2;
 /// A strip between lines, with the space around it.
@@ -34,6 +43,8 @@ const STRIP: Pixels = px(28.);
 const BAR: Pixels = px(3.);
 /// Between the edge and the numbers of a diff, beside the bar.
 const DIFF_INSET: Pixels = px(12.);
+/// The height of a line of code, by the size of its text.
+const CODE_LINE: f32 = 1.6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Change {
@@ -68,8 +79,36 @@ pub struct Diff {
     pub marks: Vec<Mark>,
     /// The first line of each hunk.
     pub hunks: Vec<usize>,
-    /// What is said between lines, each before the line it comes with, in order.
-    pub strips: Vec<(usize, SharedString)>,
+    /// What is said between lines, in order.
+    pub strips: Vec<Strip>,
+}
+
+/// Something said between two lines, or after the last.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Strip {
+    /// The line it comes before.
+    pub line: usize,
+    pub label: SharedString,
+    /// How many unchanged lines it stands for.
+    pub hidden: usize,
+}
+
+/// The font of code in a size of its own, rather than that of the text around it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CodeFont {
+    family: SharedString,
+    size: Pixels,
+}
+
+impl CodeFont {
+    pub fn new(size: Pixels, cx: &App) -> Self {
+        Self { family: Look::of(cx).mono_font, size }
+    }
+
+    fn text_font(&self, window: &Window) -> TextFont {
+        let line_height = window.pixel_snap(self.size * CODE_LINE);
+        TextFont { font: font(self.family.clone()), size: self.size, line_height }
+    }
 }
 
 pub struct Lines {
@@ -84,6 +123,8 @@ pub struct Lines {
     colors: Rc<RefCell<Colors>>,
     /// What the colours are for.
     colored: RefCell<Option<Colored>>,
+    /// The lines picked last, which stay marked.
+    picked: Cell<Option<LineSelection>>,
 }
 
 struct Colored {
@@ -103,6 +144,7 @@ impl Lines {
             known: RefCell::default(),
             colors: Rc::default(),
             colored: RefCell::default(),
+            picked: Cell::default(),
         }
     }
 
@@ -155,7 +197,54 @@ impl Lines {
 
     /// The lines in the font and colour of the text around them. `id` is unique in the transcript.
     pub fn view(self: &Rc<Self>, id: SharedString) -> LinesView {
-        LinesView { id, lines: self.clone() }
+        LinesView { id, lines: self.clone(), font: None, on_pick: None, marked: None, strip_buttons: None }
+    }
+
+    /// The numbers of a line, before and after the change. A file has the latter only.
+    pub fn numbers(&self, line: usize) -> [Option<u32>; 2] {
+        match &self.gutter {
+            Gutter::None | Gutter::Prompt(_) => [None, None],
+            Gutter::Numbers(first) => [None, Some((first + line) as u32)],
+            Gutter::Diff(diff) => diff.marks[line].numbers.map(|number| number.map(|number| number as u32)),
+        }
+    }
+
+    /// Marks the lines that were picked in `before`: these are the same with more around them.
+    #[allow(dead_code, reason = "for the context of a change")]
+    pub fn keep_picked(&self, before: &Self) {
+        self.picked.set(before.picked.get());
+    }
+
+    /// The text of a line.
+    pub fn line(&self, line: usize) -> &str {
+        &self.text[self.lines[line].clone()]
+    }
+
+    /// The line numbered so on that side.
+    #[allow(dead_code, reason = "for the lines of a file")]
+    pub fn find(&self, side: Side, number: u32) -> Option<usize> {
+        (0..self.len()).find(|line| self.numbers(*line)[side as usize] == Some(number))
+    }
+
+    /// How far below the top of its view a line starts, in this width and font, also of one never drawn.
+    pub fn top_of(&self, line: usize, width: Pixels, font: &CodeFont, window: &Window) -> Pixels {
+        let layout = self.layout(width, &font.text_font(window), window);
+        let row = layout.rows.partition_point(|row| row.line < line);
+        layout.rows.get(row).map_or(layout.height, |row| row.top)
+    }
+
+    /// The lines that start between two heights of the view, with where they do.
+    pub fn starting_between(
+        &self,
+        range: Range<Pixels>,
+        width: Pixels,
+        font: &CodeFont,
+        window: &Window,
+    ) -> Vec<(usize, Pixels)> {
+        let layout = self.layout(width, &font.text_font(window), window);
+        let first = layout.rows.partition_point(|row| row.top < range.start);
+        let rows = layout.rows[first..].iter().take_while(|row| row.top < range.end);
+        rows.filter(|row| row.range.start == 0).map(|row| (row.line, row.top)).collect()
     }
 
     pub fn diff_marks(&self) -> Option<&Diff> {
@@ -247,59 +336,6 @@ fn split(text: &str, mut start: usize) -> impl Iterator<Item = Range<usize>> {
     })
 }
 
-/// A line as it is drawn: with its tabs as spaces, and with escapes for what doesn't show.
-fn expand(line: &str) -> Cow<'_, str> {
-    if visible::is_plain(line) {
-        return Cow::Borrowed(line);
-    }
-    let mut expanded = String::with_capacity(line.len() + 16);
-    let mut column = 0;
-    for (_, c, is_escaped) in visible::places(line) {
-        let start = expanded.len();
-        match c {
-            '\t' => expanded.extend(std::iter::repeat_n(' ', TAB - column % TAB)),
-            _ if is_escaped => expanded.push_str(&visible::escape(c)),
-            _ => expanded.push(c),
-        }
-        column += if c == '\t' || is_escaped { expanded.len() - start } else { 1 };
-    }
-    Cow::Owned(expanded)
-}
-
-/// The places in the line before each character, and at its end: in it, and as it is drawn.
-fn places(line: &str) -> impl Iterator<Item = (usize, usize)> {
-    let (mut drawn, mut column) = (0, 0);
-    let chars = visible::places(line).map(|(at, c, is_escaped)| (at, Some((c, is_escaped))));
-    chars.chain([(line.len(), None)]).map(move |(at, c)| {
-        let place = (at, drawn);
-        let (length, width) = match c {
-            Some(('\t', _)) => (TAB - column % TAB, TAB - column % TAB),
-            Some((c, true)) => (visible::escape(c).len(), visible::escape(c).len()),
-            Some((c, false)) => (c.len_utf8(), 1),
-            None => (0, 0),
-        };
-        drawn += length;
-        column += width;
-        place
-    })
-}
-
-/// The place in the line as it is drawn of the place `at` in it.
-fn to_drawn(line: &str, at: usize) -> usize {
-    if visible::is_plain(line) {
-        return at.min(line.len());
-    }
-    places(line).take_while(|(place, _)| *place <= at).last().map_or(0, |(_, drawn)| drawn)
-}
-
-/// The place in the line of the place `at` in it as it is drawn.
-fn from_drawn(line: &str, at: usize) -> usize {
-    if visible::is_plain(line) {
-        return at.min(line.len());
-    }
-    places(line).take_while(|(_, drawn)| *drawn <= at).last().map_or(0, |(place, _)| place)
-}
-
 /// How the text is set.
 #[derive(Clone)]
 struct TextFont {
@@ -317,6 +353,8 @@ struct RowPlace {
     /// In characters.
     indent: u32,
     top: Pixels,
+    /// Whether the line has other rows.
+    wraps: bool,
 }
 
 type LayoutKey = (Pixels, Pixels, Pixels);
@@ -325,6 +363,8 @@ type LayoutKey = (Pixels, Pixels, Pixels);
 struct Layout {
     key: LayoutKey,
     rows: Vec<RowPlace>,
+    /// Of the lines that wrap, those that aren't drawn as they are.
+    expanded: HashMap<usize, Rc<Expanded>>,
     /// The strips shown, and where.
     strips: Vec<(usize, Pixels)>,
     height: Pixels,
@@ -383,10 +423,11 @@ impl Layout {
         };
         let mut wrapper = text_system.line_wrapper(font.font.clone(), font.size);
         let mut strips = lines.diff_marks().map(|diff| diff.strips.iter()).into_iter().flatten().enumerate();
-        let mut strips = std::iter::from_fn(|| strips.next().map(|(ix, (line, _))| (ix, *line))).peekable();
+        let mut strips = std::iter::from_fn(|| strips.next().map(|(ix, strip)| (ix, strip.line))).peekable();
         let mut layout = Self {
             key,
             rows: Vec::with_capacity(lines.len()),
+            expanded: HashMap::new(),
             strips: Vec::new(),
             height: px(0.),
             line_height,
@@ -400,6 +441,8 @@ impl Layout {
             let end = known.rows.partition_point(|row| row.line < count);
             layout.rows.extend_from_slice(&known.rows[..end]);
             layout.height = layout.rows.last().map_or(px(0.), |row| row.top + line_height);
+            let expanded = known.expanded.iter().filter(|(line, _)| **line < count);
+            layout.expanded.extend(expanded.map(|(line, expanded)| (*line, expanded.clone())));
             first = count;
         }
         for (line, range) in lines.lines.iter().enumerate().skip(first) {
@@ -412,11 +455,14 @@ impl Layout {
             let (mut start, mut hang) = (0, 0);
             if !text.is_ascii() || widest * text.len() as f32 > room {
                 for boundary in wrapper.wrap_line(&[LineFragment::text(&text)], room, indent) {
-                    layout.push_row(line, start..boundary.ix, hang);
+                    layout.push_row(line, start..boundary.ix, hang, true);
                     (start, hang) = (boundary.ix, boundary.next_indent);
                 }
             }
-            layout.push_row(line, start..text.len(), hang);
+            layout.push_row(line, start..text.len(), hang, start > 0);
+            if start > 0 && matches!(text, Cow::Owned(_)) {
+                layout.expanded.insert(line, Rc::new(Expanded::new(&lines.text[range.clone()])));
+            }
         }
         strips.for_each(|(ix, _)| layout.push_strip(ix));
         layout
@@ -427,9 +473,19 @@ impl Layout {
         self.height += STRIP;
     }
 
-    fn push_row(&mut self, line: usize, range: Range<usize>, indent: u32) {
-        self.rows.push(RowPlace { line, range, indent, top: self.height });
+    fn push_row(&mut self, line: usize, range: Range<usize>, indent: u32, wraps: bool) {
+        self.rows.push(RowPlace { line, range, indent, top: self.height, wraps });
         self.height += self.line_height;
+    }
+
+    /// The line that the row is of.
+    fn line_text<'a>(&'a self, lines: &'a Lines, row: &RowPlace) -> LineText<'a> {
+        let line = lines.line(row.line);
+        match self.expanded.get(&row.line) {
+            Some(expanded) => LineText::Long(expanded),
+            None if row.wraps => LineText::Plain(line),
+            None => LineText::Short(line),
+        }
     }
 
     /// The rows that are between `top` and `bottom`, at least in part.
@@ -477,8 +533,8 @@ impl Drawn {
         let x = point.x - self.layout.text_start(row);
         let in_row =
             text.line_layouts().first().map_or(0, |line| line.unwrapped_layout.closest_index_for_x(x));
-        let line = self.lines.lines[row.line].clone();
-        line.start + from_drawn(&self.lines.text[line], row.range.start + in_row)
+        let line = self.layout.line_text(&self.lines, row);
+        self.lines.lines[row.line].start + line.to_source(row.range.start + in_row)
     }
 }
 
@@ -543,41 +599,96 @@ impl Selection {
     }
 }
 
+/// What to put at the start of a strip, by its place in `Diff::strips`.
+type StripButtons = Rc<dyn Fn(usize, &mut Window, &mut App) -> Option<AnyElement>>;
+
 pub struct LinesView {
     id: SharedString,
     lines: Rc<Lines>,
+    font: Option<CodeFont>,
+    on_pick: Option<OnPick>,
+    marked: Option<LineSelection>,
+    strip_buttons: Option<StripButtons>,
 }
 
 pub struct Prepared {
     layout: Rc<Layout>,
     hitbox: Hitbox,
+    /// The numbers, where lines can be picked by them.
+    numbers: Option<Hitbox>,
     /// The rows in sight.
     rows: Vec<(usize, SharedString, AnyElement, TextLayout)>,
     strips: Vec<AnyElement>,
 }
 
 impl LinesView {
-    fn font(window: &Window) -> TextFont {
+    /// Sets the text in this font.
+    pub fn font(mut self, font: CodeFont) -> Self {
+        self.font = Some(font);
+        self
+    }
+
+    /// Lets lines be picked by their numbers, with a click or a drag, and calls this with each selection.
+    /// The last one stays marked.
+    pub fn on_pick(mut self, on_pick: impl Fn(LineSelection, &mut Window, &mut App) + 'static) -> Self {
+        self.on_pick = Some(Rc::new(on_pick));
+        self
+    }
+
+    /// Marks lines, rather than those picked last.
+    #[allow(dead_code, reason = "for the lines of a file")]
+    pub fn marked(mut self, lines: Option<LineSelection>) -> Self {
+        self.marked = lines;
+        self
+    }
+
+    /// Puts what this returns at the start of each strip.
+    pub fn strip_buttons(
+        mut self,
+        buttons: impl Fn(usize, &mut Window, &mut App) -> Option<AnyElement> + 'static,
+    ) -> Self {
+        self.strip_buttons = Some(Rc::new(buttons));
+        self
+    }
+
+    fn text_font(&self, window: &Window) -> TextFont {
+        if let Some(font) = &self.font {
+            return font.text_font(window);
+        }
         let style = window.text_style();
         let size = style.font_size.to_pixels(window.rem_size());
         let line_height = window.pixel_snap(style.line_height.to_pixels(size.into(), window.rem_size()));
         TextFont { font: style.font(), size, line_height }
     }
 
+    /// What the text of a row is drawn with, on top of the style around it.
+    fn text_style(&self, font: &TextFont) -> TextStyleRefinement {
+        let own = self.font.is_some();
+        TextStyleRefinement {
+            white_space: Some(WhiteSpace::Nowrap),
+            font_family: own.then(|| font.font.family.clone()),
+            font_size: own.then(|| font.size.into()),
+            line_height: own.then(|| font.line_height.into()),
+            ..Default::default()
+        }
+    }
+
     /// The text of a row and its colours.
-    fn row_text(&self, row: &RowPlace) -> (SharedString, Vec<(Range<usize>, HighlightStyle)>) {
-        let range = self.lines.lines[row.line].clone();
-        let line = &self.lines.text[range.clone()];
-        let text = SharedString::from(expand(line)[row.range.clone()].to_owned());
-        let part =
-            range.start + from_drawn(line, row.range.start)..range.start + from_drawn(line, row.range.end);
+    fn row_text(
+        &self,
+        layout: &Layout,
+        row: &RowPlace,
+    ) -> (SharedString, Vec<(Range<usize>, HighlightStyle)>) {
+        let start = self.lines.lines[row.line].start;
+        let line = layout.line_text(&self.lines, row);
+        let part = start + line.to_source(row.range.start)..start + line.to_source(row.range.end);
         let mut colors = Vec::new();
         self.lines.colors_in(&part, |part, color| {
-            let place = |at: usize| to_drawn(line, at - range.start).clamp(row.range.start, row.range.end);
+            let place = |at: usize| line.to_drawn(at - start).clamp(row.range.start, row.range.end);
             let part = place(part.start) - row.range.start..place(part.end) - row.range.start;
             colors.push((part, HighlightStyle::color(color)));
         });
-        (text, colors)
+        (line.part(row.range.clone()).into(), colors)
     }
 
     /// The part of the text that is in the row, from its first to its last pixel. None without any, but
@@ -585,6 +696,7 @@ impl LinesView {
     fn part_in_row(
         &self,
         part: &Range<usize>,
+        layout: &Layout,
         row: &RowPlace,
         text: &TextLayout,
     ) -> Option<(Range<Pixels>, bool)> {
@@ -592,8 +704,8 @@ impl LinesView {
         if part.start > range.end || part.end < range.start {
             return None;
         }
-        let line = &self.lines.text[range.clone()];
-        let place = |at: usize| to_drawn(line, at.clamp(range.start, range.end) - range.start);
+        let line = layout.line_text(&self.lines, row);
+        let place = |at: usize| line.to_drawn(at.clamp(range.start, range.end) - range.start);
         let (start, end) = (place(part.start).max(row.range.start), place(part.end).min(row.range.end));
         // Whether it goes on past the row.
         let goes_on = place(part.end) > row.range.end || part.end > range.end;
@@ -604,11 +716,12 @@ impl LinesView {
         Some((x(start)?..x(end)?, goes_on))
     }
 
-    /// Behind the text: the changes, what of them is new, and the selection.
+    /// Behind the text: the changes, what of them is new, the lines marked, and the selection.
     fn paint_backgrounds(
         &self,
         bounds: Bounds<Pixels>,
         prepared: &Prepared,
+        marked: Option<LineSelection>,
         selected: Option<Range<usize>>,
         look: &Look,
         window: &mut Window,
@@ -637,7 +750,7 @@ impl LinesView {
                 let Some((change, emphasis)) = mark.change.zip(mark.emphasis.clone()) else { continue };
                 let start = self.lines.lines[row.line].start;
                 let part = start + emphasis.start..start + emphasis.end;
-                if let Some((x, _)) = self.part_in_row(&part, row, text) {
+                if let Some((x, _)) = self.part_in_row(&part, layout, row, text) {
                     let bounds = Bounds::from_corners(
                         point(x.start, top(row)),
                         point(x.end, top(row) + layout.line_height),
@@ -646,10 +759,21 @@ impl LinesView {
                 }
             }
         }
+        if let Some(marked) = marked {
+            for (ix, ..) in rows {
+                let row = &layout.rows[*ix];
+                if marked.contains(self.lines.numbers(row.line)) {
+                    let origin = point(bounds.left(), top(row));
+                    let band = |width| Bounds::new(origin, size(width, layout.line_height));
+                    window.paint_quad(fill(band(bounds.size.width), look.link.opacity(0.16)));
+                    window.paint_quad(fill(band(BAR), look.link));
+                }
+            }
+        }
         let Some(selected) = selected else { return };
         for (ix, _, _, text) in rows {
             let row = &layout.rows[*ix];
-            if let Some((x, goes_on)) = self.part_in_row(&selected, row, text) {
+            if let Some((x, goes_on)) = self.part_in_row(&selected, layout, row, text) {
                 let end = if goes_on { bounds.left() + layout.text.end } else { x.end };
                 let bounds = Bounds::from_corners(
                     point(x.start, top(row)),
@@ -670,7 +794,7 @@ impl LinesView {
         cx: &mut App,
     ) {
         let Prepared { layout, rows, .. } = prepared;
-        let font = Self::font(window);
+        let font = self.text_font(window);
         let mut paint = |text: SharedString, x: Pixels, y: Pixels, ends_at_x: bool, color: Hsla| {
             let run = TextRun {
                 len: text.len(),
@@ -758,7 +882,7 @@ impl Element for LinesView {
         window: &mut Window,
         _: &mut App,
     ) -> (LayoutId, ()) {
-        let (lines, font) = (self.lines.clone(), Self::font(window));
+        let (lines, font) = (self.lines.clone(), self.text_font(window));
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         let id = window.request_measured_layout(style, move |known, available, window, _| {
@@ -784,18 +908,18 @@ impl Element for LinesView {
         cx: &mut App,
     ) -> Prepared {
         self.lines.color(window.current_view(), cx);
-        let layout = self.lines.layout(bounds.size.width, &Self::font(window), window);
+        let font = self.text_font(window);
+        let layout = self.lines.layout(bounds.size.width, &font, window);
         let mask = window.content_mask().bounds;
         let (top, bottom) = (mask.top() - bounds.top(), mask.bottom() - bounds.top());
-        let nowrap = TextStyleRefinement { white_space: Some(WhiteSpace::Nowrap), ..Default::default() };
         let available = size(AvailableSpace::MaxContent, AvailableSpace::MinContent);
         let mut rows = Vec::new();
-        window.with_text_style(Some(nowrap), |window| {
+        window.with_text_style(Some(self.text_style(&font)), |window| {
             for ix in layout.rows_between(top, bottom) {
                 #[cfg(test)]
                 crate::views::renders::count(&crate::views::renders::LINES);
                 let row = &layout.rows[ix];
-                let (text, colors) = self.row_text(row);
+                let (text, colors) = self.row_text(&layout, row);
                 let styled = StyledText::new(text.clone()).with_highlights(colors);
                 let text_layout = styled.layout().clone();
                 let mut element = styled.into_any_element();
@@ -810,7 +934,9 @@ impl Element for LinesView {
             if *y + STRIP <= top || *y >= bottom {
                 continue;
             }
-            let label = self.lines.diff_marks().map(|diff| diff.strips[*ix].1.clone()).unwrap_or_default();
+            let label =
+                self.lines.diff_marks().map(|diff| diff.strips[*ix].label.clone()).unwrap_or_default();
+            let buttons = self.strip_buttons.as_ref().and_then(|buttons| buttons(*ix, window, cx));
             let mut strip = h_flex()
                 .mx_2()
                 .my_1()
@@ -818,10 +944,10 @@ impl Element for LinesView {
                 .w(bounds.size.width - px(16.))
                 .rounded(px(8.))
                 .bg(look.hover)
-                .pl(layout.text.start - px(8.))
                 .pr_2()
                 .text_size(MICRO)
                 .text_color(look.muted)
+                .child(div().flex_none().min_w(layout.text.start - px(8.)).children(buttons))
                 .child(div().min_w_0().truncate().child(label))
                 .into_any_element();
             strip.layout_as_root(bounds.size.into(), window, cx);
@@ -829,7 +955,11 @@ impl Element for LinesView {
             strips.push(strip);
         }
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
-        Prepared { layout, hitbox, rows, strips }
+        let numbers = self.on_pick.is_some().then(|| {
+            let area = size(layout.text.start - layout.digit, bounds.size.height);
+            window.insert_hitbox(Bounds::new(bounds.origin, area), HitboxBehavior::Normal)
+        });
+        Prepared { layout, hitbox, numbers, rows, strips }
     }
 
     fn paint(
@@ -874,8 +1004,21 @@ impl Element for LinesView {
         window.set_cursor_style(CursorStyle::IBeam, &prepared.hitbox);
 
         let look = Look::of(cx);
+        #[cfg(test)]
+        testing::drawn(&self.id, &self.lines, &layout, bounds, mask);
+        let mut marked = self.marked.or(self.lines.picked.get());
+        let mut hovered = None;
+        if let Some((on_pick, numbers)) = self.on_pick.clone().zip(prepared.numbers.as_ref()) {
+            let picking = window.use_keyed_state("picking", cx, |_, _| Picking::default());
+            let area = Area { lines: self.lines.clone(), layout: layout.clone(), bounds, sight: mask };
+            picking::listen(&picking, area, &prepared.hitbox, numbers, on_pick, window, cx);
+            let picking = picking.read(cx);
+            marked = picking.dragged().or(marked);
+            let is_marked = |line| marked.is_some_and(|marked| marked.contains(self.lines.numbers(line)));
+            hovered = picking.hovered().filter(|line| !is_marked(*line));
+        }
         let selected = selection.read(cx).range(cx);
-        self.paint_backgrounds(bounds, prepared, selected, &look, window);
+        self.paint_backgrounds(bounds, prepared, marked, selected, &look, window);
         for strip in &mut prepared.strips {
             strip.paint(window, cx);
         }
@@ -883,29 +1026,13 @@ impl Element for LinesView {
         for (_, _, text, _) in &mut prepared.rows {
             text.paint(window, cx);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{expand, from_drawn, to_drawn};
-
-    #[test]
-    fn tabs_are_drawn_as_spaces_and_kept_in_the_text() {
-        let line = "\ta\té\tb";
-        let drawn = expand(line);
-        assert_eq!(drawn, "    a   é   b");
-        // Both ways, for every character and the end.
-        let places = [(0, 0), (1, 4), (2, 5), (3, 8), (5, 10), (6, 13), (7, 14)];
-        assert_eq!(drawn.len(), 14);
-        for (at, place) in places {
-            assert_eq!((to_drawn(line, at), from_drawn(line, place)), (place, at));
+        let first = |(ix, ..): &&(usize, _, _, _)| {
+            let row = &layout.rows[*ix];
+            Some(row.line) == hovered && row.range.start == 0
+        };
+        if let Some((ix, ..)) = prepared.rows.iter().find(first) {
+            let (right, top) = (bounds.left() + layout.sign, bounds.top() + layout.rows[*ix].top);
+            picking::paint_button(right, top, layout.line_height, &look, window, cx);
         }
-        assert_eq!(from_drawn(line, 6), 2, "within a tab");
-        assert_eq!((to_drawn("ab", 1), from_drawn("ab", 9)), (1, 2));
-        // What doesn't show is drawn as an escape.
-        let line = "a\u{202e}b";
-        assert_eq!(expand(line), "a\\u{202e}b");
-        assert_eq!((to_drawn(line, 4), from_drawn(line, 9), from_drawn(line, 5)), (9, 4, 1));
     }
 }

@@ -19,7 +19,7 @@ mod notifications;
 mod notifier;
 mod overview;
 mod place;
-#[allow(dead_code, reason = "for the review pane")]
+#[allow(dead_code, reason = "for the tabs of the review pane")]
 mod review;
 mod rows;
 mod session_actions;

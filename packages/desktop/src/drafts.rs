@@ -127,7 +127,6 @@ impl Drafts {
 
     /// Puts a reference in the place of the selection, with a space on each side that has none. The caret
     /// goes after it.
-    #[allow(dead_code, reason = "for the review pane")]
     pub fn insert_reference(&mut self, agent: &str, reference: &str, cx: &mut Context<Self>) {
         let Draft { text, selection, .. } = self.draft(agent);
         let (before, after) = (&text[..selection.start], &text[selection.end..]);

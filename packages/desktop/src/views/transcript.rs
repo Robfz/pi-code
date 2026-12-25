@@ -253,6 +253,19 @@ impl Render for Transcript {
         let rows = list(list_state.clone(), move |ix, window, cx| {
             this.update(cx, |this, cx| this.render_row(ix, window, cx))
         });
-        area.vertical_scrollbar(&list_state).child(rows.size_full())
+        // Where the row at the top starts to be read, in proportion to its height, stays when the width
+        // changes with the window or the review pane. The end stays the end: the list follows it.
+        let keep_place = canvas(
+            {
+                let list = list_state.clone();
+                move |bounds, _, _| {
+                    if list.viewport_bounds().size.width != bounds.size.width {
+                        list.remeasure();
+                    }
+                }
+            },
+            |_, _, _, _| (),
+        );
+        area.vertical_scrollbar(&list_state).child(keep_place.absolute().size_full()).child(rows.size_full())
     }
 }

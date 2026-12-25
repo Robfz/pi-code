@@ -1,7 +1,5 @@
 //! `edit` and `write`: the file and how much changed, over the change.
 
-mod diff;
-
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
@@ -13,9 +11,9 @@ use serde_json::Value;
 
 use super::builtin::{error, note_body};
 use super::{Body, Target, ToolCall, ToolLabel, ToolRenderer, plural};
-use crate::views::body_card;
 use crate::views::lines::Lines;
 use crate::views::look::{Look, MICRO};
+use crate::views::{body_card, diff};
 
 pub struct Edit;
 
@@ -36,7 +34,7 @@ impl ToolRenderer for Edit {
     fn body(&self, call: &ToolCall, body: &Body, _: &mut Window, cx: &mut App) -> AnyElement {
         let path = call.path().unwrap_or_default();
         if let Some(patch) = patch(call) {
-            let change = body.keep("change", cx, |_| diff::from_patch(patch, path));
+            let change = body.keep("change", cx, |_| diff::from_patch(patch).lines(path));
             return diff_body(&change, body, cx);
         }
         let Some(result) = &call.result else {
@@ -76,7 +74,7 @@ impl ToolRenderer for Write {
             return note_body("Empty file", cx);
         }
         let path = call.path().unwrap_or_default();
-        let change = body.keep("change", cx, |_| diff::from_content(content, path));
+        let change = body.keep("change", cx, |_| diff::from_content(content).lines(path));
         diff_body(&change, body, cx)
     }
 }

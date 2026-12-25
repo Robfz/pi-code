@@ -352,7 +352,7 @@ pub fn image_in_text(alt: &SharedString, origin: &Origin, window: &mut Window, c
             }
         },
     };
-    let fit = Fit::Within(size(MAX_IN_TEXT.width.min(super::column_width(window)), MAX_IN_TEXT.height));
+    let fit = Fit::Within(size(MAX_IN_TEXT.width.min(super::column_width(window, cx)), MAX_IN_TEXT.height));
     // The bytes are held with it, so their address stays theirs.
     let picture = window
         .use_keyed_state(id.clone(), cx, |window, cx| (bytes.clone(), Picture::new(&bytes, fit, window, cx)));

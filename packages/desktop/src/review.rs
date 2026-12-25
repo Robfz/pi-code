@@ -97,6 +97,8 @@ pub struct ReviewState {
     pub files: Files,
     /// The pull requests being opened, in the order they were asked for.
     pub opening: Vec<u32>,
+    /// How many files the Changes tab last listed.
+    pub changed_files: Option<usize>,
 }
 
 static UNTOUCHED: ReviewState = ReviewState {
@@ -105,6 +107,7 @@ static UNTOUCHED: ReviewState = ReviewState {
     diff: DiffMode { branch: false, base: None, uncommitted: false },
     files: Files { query: String::new(), open: None },
     opening: Vec::new(),
+    changed_files: None,
 };
 
 impl ReviewState {
@@ -136,6 +139,8 @@ pub enum Part {
     Pane,
     Diff,
     Files,
+    /// How many files changed.
+    Count,
 }
 
 /// Something in a conversation's review changed.
@@ -209,6 +214,7 @@ impl Review {
             (Part::Pane, pane(&review) != pane(&before)),
             (Part::Diff, review.diff != before.diff),
             (Part::Files, review.files != before.files),
+            (Part::Count, review.changed_files != before.changed_files),
         ] {
             if changed {
                 cx.emit(ReviewChanged { agent: agent.to_owned(), part });
@@ -225,6 +231,11 @@ impl Review {
             review.pane_open = true;
             review.tab = tab.unwrap_or(review.tab);
         });
+    }
+
+    /// Closes the pane, if it is open.
+    pub fn close_pane(&mut self, agent: &str, cx: &mut Context<Self>) {
+        self.update(agent, cx, |review| review.pane_open = false);
     }
 
     pub fn toggle_pane(&mut self, agent: &str, cx: &mut Context<Self>) {
@@ -256,6 +267,12 @@ impl Review {
 
     pub fn set_diff_mode(&mut self, agent: &str, change: impl FnOnce(&mut DiffMode), cx: &mut Context<Self>) {
         self.update(agent, cx, |review| change(&mut review.diff));
+    }
+
+    /// Takes note of how many files the Changes tab lists, which the header of the conversation shows. None
+    /// while it has no diff.
+    pub fn set_changed_files(&mut self, agent: &str, count: Option<usize>, cx: &mut Context<Self>) {
+        self.update(agent, cx, |review| review.changed_files = count);
     }
 
     /// Shows the file in the Files tab, as committed in `rev` if that is given, with `lines` marked.
@@ -441,6 +458,10 @@ mod tests {
         let (state, _) = change(cx, &|review, cx| review.open_pane("a", Some(Tab::Changes), cx));
         assert_eq!((state.tab, state.pane_open), (Tab::Changes, true));
         assert!(!change(cx, &|review, cx| review.toggle_pane("a", cx)).0.pane_open);
+        assert!(change(cx, &|review, cx| review.close_pane("a", cx)).1.is_empty(), "it is closed");
+
+        let (state, told) = change(cx, &|review, cx| review.set_changed_files("a", Some(3), cx));
+        assert_eq!((state.changed_files, told), (Some(3), vec![Part::Count]));
 
         let (_, told) = change(cx, &|review, cx| review.set_diff_mode("a", |diff| diff.branch = true, cx));
         assert_eq!(told, [Part::Diff]);

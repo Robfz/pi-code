@@ -47,7 +47,6 @@ pub struct PrsChanged;
 /// git was read again in the folder of the open conversation, or its snapshot was: its files may have
 /// changed, also when its git status is the same.
 pub struct ReviewStale {
-    #[allow(dead_code, reason = "for the review pane")]
     pub agent: String,
 }
 

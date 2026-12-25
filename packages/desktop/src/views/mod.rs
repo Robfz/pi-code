@@ -6,6 +6,7 @@ pub mod clock;
 mod composer;
 mod context_meter;
 mod dialogs;
+pub mod diff;
 mod dock;
 mod extension_ui;
 mod header;
@@ -16,8 +17,10 @@ mod linkify;
 pub mod look;
 pub mod markdown;
 mod model_picker;
+pub mod panels;
 mod project_picker;
 mod queue;
+pub mod review;
 mod scroll_box;
 mod session_dialogs;
 mod session_list;
@@ -40,6 +43,7 @@ pub use extension_ui::{Notices, window_title};
 pub use header::{HEADER_HEIGHT, Header};
 pub use jump_to_end::JumpToEnd;
 pub use project_picker::ProjectPicker;
+pub use review::ReviewPane;
 pub use scroll_box::ScrollBox;
 pub use sidebar::{SIDEBAR_WIDTH, SearchSessions, Sidebar};
 pub use step_line::{StepLine, working_dots};
@@ -54,8 +58,8 @@ fn column(content: impl IntoElement) -> Div {
 }
 
 /// How wide what is in the column is.
-fn column_width(window: &Window) -> Pixels {
-    COLUMN.min(window.viewport_size().width - SIDEBAR_WIDTH) - px(48.)
+fn column_width(window: &Window, cx: &App) -> Pixels {
+    COLUMN.min(panels::main_width(window, cx)) - px(48.)
 }
 
 /// A raised surface of the dock: the composer, or a question to the user.
@@ -109,6 +113,9 @@ pub mod renders {
         pub static HEADER: Cell<usize> = const { Cell::new(0) };
         pub static SIDEBAR: Cell<usize> = const { Cell::new(0) };
         pub static TRANSCRIPT: Cell<usize> = const { Cell::new(0) };
+        pub static REVIEW: Cell<usize> = const { Cell::new(0) };
+        /// The rows of a stack of files.
+        pub static STACK_ROWS: Cell<usize> = const { Cell::new(0) };
         pub static ROWS: Cell<usize> = const { Cell::new(0) };
         /// The seconds that the transcript waited for, to draw rows that count them.
         pub static TICKS: Cell<usize> = const { Cell::new(0) };

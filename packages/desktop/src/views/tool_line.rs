@@ -7,13 +7,14 @@ use pi_code_client::paths::{cwd_relative, split_path};
 
 use super::clock::elapsed;
 use super::look::Look;
+use super::panels::main_width;
 use super::step_line::StepLine;
 use crate::format;
 use crate::tools::{Body, Target, Tone, ToolCall, renderer};
 use crate::visible::visible;
 
-/// Narrower, a window has no room for directories.
-const WIDE: Pixels = px(1024.);
+/// Narrower, the conversation has no room for directories.
+const WIDE: Pixels = px(744.);
 /// The longest text that a line never cuts, in bytes.
 const SHORT: usize = 16;
 
@@ -48,7 +49,7 @@ pub fn tool_line(id: SharedString, call: &ToolCall, body: &Body, window: &Window
     };
     line.child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(verb_color).child(verb))
         .children(target.map(|target| {
-            let target = target.render(own_color, window.viewport_size().width >= WIDE, &look);
+            let target = target.render(own_color, main_width(window, cx) >= WIDE, &look);
             // An error is often longer than the line, and would leave nothing of what it is about.
             if call.has_failed() { target.flex_none().max_w(relative(0.5)) } else { target }
         }))

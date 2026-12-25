@@ -1,0 +1,388 @@
+//! The review pane, beside the conversation: a tab for what changed in its folder, one for its files, and
+//! one for each of its pull requests.
+//!
+//! The pane has the header and says which tab is shown. A tab is an entity in a file of its own
+//! (`TabView`), made when it is first shown and kept while the conversation is open: its place and what is
+//! closed in it are lost with it. The pane tells a tab when to read again what it shows: files may have
+//! changed whenever the store says `ReviewStale`.
+
+mod changes;
+mod file_row;
+mod files;
+mod pr;
+pub mod references;
+pub mod stack;
+mod states;
+
+use gpui_kit::assets::IconName;
+use gpui_kit::base::{Tab as TabButton, Tabs};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use pi_code_client::protocol::{Git, PrAttachment};
+
+use self::changes::Changes;
+use self::files::Files;
+use self::pr::PrTab;
+use super::look::{Look, META};
+use super::panels::is_narrow;
+use super::{HEADER_HEIGHT, show_error};
+use crate::review::{DiffFontChanged, Part, Review, ReviewChanged, Tab};
+use crate::store::{PrsChanged, ReviewStale, Store, Switched};
+use crate::visible::visible;
+
+const TAB: Pixels = px(32.);
+
+/// What the pane asks of a tab. It fills the room under the header, and scrolls on its own.
+trait TabView: Render + Sized {
+    /// Reads what the tab shows, or reads it again, as it may have changed. Called when the tab is first
+    /// shown, and then once for all that may have changed since the last time, not before it is shown again.
+    fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>);
+
+    /// What the Refresh button does.
+    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reload(window, cx);
+    }
+
+    /// Whether it is reading what it shows. The tab notifies when that changes, which draws the header too.
+    fn is_busy(&self) -> bool;
+}
+
+type Action = Box<dyn Fn(&mut Window, &mut App)>;
+
+/// A tab, whichever it is.
+struct OpenTab {
+    tab: Tab,
+    view: AnyView,
+    /// Whether what it shows may have changed since it was last read.
+    is_stale: bool,
+    reload: Action,
+    refresh: Action,
+    is_busy: Box<dyn Fn(&App) -> bool>,
+}
+
+impl OpenTab {
+    fn new<T: TabView>(tab: Tab, view: Entity<T>) -> Self {
+        let [reload, refresh, busy] = [view.clone(), view.clone(), view.clone()];
+        Self {
+            tab,
+            view: view.into(),
+            is_stale: true,
+            reload: Box::new(move |window, cx| reload.update(cx, |tab, cx| tab.reload(window, cx))),
+            refresh: Box::new(move |window, cx| refresh.update(cx, |tab, cx| tab.refresh(window, cx))),
+            is_busy: Box::new(move |cx| busy.read(cx).is_busy()),
+        }
+    }
+}
+
+pub struct ReviewPane {
+    store: Entity<Store>,
+    review: Entity<Review>,
+    /// The conversation whose tabs these are.
+    agent: Option<String>,
+    tabs: Vec<OpenTab>,
+    /// The tab last scrolled to in the header.
+    revealed: Option<Tab>,
+    strip: ScrollHandle,
+}
+
+impl ReviewPane {
+    pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let review = store.read(cx).review.clone();
+        cx.subscribe_in(&store, window, |this, _, _: &Switched, window, cx| this.sync(window, cx)).detach();
+        cx.subscribe_in(&store, window, |this, _, _: &PrsChanged, window, cx| {
+            this.set_stale(|tab| matches!(tab, Tab::Pr(_)));
+            this.sync(window, cx);
+        })
+        .detach();
+        cx.subscribe_in(&store, window, |this, _, ReviewStale { agent }, window, cx| {
+            if this.agent.as_ref() == Some(agent) {
+                this.set_stale(|_| true);
+            }
+            // What git says may have made it a repository, or not one.
+            this.sync(window, cx);
+        })
+        .detach();
+        cx.subscribe_in(&review, window, |this, _, ReviewChanged { agent, part }, window, cx| {
+            if this.agent.as_ref() == Some(agent) && *part == Part::Pane {
+                this.sync(window, cx);
+            }
+        })
+        .detach();
+        cx.subscribe(&review, |_, _, _: &DiffFontChanged, cx| cx.notify()).detach();
+        let mut this =
+            Self { store, review, agent: None, tabs: Vec::new(), revealed: None, strip: ScrollHandle::new() };
+        this.sync(window, cx);
+        this
+    }
+
+    fn set_stale(&mut self, is_stale: impl Fn(Tab) -> bool) {
+        for tab in &mut self.tabs {
+            tab.is_stale |= is_stale(tab.tab);
+        }
+    }
+
+    /// Whether the conversation's folder is in a repository, or may be.
+    fn in_repository(&self, cx: &App) -> bool {
+        !self.store.read(cx).session().is_some_and(|session| matches!(session.git_status, Git::NoRepository))
+    }
+
+    /// The tab to show.
+    fn tab(&self, cx: &App) -> Tab {
+        let Some(agent) = &self.agent else { return Tab::default() };
+        self.review.read(cx).of(agent).tab_of(self.store.read(cx).open_prs(), self.in_repository(cx))
+    }
+
+    /// Follows the conversation that is open and the tab it is on, and has the tabs read what they show.
+    fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.notify();
+        let store = self.store.read(cx);
+        let agent = store.conversation.as_ref().map(|conversation| conversation.agent_id.clone());
+        if self.agent != agent {
+            self.tabs.clear();
+            self.agent = agent;
+        }
+        let is_open = |number| store.open_prs().iter().any(|pr| pr.number == number);
+        self.tabs.retain(|tab| !matches!(tab.tab, Tab::Pr(number) if !is_open(number)));
+        // Until the snapshot is there, the folder's files are asked for as soon as it is.
+        let is_ready = store.session().is_some();
+        let Some(agent) = self.agent.clone().filter(|_| is_ready) else { return };
+        if !self.review.read(cx).of(&agent).pane_open {
+            return;
+        }
+        let tab = self.tab(cx);
+        self.read_if_stale(&agent, tab, window, cx);
+        // The header of the conversation has the count of the changed files, whichever tab is shown.
+        if tab != Tab::Changes && self.in_repository(cx) {
+            self.read_if_stale(&agent, Tab::Changes, window, cx);
+        }
+        if self.revealed != Some(tab) {
+            self.revealed = Some(tab);
+            let tabs = self.review.read(cx).of(&agent).tabs(self.store.read(cx).open_prs());
+            if let Some(ix) = tabs.iter().position(|other| *other == tab) {
+                self.strip.scroll_to_item(ix);
+            }
+        }
+    }
+
+    /// Has a tab read what it shows, unless that is up to date. Makes it if it isn't there yet.
+    fn read_if_stale(&mut self, agent: &str, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+        let ix = match self.tabs.iter().position(|open| open.tab == tab) {
+            Some(ix) => ix,
+            None => {
+                let Some(open) = self.make(agent, tab, cx) else { return };
+                self.tabs.push(open);
+                self.tabs.len() - 1
+            }
+        };
+        if std::mem::take(&mut self.tabs[ix].is_stale) {
+            (self.tabs[ix].reload)(window, cx);
+        }
+    }
+
+    /// None for a pull request that is being opened.
+    fn make(&self, agent: &str, tab: Tab, cx: &mut Context<Self>) -> Option<OpenTab> {
+        let (store, agent) = (self.store.clone(), agent.to_owned());
+        Some(match tab {
+            Tab::Changes => OpenTab::new(tab, cx.new(|cx| Changes::new(store, agent, cx))),
+            Tab::Files => OpenTab::new(tab, cx.new(|cx| Files::new(store, agent, cx))),
+            Tab::Pr(number) => {
+                store.read(cx).open_prs().iter().find(|pr| pr.number == number)?;
+                OpenTab::new(tab, cx.new(|cx| PrTab::new(store, agent, number, cx)))
+            }
+        })
+    }
+
+    fn set_tab(&self, tab: Tab, cx: &mut Context<Self>) {
+        if let Some(agent) = &self.agent {
+            self.review.update(cx, |review, cx| review.set_tab(agent, tab, cx));
+        }
+    }
+
+    /// Closes a pull request, whose tab goes once it is.
+    fn close_pr(&self, number: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(agent) = self.agent.clone() else { return };
+        let request = self.store.read(cx).api.close_pr(&agent, number);
+        cx.spawn_in(window, async move |this, cx| {
+            let result = request.await;
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(()) => {
+                    this.review.update(cx, |review, cx| review.leave_tab(&agent, Tab::Pr(number), cx));
+                }
+                Err(error) => {
+                    show_error(visible(format!("Couldn't close #{number}: {error}")), window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn render_tab(&self, tab: Tab, is_shown: bool, cx: &mut Context<Self>) -> AnyElement {
+        let look = Look::of(cx);
+        let pill = |tab: Stateful<Div>| {
+            tab.flex_none()
+                .rounded_full()
+                .when(is_shown, |tab| tab.bg(look.raised).shadow_sm())
+                .text_color(if is_shown { look.foreground } else { look.muted })
+        };
+        let id: SharedString = format!("tab-{tab:?}").into();
+        let button = TabButton::new(id.clone())
+            .selected(is_shown)
+            .h(TAB)
+            .rounded_full()
+            .text_size(META)
+            .on_click(cx.listener(move |this, _, _, cx| this.set_tab(tab, cx)));
+        let (label, is_off) = match tab {
+            Tab::Changes => ("Changes", !self.in_repository(cx)),
+            Tab::Files => ("Files", false),
+            Tab::Pr(number) => return self.render_pr_tab(number, pill(div().id(id)), button, cx),
+        };
+        let button = button
+            .accessibility_label(label)
+            .px_3()
+            .child(label)
+            .disabled(is_off)
+            .when(is_off, |tab| {
+                let why = |window: &mut Window, cx: &mut App| {
+                    Tooltip::new("Not a git repository").build(window, cx)
+                };
+                tab.opacity(0.5).tooltip(why)
+            })
+            .when(!is_off && !is_shown, |tab| tab.hover(|tab| tab.text_color(look.foreground)));
+        pill(div().id(SharedString::from(format!("{id}-pill")))).child(button).into_any_element()
+    }
+
+    /// `#N` in the colour of its state, with a button that closes it.
+    fn render_pr_tab(
+        &self,
+        number: u32,
+        pill: Stateful<Div>,
+        button: TabButton,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let look = Look::of(cx);
+        let pr = self.store.read(cx).open_prs().iter().find(|pr| pr.number == number);
+        let title = pr.map(|pr: &PrAttachment| visible(pr.title.clone()));
+        let button = button
+            .accessibility_label(format!("#{number}"))
+            .pl_3()
+            .pr_1()
+            .gap_1()
+            .font_family(look.mono_font.clone())
+            .when_some(pr, |tab, pr| tab.text_color(look.pr_state(pr.state)))
+            .child(format!("#{number}"))
+            .when(pr.is_none(), |tab| tab.child(Spinner::new().xsmall()))
+            .when_some(title, |tab, title| {
+                tab.tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
+            });
+        let close = Button::new(("close-pr", number as usize))
+            .ghost()
+            .xsmall()
+            .rounded(px(12.))
+            .icon(IconName::X)
+            .accessibility_label(format!("Close #{number}"))
+            .on_click(cx.listener(move |this, _, window, cx| this.close_pr(number, window, cx)));
+        pill.flex().items_center().pr_1p5().child(button).child(close).into_any_element()
+    }
+
+    /// Makes the text of diffs larger or smaller.
+    fn font_button(&self, larger: bool, cx: &mut Context<Self>) -> Button {
+        let review = self.review.read(cx);
+        let (id, icon, label) = match larger {
+            true => ("larger-diff-text", IconName::AArrowUp, "Larger diff text"),
+            false => ("smaller-diff-text", IconName::AArrowDown, "Smaller diff text"),
+        };
+        Button::new(id)
+            .ghost()
+            .small()
+            .icon(icon)
+            .accessibility_label(label)
+            .tooltip(format!("{label} ({}px)", f32::from(review.diff_font_size())))
+            .disabled(!review.can_step_diff_font(larger))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.review.update(cx, |review, cx| review.step_diff_font(larger, cx));
+            }))
+    }
+
+    fn render_header(&self, shown: Tab, cx: &mut Context<Self>) -> Div {
+        let tabs = match &self.agent {
+            Some(agent) => self.review.read(cx).of(agent).tabs(self.store.read(cx).open_prs()),
+            None => Vec::new(),
+        };
+        let open = self.tabs.iter().find(|tab| tab.tab == shown);
+        let is_busy = open.is_some_and(|tab| (tab.is_busy)(cx));
+        let look = Look::of(cx);
+        let tabs: Vec<_> = tabs.into_iter().map(|tab| self.render_tab(tab, tab == shown, cx)).collect();
+        let strip = Tabs::new("review-tabs")
+            .flex()
+            .gap_0p5()
+            .max_w_full()
+            .p_1()
+            .rounded_full()
+            .bg(look.chip)
+            .overflow_x_scroll()
+            .track_scroll(&self.strip)
+            .children(tabs);
+        let refresh = Button::new("refresh-review")
+            .ghost()
+            .small()
+            .icon(IconName::RefreshCw)
+            .tooltip("Refresh")
+            .loading(is_busy)
+            .disabled(is_busy || open.is_none())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if let Some(tab) = this.tabs.iter().find(|tab| tab.tab == shown) {
+                    (tab.refresh)(window, cx);
+                }
+            }));
+        let close =
+            Button::new("close-pane").ghost().small().icon(IconName::X).tooltip("Close pane").on_click(
+                cx.listener(|this, _, _, cx| {
+                    if let Some(agent) = &this.agent {
+                        this.review.update(cx, |review, cx| review.close_pane(agent, cx));
+                    }
+                }),
+            );
+        h_flex()
+            .flex_none()
+            .h(HEADER_HEIGHT)
+            .pl_4()
+            .pr_3()
+            .gap_1()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(h_flex().flex_1().min_w_0().pr_1().child(strip))
+            .child(self.font_button(false, cx))
+            .child(self.font_button(true, cx))
+            .child(refresh)
+            .child(close)
+    }
+}
+
+impl Render for ReviewPane {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        super::renders::count(&super::renders::REVIEW);
+        let shown = self.tab(cx);
+        let view = self.tabs.iter().find(|tab| tab.tab == shown).map(|tab| tab.view.clone());
+        let body = match view {
+            Some(view) => view.into_any_element(),
+            // A pull request that is being opened, or a conversation whose snapshot is.
+            None => states::loading(cx),
+        };
+        v_flex()
+            .id("review-pane")
+            .test_support()
+            .role(Role::Complementary)
+            .aria_label("Review")
+            .size_full()
+            // The sidebar has its own edge.
+            .when(!is_narrow(window), |pane| pane.border_l_1())
+            .border_color(cx.theme().border)
+            .child(self.render_header(shown, cx))
+            .child(div().flex_1().min_h_0().w_full().child(body))
+    }
+}
