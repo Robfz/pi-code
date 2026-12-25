@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use crate::live::LiveState;
 use crate::protocol::{
-    AgentInfo, Entry, EntryBody, GitStatus, Message, PiEvent, ServerEvent, SessionState, SessionStats,
-    Snapshot, Transcript,
+    AgentInfo, Entry, EntryBody, Git, Message, PiEvent, ServerEvent, SessionState, SessionStats, Snapshot,
+    Transcript,
 };
 use crate::tool_result::{SPAWN_TOOL, subagent_cost};
 
@@ -17,7 +17,7 @@ pub struct Session {
     pub transcript: Transcript,
     pub live: LiveState,
     pub stats: Option<SessionStats>,
-    pub git_status: Option<GitStatus>,
+    pub git_status: Git,
     pub seq: u64,
     /// What the transcript's `spawn` calls cost, on every branch; None without one.
     committed_spend: Option<f64>,
@@ -52,6 +52,8 @@ fn add_spend(spend: Option<f64>, entries: &[Arc<Entry>]) -> Option<f64> {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Applied {
     pub transcript: bool,
+    /// git was read again, whether or not that changed the status.
+    pub git: bool,
     /// pi just became ready: the snapshot has its state and startup transcript, so refetch it.
     pub became_ready: bool,
 }
@@ -101,7 +103,10 @@ impl Session {
             }
             ServerEvent::State { state } => self.set_state(state),
             ServerEvent::Stats { stats } => self.stats = Some(stats),
-            ServerEvent::GitStatus { status } => self.git_status = status,
+            ServerEvent::GitStatus { status } => {
+                self.git_status = status;
+                applied.git = true;
+            }
             ServerEvent::AgentStatus { agent } => {
                 applied.became_ready = self.agent.status != "ready" && agent.status == "ready";
                 self.agent = agent;

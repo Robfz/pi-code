@@ -9,9 +9,9 @@ use std::thread;
 
 use futures_lite::future::block_on;
 use harness::Harness;
-use pi_code_client::api::{Api, ApiError, DialogAnswer, Image, StreamingBehavior};
+use pi_code_client::api::{Api, ApiError, DialogAnswer, DiffOf, Etag, Image, Revalidated, StreamingBehavior};
 use pi_code_client::client::{Client, Update};
-use pi_code_client::protocol::{Snapshot, StreamFrame};
+use pi_code_client::protocol::{FileStatus, PrState, Snapshot, StreamFrame};
 
 /// The status and code of a refusal.
 fn refusal<T>(result: Result<T, ApiError>) -> (u16, String) {
@@ -140,7 +140,7 @@ fn stats_fork_and_clone() {
     assert_eq!((stats.user_messages, stats.cost), (2, 1.284));
     let snapshot = harness.snapshot(id);
     assert_eq!(snapshot.stats.unwrap().context_usage.unwrap().percent, Some(42.1));
-    assert!(harness.wait_for(id, |s| s.git_status.is_some()).git_status.unwrap().branch.is_some());
+    harness.wait_for(id, |s| s.git_status.status().is_some_and(|git| git.branch.is_some()));
 
     let messages = block_on(api.fork_messages(id)).unwrap();
     let last = messages.last().unwrap();
@@ -260,6 +260,116 @@ fn catalog() {
 
     let files = block_on(api.search_files(harness.conversations[1].id(), "lib/util")).unwrap();
     assert_eq!(files, ["src/lib/util.ts"]);
+}
+
+/// An answer that isn't the one known, with its tag.
+fn changed<T>(answer: Revalidated<T>) -> (T, Etag) {
+    match answer {
+        Revalidated::Changed { value, etag } => (value, etag.expect("the server tags it")),
+        Revalidated::Unchanged => panic!("the same as before"),
+    }
+}
+
+#[test]
+fn diffs_branches_and_files() {
+    let harness = Harness::start(&["review", "history"]);
+    let (api, conversation) = (&harness.api, &harness.conversations[0]);
+    let id = conversation.id();
+    let of = |base: &str, uncommitted| DiffOf::Branch { base: base.into(), uncommitted };
+    let status = |s: &Snapshot| s.git_status.status().cloned();
+    let git = status(&harness.wait_for(id, |s| status(s).is_some())).unwrap();
+    assert_eq!((git.branch.as_deref(), git.repo.as_deref()), (Some("feature/tokens"), Some("octo/repo")));
+
+    let (diff, etag) = changed(block_on(api.git_diff(id, &DiffOf::Uncommitted, None)).unwrap());
+    let file = |path: &str| diff.files.iter().find(|file| file.path == path).unwrap();
+    assert!(diff.old_rev.is_some() && diff.new_rev.is_none());
+    let hunks = |path: &str| file(path).patch.as_ref().unwrap().matches("\n@@ ").count();
+    assert_eq!((file("src/parser.ts").status, hunks("src/parser.ts")), (FileStatus::Modified, 2));
+    assert_eq!((file("docs/release notes.md").status, hunks("data/words.ts")), (FileStatus::Modified, 3));
+    assert_eq!(file("src/notes.ts").status, FileStatus::Added);
+    assert_eq!(file("src/old.ts").status, FileStatus::Deleted);
+    assert_eq!(file("scratch/todo.txt").status, FileStatus::Untracked);
+    let renamed = file("src/new-name.ts");
+    assert_eq!((renamed.status, renamed.old_path.as_deref()), (FileStatus::Renamed, Some("src/old-name.ts")));
+    assert!(file("assets/logo.png").binary && file("scratch/large.log").too_large);
+    assert!(file("assets/logo.png").patch.is_none() && file("scratch/large.log").patch.is_none());
+
+    let again = block_on(api.git_diff(id, &DiffOf::Uncommitted, Some(&etag))).unwrap();
+    assert!(matches!(again, Revalidated::Unchanged));
+    let (branch, _) = changed(block_on(api.git_diff(id, &of("main", false), Some(&etag))).unwrap());
+    assert!(branch.old_rev.is_some() && branch.new_rev.is_some());
+    let on_disk = |file: &&str| branch.files.iter().any(|f| f.path == **file && f.worktree_changed);
+    assert_eq!(["src/parser.ts", "src/tokens.ts"].iter().filter(|file| on_disk(file)).count(), 1);
+    let (whole, _) = changed(block_on(api.git_diff(id, &of("release/1.0", true), None)).unwrap());
+    assert!(whole.new_rev.is_none() && whole.files.len() > diff.files.len());
+    fs::write(format!("{}/scratch/todo.txt", conversation.cwd), "Something else.\n").unwrap();
+    changed(block_on(api.git_diff(id, &DiffOf::Uncommitted, Some(&etag))).unwrap());
+    let unknown = block_on(api.git_diff(id, &of("no such&branch", false), None));
+    assert_eq!(unknown.as_ref().unwrap_err().to_string(), "unknown branch no such&branch");
+    assert_eq!(refusal(unknown), (400, "invalid_body".into()));
+
+    let branches = block_on(api.git_branches(id)).unwrap();
+    assert_eq!(branches.default_branch.as_deref(), Some("main"));
+    assert!(!branches.branches.contains(&"next".into()));
+    block_on(api.git_fetch(id)).unwrap();
+    assert!(block_on(api.git_branches(id)).unwrap().branches.contains(&"next".into()));
+    let without_origin = block_on(api.git_fetch(harness.conversations[1].id()));
+    assert_eq!(refusal(without_origin), (502, "git_failed".into()));
+
+    let read = |path: &str, rev: Option<&str>, etag| api.file_content(id, path, rev, etag);
+    let (notes, etag) = changed(block_on(read("docs/release notes.md", None, None)).unwrap());
+    assert!(notes.content.unwrap().ends_with("- Tokens.\n") && notes.rev.is_none());
+    assert!(matches!(
+        block_on(read("docs/release notes.md", None, Some(&etag))).unwrap(),
+        Revalidated::Unchanged
+    ));
+    let (committed, _) =
+        changed(block_on(read("docs/release notes.md", diff.old_rev.as_deref(), Some(&etag))).unwrap());
+    assert!(committed.content.unwrap().ends_with("- Nothing else.\n") && committed.rev == diff.old_rev);
+    let (logo, _) = changed(block_on(read("assets/logo.png", None, None)).unwrap());
+    let (log, _) = changed(block_on(read("scratch/large.log", None, None)).unwrap());
+    assert!(logo.binary && logo.content.is_none() && log.too_large && log.content.is_none());
+    assert_eq!(refusal(block_on(read("src/old.ts", None, None))), (404, "file_not_found".into()));
+    assert_eq!(refusal(block_on(read("../elsewhere", None, None))), (400, "invalid_body".into()));
+
+    fs::remove_dir_all(format!("{}/.git", conversation.cwd)).unwrap();
+    let outside = block_on(api.git_diff(id, &DiffOf::Uncommitted, None));
+    assert_eq!(refusal(outside), (404, "not_a_git_repo".into()));
+}
+
+#[test]
+fn pull_requests() {
+    let harness = Harness::start(&["review"]);
+    let (api, conversation) = (&harness.api, &harness.conversations[0]);
+    let id = conversation.id();
+    let [open, merged, closed] = [7, 8, 9].map(|number| block_on(api.open_pr(id, number)).unwrap());
+    assert_eq!([open.state, merged.state, closed.state], [PrState::Open, PrState::Merged, PrState::Closed]);
+    assert_eq!((open.number, open.title.as_str()), (7, "Speed up the parser"));
+    assert_eq!(block_on(api.open_pr(id, 7)).unwrap(), open);
+    assert_eq!(refusal(block_on(api.open_pr(id, 5))), (404, "pr_not_found".into()));
+
+    let (diff, etag) = changed(block_on(api.git_diff(id, &DiffOf::Pr(7), None)).unwrap());
+    let paths: Vec<_> = diff.files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["docs/release notes.md", "src/cache.ts", "src/parser.ts"]);
+    assert!(open.head_sha.starts_with(diff.new_rev.as_deref().unwrap()));
+
+    // The harness's stream isn't read here: the server's answers tell.
+    let pushed = conversation.push_to_pr(7);
+    block_on(api.poll_prs(id)).unwrap();
+    let polled = block_on(api.open_pr(id, 7)).unwrap();
+    assert!(polled.is_outdated() && !open.is_outdated());
+    assert_eq!((&polled.head_sha, &polled.remote_head_sha), (&open.head_sha, &pushed));
+    conversation.edit_pr(7, "title", "Another title");
+    let refreshed = block_on(api.refresh_pr(id, 7)).unwrap();
+    assert_eq!((refreshed.title.as_str(), &refreshed.head_sha), ("Another title", &pushed));
+    let (diff, _) = changed(block_on(api.git_diff(id, &DiffOf::Pr(7), Some(&etag))).unwrap());
+    assert_eq!(diff.files.len(), 4);
+
+    block_on(api.close_pr(id, 7)).unwrap();
+    assert_eq!(refusal(block_on(api.refresh_pr(id, 7))), (404, "pr_not_found".into()));
+    assert_eq!(refusal(block_on(api.git_diff(id, &DiffOf::Pr(7), None))), (404, "pr_not_found".into()));
+    conversation.git(&["remote", "remove", "origin"]);
+    assert_eq!(refusal(block_on(api.open_pr(id, 7))), (400, "not_a_github_repo".into()));
 }
 
 /// The API of a server that answers one request with `response` and hangs up.

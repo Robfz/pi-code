@@ -40,7 +40,7 @@ impl Shown {
         let agent = store.agents.get(&session.agent.id).unwrap_or(&session.agent);
         let run = &session.live.run;
         let working = run.active || run.retry.is_some() || run.compaction.is_some();
-        let git = session.git_status.as_ref();
+        let git = session.git_status.status();
         Some(Self {
             title: store.title(agent),
             status: Status::of(Some(agent), working),

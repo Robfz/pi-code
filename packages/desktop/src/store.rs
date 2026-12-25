@@ -8,11 +8,14 @@ use std::time::Duration;
 use gpui_kit::*;
 use pi_code_client::api::Api;
 use pi_code_client::client::{Client, Update};
-use pi_code_client::protocol::{AgentInfo, PiEvent, ServerEvent, SessionSummary, StreamFrame};
-use pi_code_client::session::Session;
+use pi_code_client::protocol::{
+    AgentInfo, PiEvent, PrAttachment, PrAttachments, ServerEvent, SessionSummary, StreamFrame,
+};
+use pi_code_client::session::{Applied, Session};
 
 use crate::conversation::Conversation;
 use crate::drafts::Drafts;
+use crate::review::Review;
 
 /// Updates are applied at most this often: each draws the window, and text that streams at 30 frames
 /// a second reads no worse than at 60.
@@ -34,7 +37,31 @@ pub enum Connection {
 /// open conversation has the store's notifications to itself, as they come with every streamed word.
 pub struct OverviewChanged;
 
+/// Another conversation is open, or none.
+pub struct Switched;
+
+/// The open conversation has other pull requests: some were opened, closed or read again, or it is another
+/// conversation or session.
+pub struct PrsChanged;
+
+/// git was read again in the folder of the open conversation, or its snapshot was: its files may have
+/// changed, also when its git status is the same.
+pub struct ReviewStale {
+    #[allow(dead_code, reason = "for the review pane")]
+    pub agent: String,
+}
+
 impl EventEmitter<OverviewChanged> for Store {}
+impl EventEmitter<Switched> for Store {}
+impl EventEmitter<PrsChanged> for Store {}
+impl EventEmitter<ReviewStale> for Store {}
+
+/// The open conversation as the last `Switched` and `PrsChanged` told of it.
+#[derive(Default)]
+struct Told {
+    agent: Option<String>,
+    prs: Vec<PrAttachment>,
+}
 
 pub struct Store {
     pub api: Api,
@@ -43,6 +70,9 @@ pub struct Store {
     pub sessions: HashMap<String, SessionSummary>,
     /// By folder.
     pub branches: HashMap<String, String>,
+    /// The open pull requests by session file, in the order of their tabs.
+    prs: PrAttachments,
+    told: Told,
     pub connection: Connection,
     /// The conversation on screen.
     pub conversation: Option<Conversation>,
@@ -53,6 +83,8 @@ pub struct Store {
     restoring: Option<String>,
     /// What is typed in the composer. An entity of its own: typing changes nothing else.
     pub drafts: Entity<Drafts>,
+    /// What the review pane shows. An entity of its own: a streamed word changes nothing in it.
+    pub review: Entity<Review>,
     client: Client,
     window_active: bool,
 }
@@ -96,16 +128,20 @@ impl Store {
         let client = Client::new(api.clone(), sender);
         client.connect(None);
         let drafts = cx.new(|cx| Drafts::new(api.base(), cx));
+        let review = cx.new(|cx| Review::new(api.base(), cx));
         Self {
             api,
             agents: HashMap::new(),
             sessions: HashMap::new(),
             branches: HashMap::new(),
+            prs: HashMap::new(),
+            told: Told::default(),
             connection: Connection::Connecting,
             conversation: None,
             recent: Vec::new(),
             restoring: None,
             drafts,
+            review,
             client,
             window_active: false,
         }
@@ -123,6 +159,48 @@ impl Store {
             Some(session) => Some(&session.agent),
             None => self.agents.get(&conversation.agent_id),
         }
+    }
+
+    /// The file of the session that the agent has.
+    pub fn session_file(&self, agent_id: &str) -> Option<&str> {
+        let agent = self.open_agent().filter(|_| self.is_open(agent_id));
+        agent.or_else(|| self.agents.get(agent_id))?.session_file.as_deref()
+    }
+
+    /// The open conversation's pull requests, in the order of their tabs.
+    pub fn open_prs(&self) -> &[PrAttachment] {
+        let file = self.open_agent().and_then(|agent| agent.session_file.as_ref());
+        file.and_then(|file| self.prs.get(file)).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// Adds a pull request that was opened in the session `file`, unless the stream listed it first.
+    pub fn add_pr(&mut self, file: &str, pr: PrAttachment, cx: &mut Context<Self>) {
+        let prs = self.prs.entry(file.to_owned()).or_default();
+        if prs.iter().all(|other| other.number != pr.number) {
+            prs.push(pr);
+            self.tell_of_open(cx);
+        }
+    }
+
+    /// Tells what became of the open conversation, and once it shows pull requests looks for new commits
+    /// in them. A failure is ignored: the server looks again after a turn.
+    fn tell_of_open(&mut self, cx: &mut Context<Self>) {
+        let agent = self.conversation.as_ref().map(|conversation| &conversation.agent_id);
+        let switched = self.told.agent.as_ref() != agent;
+        if switched {
+            cx.emit(Switched);
+        }
+        if self.told.prs != self.open_prs() {
+            cx.emit(PrsChanged);
+        } else if !switched {
+            return;
+        }
+        if let Some(agent) = agent.filter(|_| !self.open_prs().is_empty())
+            && (switched || self.told.prs.is_empty())
+        {
+            drop(self.api.poll_prs(agent));
+        }
+        self.told = Told { agent: agent.cloned(), prs: self.open_prs().into() };
     }
 
     pub fn is_open(&self, agent_id: &str) -> bool {
@@ -180,6 +258,7 @@ impl Store {
         }
         let excess = self.recent.len().saturating_sub(RECENT);
         self.recent.drain(..excess);
+        self.tell_of_open(cx);
         cx.notify();
     }
 
@@ -271,6 +350,7 @@ impl Store {
         let mut conversation_changed = false;
         let mut transcript_changed = false;
         let mut overview_changed = false;
+        let mut stale = None;
         for update in updates {
             match update {
                 Update::Frame { generation, frame } if self.client.is_current_stream(generation) => {
@@ -278,12 +358,19 @@ impl Store {
                     conversation_changed |= self.concerns_open(&frame);
                     overview_changed |= !matches!(
                         *frame,
-                        StreamFrame::Event { .. } | StreamFrame::Resync { .. } | StreamFrame::Unknown
+                        StreamFrame::Event { .. }
+                            | StreamFrame::Resync { .. }
+                            | StreamFrame::Prs { .. }
+                            | StreamFrame::Unknown
                     );
                     let is_baseline = matches!(*frame, StreamFrame::Baseline { .. });
-                    transcript_changed |= self.apply_frame(*frame);
+                    let applied = self.apply_frame(*frame);
+                    transcript_changed |= applied.transcript;
+                    if applied.git {
+                        stale = self.conversation.as_ref().map(|c| c.agent_id.clone());
+                    }
                     if is_baseline {
-                        self.prune_drafts(cx);
+                        self.prune(cx);
                         self.finish_restoring(cx);
                     }
                 }
@@ -306,6 +393,8 @@ impl Store {
                     });
                     conversation_changed = true;
                     transcript_changed = true;
+                    // What the snapshot replaces may have been told of only in events that were missed.
+                    stale = Some(conversation.agent_id.clone());
                 }
                 Update::Gone { request } if self.client.is_current_request(request) => {
                     self.conversation = None;
@@ -328,6 +417,10 @@ impl Store {
             }
             cx.notify();
         }
+        self.tell_of_open(cx);
+        if let Some(agent) = stale {
+            cx.emit(ReviewStale { agent });
+        }
         if overview_changed || self.connection != connection {
             cx.emit(OverviewChanged);
         }
@@ -341,15 +434,19 @@ impl Store {
             | StreamFrame::AgentClosed { agent_id } => self.is_open(agent_id),
             StreamFrame::Agent { agent } => self.is_open(&agent.id),
             StreamFrame::Baseline { .. } => true,
-            StreamFrame::Catalog { .. } | StreamFrame::Branch { .. } | StreamFrame::Unknown => false,
+            StreamFrame::Catalog { .. }
+            | StreamFrame::Branch { .. }
+            | StreamFrame::Prs { .. }
+            | StreamFrame::Unknown => false,
         }
     }
 
-    /// Drops the drafts of closed conversations. The open one may be newer than the agents listed.
-    fn prune_drafts(&self, cx: &mut Context<Self>) {
-        self.drafts.update(cx, |drafts, _| {
-            drafts.prune(|agent| self.agents.contains_key(agent) || self.is_open(agent));
-        });
+    /// Drops the drafts and reviews of closed conversations. The open one may be newer than the agents
+    /// listed.
+    fn prune(&self, cx: &mut Context<Self>) {
+        let keep = |agent: &str| self.agents.contains_key(agent) || self.is_open(agent);
+        self.drafts.update(cx, |drafts, _| drafts.prune(keep));
+        self.review.update(cx, |review, _| review.prune(keep));
     }
 
     /// Opens the conversation to restore if its agent is listed. The user hasn't seen it while the
@@ -363,13 +460,14 @@ impl Store {
         }
     }
 
-    /// Returns whether the open conversation's transcript changed.
-    fn apply_frame(&mut self, frame: StreamFrame) -> bool {
+    /// Returns what changed in the open conversation.
+    fn apply_frame(&mut self, frame: StreamFrame) -> Applied {
         match frame {
-            StreamFrame::Baseline { agents, sessions, branches } => {
+            StreamFrame::Baseline { agents, sessions, branches, prs } => {
                 self.agents = agents.into_iter().map(|a| (a.id.clone(), a)).collect();
                 self.set_sessions(sessions);
                 self.branches = branches;
+                self.prs = prs;
                 self.recent.retain(|c| self.agents.contains_key(&c.agent_id));
                 // Another `startedAt` means the agent was restarted, with a new event log.
                 let hydrated = self.conversation.as_ref().filter(|c| !c.refetching);
@@ -387,12 +485,14 @@ impl Store {
             }
             StreamFrame::Event { agent_id, seq, event } => {
                 let hydrated = self.conversation.as_mut().filter(|c| c.agent_id == agent_id && !c.refetching);
-                let Some(session) = hydrated.and_then(|c| c.session.as_mut()) else { return false };
+                let Some(session) = hydrated.and_then(|c| c.session.as_mut()) else {
+                    return Applied::default();
+                };
                 let applied = session.apply(seq, event);
                 if applied.became_ready {
                     self.refetch();
                 }
-                return applied.transcript;
+                return applied;
             }
             StreamFrame::Resync { agent_id } => {
                 let hydrated = self.conversation.as_mut().filter(|c| c.agent_id == agent_id && !c.refetching);
@@ -423,8 +523,9 @@ impl Store {
             StreamFrame::Branch { cwd, branch: None } => {
                 self.branches.remove(&cwd);
             }
+            StreamFrame::Prs { prs } => self.prs = prs,
             StreamFrame::Unknown => {}
         }
-        false
+        Applied::default()
     }
 }

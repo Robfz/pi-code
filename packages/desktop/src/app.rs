@@ -11,11 +11,13 @@ use pi_code_client::api::Api;
 use crate::conversation::Conversation;
 use crate::notifier::Notifier;
 use crate::place::Place;
+use crate::review::OpenFailed;
 use crate::store::Store;
 use crate::views::{
     Dock, HEADER_HEIGHT, Header, JumpToEnd, Notices, ProjectPicker, SIDEBAR_WIDTH, SearchSessions, Sidebar,
-    Transcript, error_text, window_title,
+    Transcript, error_text, show_error, window_title,
 };
+use crate::visible::visible;
 
 #[cfg(test)]
 mod tests;
@@ -79,6 +81,13 @@ impl PiCode {
         cx.observe_window_activation(window, |this, window, cx| {
             let active = window.is_window_active();
             this.store.update(cx, |store, cx| store.set_window_active(active, cx));
+        })
+        .detach();
+        let review = store.read(cx).review.clone();
+        cx.subscribe_in(&review, window, |_, _, OpenFailed(error), window, cx| {
+            // It can quote git and GitHub.
+            let lines: Vec<_> = error.lines().map(|line| visible(line.to_owned())).collect();
+            show_error(lines.join("\n"), window, cx);
         })
         .detach();
         let mut notices = Notices::default();

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use gpui_kit::{App, Context, EventEmitter};
 use pi_code_client::live::EditorText;
 use pi_code_client::log;
+use pi_code_client::refs::is_space;
 use serde::{Deserialize, Serialize};
 
 use crate::attachments::Attachment;
@@ -121,6 +122,19 @@ impl Drafts {
     pub fn replace(&mut self, agent: &str, text: String, cx: &mut Context<Self>) {
         self.draft(agent).history_index = None;
         let caret = caret_at(text.len());
+        self.set(agent, text, caret, cx);
+    }
+
+    /// Puts a reference in the place of the selection, with a space on each side that has none. The caret
+    /// goes after it.
+    #[allow(dead_code, reason = "for the review pane")]
+    pub fn insert_reference(&mut self, agent: &str, reference: &str, cx: &mut Context<Self>) {
+        let Draft { text, selection, .. } = self.draft(agent);
+        let (before, after) = (&text[..selection.start], &text[selection.end..]);
+        let ahead = if before.chars().next_back().is_none_or(is_space) { "" } else { " " };
+        let behind = if after.chars().next().is_some_and(is_space) { "" } else { " " };
+        let before = format!("{before}{ahead}{reference}{behind}");
+        let (text, caret) = (format!("{before}{after}"), caret_at(before.len()));
         self.set(agent, text, caret, cx);
     }
 
@@ -426,6 +440,34 @@ mod tests {
         });
         let empty: [String; 0] = [];
         drafts(cx).update(cx, |drafts, cx| assert!(!drafts.browse("a", &empty, true, cx)));
+    }
+
+    #[gpui::test]
+    fn a_reference_goes_in_the_place_of_the_selection(cx: &mut TestAppContext) {
+        for (text, selection, expected) in [
+            ("", 0..0, "@a.ts:3 |"),
+            ("see", 3..3, "see @a.ts:3 |"),
+            ("see ", 4..4, "see @a.ts:3 |"),
+            ("see\n", 4..4, "see\n@a.ts:3 |"),
+            ("é now", 2..2, "é @a.ts:3| now"),
+            ("énow", 2..2, "é @a.ts:3 |now"),
+            ("see this now", 4..8, "see @a.ts:3| now"),
+        ] {
+            drafts(cx).update(cx, |drafts, cx| {
+                drafts.edit("a", text.into(), selection);
+                drafts.insert_reference("a", "@a.ts:3", cx);
+                let caret = expected.find('|').unwrap();
+                assert_eq!(shown(drafts, "a"), (expected.replace('|', ""), caret..caret));
+            });
+        }
+        drafts(cx).update(cx, |drafts, cx| {
+            drafts.browse("a", &["recalled".into()], true, cx);
+            drafts.attach("a", vec![file(0)], cx);
+            drafts.insert_reference("a", "@a.ts:3", cx);
+            let draft = drafts.get("a").unwrap();
+            assert_eq!(draft.text, "@a.ts:3 recalled");
+            assert_eq!((draft.history_index, draft.attachments.len()), (Some(0), 1));
+        });
     }
 
     #[gpui::test]

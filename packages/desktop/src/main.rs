@@ -19,6 +19,8 @@ mod notifications;
 mod notifier;
 mod overview;
 mod place;
+#[allow(dead_code, reason = "for the review pane")]
+mod review;
 mod rows;
 mod session_actions;
 mod slash;

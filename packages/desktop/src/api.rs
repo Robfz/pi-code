@@ -18,8 +18,8 @@ use crate::json;
 use crate::live::Queue;
 use crate::log;
 use crate::protocol::{
-    AgentInfo, CompactionResult, DirSuggestion, ForkMessage, ForkResult, Model, ProjectSummary, SessionStats,
-    SessionSummary, SlashCommand, Snapshot,
+    AgentInfo, CompactionResult, DirSuggestion, FileContent, ForkMessage, ForkResult, GitBranches, GitDiff,
+    Model, PrAttachment, ProjectSummary, SessionStats, SessionSummary, SlashCommand, Snapshot,
 };
 
 /// The most bytes a pi command may take: images are sent in it.
@@ -151,6 +151,30 @@ pub enum DialogAnswer {
     Cancelled,
 }
 
+/// The diffs of a conversation's folder.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub enum DiffOf {
+    /// What isn't committed, new files included.
+    Uncommitted,
+    /// What the branch changed since it left `base`, and with `uncommitted` what isn't committed.
+    Branch { base: String, uncommitted: bool },
+    /// The open pull request with this number, between its pinned commits.
+    Pr(u32),
+}
+
+/// Stands for the content of an answer, to ask later whether it is still the same.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Etag(String);
+
+/// The answer to a request that said which one it had.
+#[derive(Debug)]
+pub enum Revalidated<T> {
+    /// It is still the same. Nothing was sent, and nothing needs to be drawn again.
+    Unchanged,
+    /// `etag` goes with the next request of the same kind.
+    Changed { value: T, etag: Option<Etag> },
+}
+
 #[derive(Clone)]
 pub struct Api {
     base: Arc<str>,
@@ -162,6 +186,10 @@ fn encode(component: &str) -> impl fmt::Display {
 
 fn agent_path(agent: &str, suffix: &str) -> String {
     format!("/api/agents/{}{suffix}", encode(agent))
+}
+
+fn pr_path(agent: &str, number: u32, suffix: &str) -> String {
+    agent_path(agent, &format!("/prs/{number}{suffix}"))
 }
 
 fn message_command(kind: &str, message: &str, images: &[Image]) -> Value {
@@ -198,6 +226,14 @@ fn agent(response: ureq::Response) -> Result<AgentInfo, ApiError> {
     decode::<Body>(response).map(|body| body.agent)
 }
 
+fn pr(response: ureq::Response) -> Result<PrAttachment, ApiError> {
+    #[derive(Deserialize)]
+    struct Body {
+        pr: PrAttachment,
+    }
+    decode::<Body>(response).map(|body| body.pr)
+}
+
 fn sessions(response: ureq::Response) -> Result<Vec<SessionSummary>, ApiError> {
     #[derive(Deserialize)]
     struct Body {
@@ -213,6 +249,24 @@ fn cancelled(response: ureq::Response) -> Result<bool, ApiError> {
         cancelled: bool,
     }
     data::<Data>(response).map(|data| data.cancelled)
+}
+
+fn revalidated<T: DeserializeOwned>(response: ureq::Response) -> Result<Revalidated<T>, ApiError> {
+    if response.status() == 304 {
+        return Ok(Revalidated::Unchanged);
+    }
+    let etag = response.header("ETag").map(|etag| Etag(etag.to_owned()));
+    Ok(Revalidated::Changed { value: decode(response)?, etag })
+}
+
+/// Runs a request on its own thread.
+fn start<T: Send + 'static>(request: impl FnOnce() -> Result<T, ApiError> + Send + 'static) -> Pending<T> {
+    let (sender, receiver) = async_channel::bounded(1);
+    thread::spawn(move || {
+        // Fails when nobody awaits the result.
+        let _ = sender.send_blocking(request());
+    });
+    Box::pin(async move { receiver.recv().await.expect("the request's thread sends a result") })
 }
 
 /// pi's response `data`.
@@ -240,12 +294,14 @@ impl Api {
         format!("{}/api/stream?open={}", self.base, encode(&cursor))
     }
 
-    /// Makes a request and logs its failure. Blocks the calling thread.
+    /// Makes a request and logs its failure. `known` is the answer it had to the same one. Blocks the
+    /// calling thread.
     fn call<T>(
         &self,
         method: &str,
         path: &str,
         body: Option<Value>,
+        known: Option<&Etag>,
         read: impl FnOnce(ureq::Response) -> Result<T, ApiError>,
     ) -> Result<T, ApiError> {
         let client = ureq::AgentBuilder::new().timeout_connect(CONNECT_TIMEOUT).build();
@@ -256,6 +312,9 @@ impl Api {
             // The server refuses other origins and content types, also without a body. No timeout: pi
             // answers a prompt running an extension command only when the command ends.
             request = request.set("Origin", &self.base).set("Content-Type", "application/json");
+        }
+        if let Some(Etag(etag)) = known {
+            request = request.set("If-None-Match", etag);
         }
         let response = match body {
             Some(body) => request.send_string(&body.to_string()),
@@ -275,19 +334,23 @@ impl Api {
         body: Option<Value>,
         read: fn(ureq::Response) -> Result<T, ApiError>,
     ) -> Pending<T> {
-        let (sender, receiver) = async_channel::bounded(1);
         let api = self.clone();
-        thread::spawn(move || {
-            let result = api.call(method, &path, body, read);
-            // Fails when nobody awaits the result.
-            let _ = sender.send_blocking(result);
-        });
-        Box::pin(async move { receiver.recv().await.expect("the request's thread sends a result") })
+        start(move || api.call(method, &path, body, None, read))
+    }
+
+    /// Asks for what may be the same as when it was `known`.
+    fn revalidate<T: DeserializeOwned + Send + 'static>(
+        &self,
+        path: String,
+        known: Option<&Etag>,
+    ) -> Pending<Revalidated<T>> {
+        let (api, known) = (self.clone(), known.cloned());
+        start(move || api.call("GET", &path, None, known.as_ref(), revalidated))
     }
 
     /// Blocks the calling thread.
     pub(crate) fn snapshot(&self, agent: &str) -> Result<Box<Snapshot>, ApiError> {
-        self.call("GET", &agent_path(agent, "/snapshot"), None, decode)
+        self.call("GET", &agent_path(agent, "/snapshot"), None, None, decode)
     }
 
     // -----------------------------------------------------------------------
@@ -340,6 +403,70 @@ impl Api {
         }
         let path = agent_path(agent, &format!("/files?q={}", encode(query)));
         self.send("GET", path, None, |response| decode::<Body>(response).map(|body| body.files))
+    }
+
+    // -----------------------------------------------------------------------
+    // Review
+
+    /// `known` is of the last answer for the same `diff`. `not_a_git_repo` outside a repository,
+    /// `invalid_body` for a base that can't be compared with, `pr_not_found` for a pull request that isn't
+    /// open in the conversation.
+    pub fn git_diff(
+        &self,
+        agent: &str,
+        diff: &DiffOf,
+        known: Option<&Etag>,
+    ) -> Pending<Revalidated<GitDiff>> {
+        let query = match diff {
+            DiffOf::Uncommitted => String::new(),
+            DiffOf::Branch { base, uncommitted } => {
+                format!("?base={}{}", encode(base), if *uncommitted { "&uncommitted=1" } else { "" })
+            }
+            DiffOf::Pr(number) => format!("?pr={number}"),
+        };
+        self.revalidate(agent_path(agent, &format!("/git/diff{query}")), known)
+    }
+
+    pub fn git_branches(&self, agent: &str) -> Pending<GitBranches> {
+        self.send("GET", agent_path(agent, "/git/branches"), None, decode)
+    }
+
+    /// Brings the branches of `origin` up to date. `git_failed`, with what git said, when it can't.
+    pub fn git_fetch(&self, agent: &str) -> Pending<()> {
+        self.send("POST", agent_path(agent, "/git/fetch"), Some(json!({})), ignore_body)
+    }
+
+    /// The file at `path`, on disk or as committed in `rev`. `known` is of the last answer for the same
+    /// ones. `file_not_found` when it isn't there, `invalid_body` when it is outside the folder.
+    pub fn file_content(
+        &self,
+        agent: &str,
+        path: &str,
+        rev: Option<&str>,
+        known: Option<&Etag>,
+    ) -> Pending<Revalidated<FileContent>> {
+        let rev = rev.map(|rev| format!("&rev={}", encode(rev))).unwrap_or_default();
+        self.revalidate(agent_path(agent, &format!("/files/content?path={}{rev}", encode(path))), known)
+    }
+
+    /// Opens the pull request in the conversation, or returns it as it is open there. `pr_not_found`
+    /// when the number isn't one's.
+    pub fn open_pr(&self, agent: &str, number: u32) -> Pending<PrAttachment> {
+        self.send("POST", agent_path(agent, "/prs"), Some(json!({ "number": number })), pr)
+    }
+
+    pub fn close_pr(&self, agent: &str, number: u32) -> Pending<()> {
+        self.send("DELETE", pr_path(agent, number, ""), None, ignore_body)
+    }
+
+    /// Reads the open pull request again and pins it to its latest commits.
+    pub fn refresh_pr(&self, agent: &str, number: u32) -> Pending<PrAttachment> {
+        self.send("POST", pr_path(agent, number, "/refresh"), Some(json!({})), pr)
+    }
+
+    /// Looks for new commits in the conversation's pull requests, which arrive in the stream.
+    pub fn poll_prs(&self, agent: &str) -> Pending<()> {
+        self.send("POST", agent_path(agent, "/prs/poll"), Some(json!({})), ignore_body)
     }
 
     // -----------------------------------------------------------------------

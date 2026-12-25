@@ -193,6 +193,130 @@ pub struct GitStatus {
     pub repo: Option<String>,
 }
 
+/// What is known of a folder's git status.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(from = "Option<GitStatus>")]
+pub enum Git {
+    /// Not read yet, or its reads fail: nothing says that the folder is outside a repository.
+    #[default]
+    Unread,
+    NoRepository,
+    Repository(GitStatus),
+}
+
+impl From<Option<GitStatus>> for Git {
+    fn from(status: Option<GitStatus>) -> Self {
+        status.map_or(Self::NoRepository, Self::Repository)
+    }
+}
+
+impl Git {
+    pub fn status(&self) -> Option<&GitStatus> {
+        match self {
+            Self::Repository(status) => Some(status),
+            Self::Unread | Self::NoRepository => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum PrState {
+    Open,
+    Closed,
+    Merged,
+}
+
+/// A pull request open in a conversation, pinned to two commits.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct PrAttachment {
+    /// The `owner/name` of the folder's `origin` on GitHub.
+    pub repo: String,
+    pub number: u32,
+    pub title: String,
+    /// The description, in Markdown, as of the pinned commits.
+    pub body: String,
+    pub url: String,
+    pub state: PrState,
+    pub base_ref_name: String,
+    pub head_ref_name: String,
+    /// The old side of its diff.
+    pub base_sha: String,
+    /// The new side of its diff.
+    pub head_sha: String,
+    /// Its head on `origin` when that was last looked at.
+    pub remote_head_sha: String,
+}
+
+impl PrAttachment {
+    /// Whether it has commits that its diff doesn't.
+    pub fn is_outdated(&self) -> bool {
+        self.remote_head_sha != self.head_sha
+    }
+}
+
+/// The open pull requests by session file, in the order of their tabs.
+pub type PrAttachments = HashMap<String, Vec<PrAttachment>>;
+
+/// What changed in a folder, or between two commits.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitDiff {
+    pub files: Vec<FileDiff>,
+    /// The commit on the old side, shortened; None in a repository without commits.
+    pub old_rev: Option<String>,
+    /// The commit on the new side, shortened; None when that is the folder as it is on disk.
+    pub new_rev: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum FileStatus {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+    Untracked,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileDiff {
+    /// From the conversation's folder, as every path of the review.
+    pub path: String,
+    /// Before it was renamed.
+    pub old_path: Option<String>,
+    pub status: FileStatus,
+    /// None when it is binary or too large, and for a repository within this one.
+    pub patch: Option<Arc<str>>,
+    pub binary: bool,
+    pub too_large: bool,
+    /// The new side is a commit, and the file on disk differs from it.
+    #[serde(default)]
+    pub worktree_changed: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranches {
+    /// Local ones and those of `origin`, each once, with the latest commit first.
+    pub branches: Vec<String>,
+    pub default_branch: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileContent {
+    pub path: String,
+    /// The commit it was read from, as asked; None for the file on disk.
+    pub rev: Option<String>,
+    /// None when it is binary or too large.
+    pub content: Option<Arc<str>>,
+    pub binary: bool,
+    pub too_large: bool,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Transcript {
@@ -209,8 +333,8 @@ pub struct Snapshot {
     pub transcript: Transcript,
     pub live: LiveState,
     pub stats: Option<SessionStats>,
-    /// None outside a git work tree, and until it is first read.
-    pub git_status: Option<GitStatus>,
+    #[serde(default)]
+    pub git_status: Git,
     pub seq: u64,
 }
 
@@ -469,6 +593,8 @@ pub enum StreamFrame {
         agents: Vec<AgentInfo>,
         sessions: Vec<SessionSummary>,
         branches: HashMap<String, String>,
+        #[serde(default)]
+        prs: PrAttachments,
     },
     Event {
         agent_id: String,
@@ -490,6 +616,9 @@ pub enum StreamFrame {
     Branch {
         cwd: String,
         branch: Option<String>,
+    },
+    Prs {
+        prs: PrAttachments,
     },
     #[serde(other)]
     Unknown,
@@ -524,7 +653,7 @@ pub enum ServerEvent {
         stats: SessionStats,
     },
     GitStatus {
-        status: Option<GitStatus>,
+        status: Git,
     },
     Curator {
         tool_call_id: String,
@@ -671,4 +800,31 @@ pub struct ToolCall {
     pub arguments: Arc<Value>,
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_git_status_not_read_yet_is_not_one_outside_a_repository() {
+        let read = |fields: Value| {
+            let mut snapshot = json!({ "agent": {}, "transcript": {}, "live": {}, "seq": 1 });
+            snapshot.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+            serde_json::from_value::<Snapshot>(snapshot).unwrap().git_status
+        };
+        assert!(matches!(read(json!({})), Git::Unread));
+        assert!(matches!(read(json!({ "gitStatus": null })), Git::NoRepository));
+        let status = json!({ "gitStatus": { "branch": "main", "dirty": true } });
+        assert!(read(status).status().is_some_and(|status| status.dirty));
+    }
+
+    #[test]
+    fn a_baseline_without_pull_requests_is_read() {
+        let baseline = json!({ "type": "baseline", "agents": [], "sessions": [], "branches": {} });
+        let frame = serde_json::from_value(baseline).unwrap();
+        assert!(matches!(frame, StreamFrame::Baseline { prs, .. } if prs.is_empty()));
+    }
 }

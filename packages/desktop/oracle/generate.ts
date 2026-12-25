@@ -89,7 +89,7 @@ const summary = (caches: SessionCaches, live: LiveState) => {
   return {
     live,
     stats: caches.stats,
-    gitStatus: caches.gitStatus ?? null,
+    gitStatus: caches.gitStatus === undefined ? "unread" : caches.gitStatus,
     subagentSpend: selectSubagentSpend(state) ?? null,
     leafId: caches.transcript.leafId,
     entries: caches.transcript.entries.length,

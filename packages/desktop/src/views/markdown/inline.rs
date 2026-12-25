@@ -85,7 +85,7 @@ impl MarkdownPlugin for Chips {
                 }
                 let url = match reference {
                     pi_code_client::refs::Ref::Pr(number) => self.url(*number),
-                    pi_code_client::refs::Ref::Lines => None,
+                    pi_code_client::refs::Ref::Lines(_) => None,
                 };
                 let is_code = !cx.node_source(node)?.starts_with(REF_QUOTE);
                 (Chip { label: code.value.clone().into(), url, is_code }, code.value.clone())

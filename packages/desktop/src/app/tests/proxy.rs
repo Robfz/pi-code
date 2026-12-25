@@ -24,6 +24,8 @@ struct Log {
     is_stalled: AtomicBool,
     let_through: AtomicUsize,
     holds_streams: AtomicBool,
+    requests: Mutex<Vec<String>>,
+    holds: Mutex<Option<&'static str>>,
 }
 
 pub struct Proxy {
@@ -82,6 +84,18 @@ impl Proxy {
         self.log.holds_streams.store(hold, Ordering::Relaxed);
     }
 
+    /// The requests so far with this text in them, in order, each as `POST /api/agents/<id>/prs {"number":7}`.
+    pub fn requests(&self, text: &str) -> Vec<String> {
+        let requests = self.log.requests.lock().unwrap();
+        requests.iter().filter(|request| request.contains(text)).cloned().collect()
+    }
+
+    /// Keeps the requests with this text in them, as `requests` has them, waiting for as long as it is the
+    /// one set.
+    pub fn hold(&self, text: Option<&'static str>) {
+        *self.log.holds.lock().unwrap() = text;
+    }
+
     /// Whether the event stream is held up, after the text it was last set to if that was let through before.
     pub fn is_stalled(&self) -> bool {
         self.log.is_stalled.load(Ordering::Relaxed)
@@ -128,6 +142,12 @@ fn pass_on(mut client: TcpStream, address: &str, server: &str, log: &Log) {
             let _ = client.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
             return;
         }
+    }
+    let line = request.trim_end_matches(" HTTP/1.1");
+    let whole = format!("{line} {}", String::from_utf8_lossy(&body)).trim_end().to_owned();
+    log.requests.lock().unwrap().push(whole.clone());
+    while log.holds.lock().unwrap().is_some_and(|text| whole.contains(text)) {
+        thread::sleep(Duration::from_millis(1));
     }
     let is_stream = request.contains("/api/stream");
     while is_stream && log.holds_streams.load(Ordering::Relaxed) {

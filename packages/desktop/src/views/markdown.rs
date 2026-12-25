@@ -40,7 +40,7 @@ pub enum References {
 impl References {
     /// Those of what the assistant says in the open conversation.
     pub fn of_answers(store: &Store) -> Self {
-        let status = store.session().and_then(|session| session.git_status.as_ref());
+        let status = store.session().and_then(|session| session.git_status.status());
         Self::Chips { repo: status.and_then(|status| status.repo.clone()).map(Into::into) }
     }
 }
