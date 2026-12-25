@@ -4,7 +4,7 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
-use pi_code_client::user_message::UserMessage;
+use pi_code_client::user_message::{PullRequest, UserMessage};
 
 use super::show_error;
 use crate::drafts;
@@ -56,7 +56,8 @@ impl Queue {
 fn label(text: &str) -> SharedString {
     let message = UserMessage::split(text);
     let first_line = |text: &str| text.trim_start().lines().next().map(str::to_owned);
-    let label = message.pr.or_else(|| first_line(message.body)).or_else(|| first_line(text));
+    let pr = message.prs.first().map(PullRequest::label);
+    let label = pr.or_else(|| first_line(message.body)).or_else(|| first_line(text));
     label.unwrap_or_default().into()
 }
 

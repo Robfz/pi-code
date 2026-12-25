@@ -41,10 +41,17 @@ pub use sidebar::{SIDEBAR_WIDTH, SearchSessions, Sidebar};
 pub use step_line::{StepLine, hoverable};
 pub use transcript::Transcript;
 
+const COLUMN: Pixels = px(736.);
+
 /// Centres `content` in the column that the header, the transcript and the dock share. Laid out as
 /// blocks: every row of the transcript is in one, and flex boxes in each other cost the most there.
 fn column(content: impl IntoElement) -> Div {
-    div().w_full().child(div().w_full().max_w(px(736.)).mx_auto().px_6().child(content))
+    div().w_full().child(div().w_full().max_w(COLUMN).mx_auto().px_6().child(content))
+}
+
+/// How wide what is in the column is.
+fn column_width(window: &Window) -> Pixels {
+    COLUMN.min(window.viewport_size().width - SIDEBAR_WIDTH) - px(48.)
 }
 
 /// A raised surface of the dock: the composer, or a question to the user.
@@ -92,7 +99,7 @@ pub fn folder(cwd: &str) -> String {
 /// How often each of these views was rendered in this test.
 #[cfg(test)]
 pub mod renders {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
 
     thread_local! {
         pub static HEADER: Cell<usize> = const { Cell::new(0) };
@@ -103,6 +110,18 @@ pub mod renders {
         pub static TICKS: Cell<usize> = const { Cell::new(0) };
         /// The images whose pixels are held.
         pub static IMAGES: Cell<usize> = const { Cell::new(0) };
+        /// The nodes of Markdown parsed, and the code blocks coloured.
+        pub static PARSED: Cell<usize> = const { Cell::new(0) };
+        pub static HIGHLIGHTED: Cell<usize> = const { Cell::new(0) };
+        /// What was downloaded, and the file that every download gives.
+        pub static DOWNLOADS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        pub static DOWNLOADED: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+    }
+
+    /// Stands for the network.
+    pub fn download(url: &str) -> Option<Option<Vec<u8>>> {
+        DOWNLOADS.with_borrow_mut(|urls| urls.push(url.to_owned()));
+        Some(DOWNLOADED.with_borrow(Clone::clone))
     }
 
     pub fn count(view: &'static std::thread::LocalKey<Cell<usize>>) {

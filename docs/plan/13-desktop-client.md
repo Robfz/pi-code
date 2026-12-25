@@ -21,6 +21,7 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 - `drafts.rs`: the `Drafts` entity (`store.drafts`): composer text, selection and attachments per conversation. Whatever else puts text in the composer goes through it (`replace`). Apart from the store, so typing re-renders nothing else. A message being sent stays in its file until the server has it; one that fails goes back ahead of the draft.
 - `data_dir.rs`: the files the app keeps, one per server and purpose, written whole and renamed into place.
 - `place.rs`: the window's bounds, on which display and whether it fills it, and the open conversation, recorded as they change. `app::open` opens the window there. The conversation waits in the store (`restoring`) for the first baseline, which says whether its agent is still there; it is acked only in an active window.
+- `refs.rs`: references to lines and pull requests in text, a port of the protocol's `code-refs.ts` and `pr-refs.ts`.
 - `user_message.rs`, `slash.rs`, `attachments.rs`: what a prompt is made of. `views/composer/`: the composer, its completions and the client's own slash commands.
 - `conversation.rs`: the open conversation's session, turns, rows and list. The rows are made anew from the first turn that changed, and the list is told exactly which differ; never reset it on an event. When the row at the top of the viewport goes, as when a turn folds, the next one that stays is pinned: the transcript lays out what is above it before it draws. It also holds what the reader opened (`opened`), what rows in sight made to draw themselves (`kept`), and the views of the texts that stream and of the long ones near the viewport: `TextView` parses over 4 KB in the background, so these are parsed ahead, and the list doesn't record a row's height before (`is_measurable`).
 - The end of the transcript: the list follows it until the reader scrolls up, and again once they scroll down to within 80px of it, as `use-stick-to-bottom.ts` does (`Conversation::is_at_end`). In between, `views/jump_to_end.rs` shows the button that leads back, and whether something arrived since (`has_news`). It lies over the transcript, beside it in the tree: a child that changed would render the cached view around it.
@@ -28,6 +29,9 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 - `session_actions.rs`: what the session menu, its dialogs, the model picker and the slash commands do to a session, with errors as notifications.
 - `views/`: `sidebar`, `header`, `transcript`, `dock`, each an entity. `app.rs` only composes them. Every frame renders all but the cached ones, which are those with a fixed size: the first three. `views/mod.rs` has what they share: the column, the raised card, status colours as text, errors.
 - `views/transcript.rs`: the list, what is parsed ahead, and `RowContext`, which every row is drawn with. `views/transcript/`: a module per kind of row. Shared with the tools: `views/look.rs` (sizes and colour roles, the only place that reads the theme for the transcript), `step_line.rs` (the one-line row and the working dots), `tool_line.rs` (a call's step line, also for calls nested in a body), `blocks.rs` (the card of a body, selectable text), `markdown.rs` and `images.rs`.
+- `views/markdown.rs`: Markdown in the web's typography, on the kit's `TextView`. `MarkdownView` is a text's parsed state; the conversation holds those of streaming and long texts. The extensions of `TextView` see single nodes, so `markdown/source.rs` rewrites the text before: line breaks become hard ones, and references code spans, which `markdown/inline.rs` draws as chips. A text that grows has to give Markdown that grows, or `TextView` parses it whole at every word: a word that may become a reference is held back until it is complete. Code is coloured once its fence closes (`markdown/code.rs`).
+- Images named in Markdown are fetched only on a click and only over HTTPS (`views/images.rs`), with macOS's own client (`macos::download`). `TextView` would fetch the ones that `inline.rs` doesn't take, so its `image_source` always fails.
+- A long message shows its first 8 KB; opened, the rest follows in rows of its own (`RowKind::MoreOfUser`), so only what is in sight is laid out.
 - `tools.rs`: a `ToolRenderer` per tool, named in `renderer`; without one, `tools/generic.rs`. `label` says what the line shows, `body` draws what is under it, `markdown` names its Markdown so that it is parsed ahead, `is_card` replaces the line, `opens_while_running` opens it. Each family has its file: `builtin`, `file_edits`, `subagent`, `web_access`, `mcp`; `custom_messages` draws the messages of extensions. `parts.rs` has what bodies share: sections, output, notes.
 - A body is drawn anew at every frame and holds nothing itself. `Body` reaches what outlives a frame: what is open in it (`is_open`, `set_open`), its Markdown, and what is costly to make (`keep`), which is dropped when the row changes or goes out of sight. Images go through it: decoded in the background at the size shown, only while in sight.
 - Time in the transcript: a row that shows something going on asks to be drawn again when the second passes, and the working dots move with it. Only rows in sight ask, so nothing is drawn for what is out of it, or idle.
@@ -86,8 +90,10 @@ What it leaves out: the shimmer, the entrance and the height animations (they re
 ### E4 — Web, MCP and extension messages
 - `web/src/tools/{web-access,mcp,custom-messages}.tsx`, with the curator's Review button.
 
-### E5 — Messages
-- Images in user messages and tool results, attached files, line references, code blocks with copy, tables, dividers.
+### E5 — Messages (done)
+- Attached files, skills and pull requests in user messages, images that open over the window, references, code blocks with copy, tables, images in Markdown, dividers.
+
+What it leaves out: line references don't open yet (3); emphasis and links that aren't closed yet show their marks while they stream; the colours of code are the kit's (5).
 
 Then one review of the whole phase, and a PR.
 

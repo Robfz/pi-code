@@ -12,7 +12,7 @@ fn last_text(store: &Entity<Store>, cx: &mut VisualTestContext) -> Option<String
     store.read_with(cx, |store, cx| {
         let conversation = store.conversation.as_ref()?;
         let row = rows(conversation).rfind(is_text)?;
-        Some(conversation.view(&row.key)?.read(cx).rendered_text().as_str().to_owned())
+        Some(conversation.view(&row.key)?.state().read(cx).rendered_text().as_str().to_owned())
     })
 }
 
@@ -207,12 +207,13 @@ fn the_rows_are_in_the_composers_column(cx: &mut TestAppContext) {
     let (store, cx) = open_window(&harness, cx);
     select(&store, cx, id);
     send_prompt(&store, cx, id);
-    run_until(&store, cx, |store| !is_running(store) && attention(store, id) != "none");
+    let is_work = |row: &&Row| matches!(row.kind, RowKind::Worked { .. });
+    // The overview can tell of the end before the conversation's own events do.
+    run_until(&store, cx, |store| rows(store.conversation.as_ref().unwrap()).any(|row| is_work(&row)));
     for (width, column) in [(1200., 688.), (800., 472.)] {
         cx.simulate_resize(size(px(width), px(800.)));
         draw(cx);
         let key = store.read_with(cx, |store, _| {
-            let is_work = |row: &&Row| matches!(row.kind, RowKind::Worked { .. });
             rows(store.conversation.as_ref().unwrap()).find(is_work).unwrap().key.clone()
         });
         let (line, input) =

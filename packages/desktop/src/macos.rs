@@ -1,10 +1,12 @@
-//! What gpui doesn't offer: the Dock badge, and permission to show it.
+//! What gpui doesn't offer: the Dock badge, permission to show it, and downloads.
 
 use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2::runtime::Bool;
 use objc2_app_kit::NSApplication;
-use objc2_foundation::{NSBundle, NSError, NSString};
+use objc2_foundation::{
+    NSBundle, NSData, NSError, NSString, NSURL, NSURLResponse, NSURLSession, NSURLSessionConfiguration,
+};
 use objc2_user_notifications::{UNAuthorizationOptions, UNUserNotificationCenter};
 
 /// Shows `count` on the app's Dock icon, or nothing for 0.
@@ -41,4 +43,29 @@ pub async fn authorize_notifications() {
             );
     });
     let _ = answered.recv().await;
+}
+
+/// Fetches a file over HTTPS, without cookies and leaving nothing on disk. None when that fails, or it has
+/// more than `max` bytes.
+pub async fn download(url: &str, max: usize) -> Option<Vec<u8>> {
+    #[cfg(test)]
+    if let Some(file) = crate::views::renders::download(url) {
+        return file;
+    }
+    let (sender, fetched) = async_channel::bounded(1);
+    {
+        let url = NSURL::URLWithString(&NSString::from_str(url))?;
+        let completion = RcBlock::new(move |data: *mut NSData, _: *mut NSURLResponse, _: *mut NSError| {
+            // SAFETY: null, or valid for the length of the call.
+            let data = unsafe { data.as_ref() }.filter(|data| data.length() <= max);
+            let _ = sender.try_send(data.map(NSData::to_vec));
+        });
+        let session = NSURLSession::sessionWithConfiguration(
+            &NSURLSessionConfiguration::ephemeralSessionConfiguration(),
+        );
+        // SAFETY: the block only sends what it is given, on whichever thread.
+        unsafe { session.dataTaskWithURL_completionHandler(&url, &completion) }.resume();
+        session.finishTasksAndInvalidate();
+    }
+    fetched.recv().await.ok()?
 }

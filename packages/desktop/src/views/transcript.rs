@@ -17,13 +17,13 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::text::TextViewState;
 use gpui_kit::*;
-use pi_code_client::turns::{StepKind, entry_view};
+use pi_code_client::turns::{Step, StepKind, entry_view};
 
 use super::clock::next_second;
 use super::column;
 use super::look::LEAD;
+use super::markdown::{MarkdownView, References};
 use super::step_line::StepLine;
 use crate::rows::{Row, RowKind};
 use crate::store::Store;
@@ -82,9 +82,15 @@ impl Transcript {
 
     /// The Markdown that the row shows, by the key of its view.
     fn markdown(&self, row: &Row, cx: &App) -> Vec<NamedText> {
-        let RowKind::Step(step) = &row.kind else { return Vec::new() };
         let is_open = row.open == Some(true);
         let body = Body::new(row, self.store.clone());
+        let named =
+            |texts: Vec<NamedText>| texts.into_iter().map(|(name, text)| (body.id(&name), text)).collect();
+        let step = match &row.kind {
+            RowKind::Step(step) => step,
+            RowKind::User { content, .. } => return named(user_message::markdown(content, &body, cx)),
+            _ => return Vec::new(),
+        };
         let texts = match &step.kind {
             StepKind::Text { text, .. } => return vec![(row.key.clone(), text.clone().into())],
             StepKind::Tool(_) => {
@@ -103,38 +109,46 @@ impl Transcript {
             }
             StepKind::Thinking(_) | StepKind::Stop(_) => return Vec::new(),
         };
-        texts.into_iter().map(|(name, text)| (body.id(&name), text)).collect()
+        named(texts)
     }
 
     /// Holds the views of the long texts in the rows around the viewport that changed or came closer.
-    fn prepare(&mut self, list: &ListState, cx: &mut Context<Self>) {
+    fn prepare(&mut self, list: &ListState, window: &mut Window, cx: &mut Context<Self>) {
         let top = list.logical_scroll_top().item_ix;
         let mut prepared = HashMap::with_capacity(2 * AHEAD);
         for ix in top.saturating_sub(AHEAD)..(top + AHEAD).min(list.item_count()) {
             let Some(row) = self.row(ix, cx) else { continue };
             if self.prepared.get(&row.key) != Some(&row.version) {
-                self.hold_views(ix, &row, cx);
+                self.hold_views(ix, &row, window, cx);
             }
             prepared.insert(row.key.clone(), row.version);
         }
         self.prepared = prepared;
     }
 
-    /// Holds the views of the long texts in the row, brought up to them.
-    fn hold_views(&mut self, ix: usize, row: &Row, cx: &mut Context<Self>) {
+    /// Holds the views of the long and streaming texts in the row, brought up to them.
+    fn hold_views(&mut self, ix: usize, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
+        let (references, streams) = match &row.kind {
+            RowKind::Step(Step { kind: StepKind::Text { streaming, .. }, .. }) => {
+                (References::of_answers(self.store.read(cx)), *streaming)
+            }
+            _ => (References::Plain, false),
+        };
         for (key, text) in self.markdown(row, cx) {
-            let conversation = self.store.read(cx).conversation.as_ref();
-            let held = conversation.and_then(|conversation| conversation.view(&key)).cloned();
-            if let Some(view) = held {
-                view.update(cx, |view, cx| view.set_text(&text, cx));
+            let is_held = self.store.update(cx, |store, cx| {
+                let held = store.conversation.as_mut().and_then(|conversation| conversation.view_mut(&key));
+                held.map(|view| {
+                    view.set_references(references.clone());
+                    view.update(&text, streams, cx);
+                })
+                .is_some()
+            });
+            if is_held || text.len() <= LONG && !streams {
                 continue;
             }
-            if text.len() <= LONG {
-                continue;
-            }
-            let view = cx.new(|cx| TextViewState::markdown(&text, cx));
+            let view = MarkdownView::new(&text, streams, references.clone(), window, cx);
             // A row out of sight is measured again too, once its text is parsed.
-            cx.observe(&view, |_, _, cx| cx.notify()).detach();
+            cx.observe(view.state(), |_, _, cx| cx.notify()).detach();
             self.store.update(cx, |store, _| {
                 if let Some(conversation) = &mut store.conversation {
                     conversation.hold_view(ix, key, view);
@@ -164,7 +178,7 @@ impl Transcript {
         #[cfg(test)]
         super::renders::count(&super::renders::ROWS);
         let Some(row) = self.row(ix, cx) else { return div().into_any_element() };
-        self.hold_views(ix, &row, cx);
+        self.hold_views(ix, &row, window, cx);
         let context = RowContext {
             key: row.key.clone(),
             open: row.open,
@@ -175,6 +189,9 @@ impl Transcript {
         let content = match &row.kind {
             RowKind::User { content, pending } => {
                 user_message::render(&context, content, *pending, window, cx)
+            }
+            RowKind::MoreOfUser { message, text, is_last, pending } => {
+                user_message::more(&context, message, text, *is_last, *pending, cx)
             }
             RowKind::Worked { duration_ms } => worked::render(&context, *duration_ms, cx),
             RowKind::Group(steps) => group::render(&context, steps, cx),
@@ -228,7 +245,7 @@ impl Render for Transcript {
         });
         let Some(conversation) = &self.store.read(cx).conversation else { return area };
         let list_state = conversation.list.clone();
-        self.prepare(&list_state, cx);
+        self.prepare(&list_state, window, cx);
         let rows = list(list_state.clone(), move |ix, window, cx| {
             this.update(cx, |this, cx| this.render_row(ix, window, cx))
         });

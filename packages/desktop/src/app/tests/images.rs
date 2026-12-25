@@ -35,7 +35,7 @@ fn images_are_decoded_only_while_they_are_in_sight(cx: &mut TestAppContext) {
 
     jump(&store, cx, 0);
     assert_eq!(IMAGES.get(), 1);
-    assert!(shows(cx, "Image"));
+    assert!(shows(cx, "Image 1"));
     let height = |cx: &mut VisualTestContext, ix: usize| {
         store.read_with(cx, |store, _| {
             let list = &store.conversation.as_ref().unwrap().list;

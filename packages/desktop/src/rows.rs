@@ -15,6 +15,7 @@ use pi_code_client::turns::{
     CallStatus, EntryView, Item, Step, StepKind, Turn, TurnStats, Turns, entry_view, fold_steps, group_steps,
     is_live, live_steps,
 };
+use pi_code_client::user_message::{UserMessage, pieces};
 
 use crate::tools::{self, ToolCall};
 
@@ -24,6 +25,9 @@ const TURN_GAP: Pixels = px(24.);
 const CARD_GAP: Pixels = px(12.);
 /// Beside a step line.
 const STEP_GAP: Pixels = px(4.);
+
+/// How much of a message is shown, in bytes, until the reader opens the rest. It follows in rows as long.
+pub const MESSAGE_PIECE: usize = 8_000;
 
 /// A failed `!` command's output is open unless it is longer.
 const SHORT_OUTPUT: usize = 12;
@@ -46,6 +50,13 @@ pub enum RowKind {
     User {
         content: Content,
         /// Not committed yet.
+        pending: bool,
+    },
+    /// More of the text of the long message in the row `message`.
+    MoreOfUser {
+        message: SharedString,
+        text: SharedString,
+        is_last: bool,
         pending: bool,
     },
     /// The work of a finished turn, whose steps follow while it is open.
@@ -74,6 +85,7 @@ pub enum RowKind {
 #[derive(Clone, Copy, PartialEq)]
 enum Shape {
     User,
+    MoreOfUser,
     Line,
     Text,
     Card,
@@ -85,7 +97,8 @@ enum Shape {
 /// The space above a row of a turn, after the one before it.
 fn gap(before: Option<Shape>, shape: Shape) -> Pixels {
     match (before, shape) {
-        (None | Some(Shape::User), _) | (_, Shape::User) => TURN_GAP,
+        (_, Shape::MoreOfUser) => px(0.),
+        (None | Some(Shape::User | Shape::MoreOfUser), _) | (_, Shape::User) => TURN_GAP,
         (_, Shape::Files) | (Some(Shape::Card), Shape::Text) | (Some(Shape::Text), Shape::Card) => CARD_GAP,
         (Some(Shape::Line), Shape::Line) => px(0.),
         _ => STEP_GAP,
@@ -122,11 +135,11 @@ impl Projection<'_> {
         let turn = self.turns.get(ix);
         let is_last = ix + 1 == self.turn_count();
         if let Some((turn, content)) = turn.and_then(|turn| Some((turn, turn.user()?))) {
-            rows.push(user_row(turn.id.clone(), content.clone(), false), Shape::User);
+            self.push_message(turn.id.clone().into(), content.clone(), false, &mut rows);
         } else if let Some(message) = self.live.pending_user.as_ref().filter(|_| turn.is_none()) {
             let content = message.get("content").cloned().unwrap_or_default();
             let content = serde_json::from_value(content).unwrap_or_default();
-            rows.push(user_row("pending", content, true), Shape::User);
+            self.push_message("pending".into(), content, true, &mut rows);
         }
         if is_last && is_live(self.live) {
             let in_flight = live_steps(self.live, self.turns);
@@ -138,6 +151,27 @@ impl Projection<'_> {
             self.push_finished(turn, in_flight, &mut rows);
         }
         rows.rows
+    }
+
+    fn push_message(&self, key: SharedString, content: Content, pending: bool, rows: &mut Rows) {
+        let text = content.text();
+        let is_open = text.len() > MESSAGE_PIECE && (self.is_open)(&message_text_key(&key), false);
+        let row = Row::new(key.clone(), RowKind::User { content, pending });
+        rows.push(row.version(hash(is_open)), Shape::User);
+        if !is_open {
+            return;
+        }
+        let pieces = pieces(UserMessage::split(&text).body, MESSAGE_PIECE);
+        for (ix, text) in pieces.iter().enumerate().skip(1) {
+            let is_last = ix + 1 == pieces.len();
+            let kind = RowKind::MoreOfUser {
+                message: key.clone(),
+                text: (*text).to_owned().into(),
+                is_last,
+                pending,
+            };
+            rows.push(Row::new(format!("{key}:text:{ix}"), kind), Shape::MoreOfUser);
+        }
     }
 
     /// A turn that is over: its work folded, then its final text and what it amounts to.
@@ -306,8 +340,9 @@ fn call_version(call: &ToolCall, is_open: bool) -> u64 {
     hash((call.status.is_active(), args, payload.map(Arc::as_ptr)))
 }
 
-fn user_row(key: impl Into<SharedString>, content: Content, pending: bool) -> Row {
-    Row::new(key, RowKind::User { content, pending })
+/// What the whole text of the message in the row `message` is open under.
+pub fn message_text_key(message: &SharedString) -> SharedString {
+    format!("{message}:text").into()
 }
 
 impl Row {
