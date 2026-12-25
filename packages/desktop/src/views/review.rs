@@ -252,6 +252,9 @@ impl ReviewPane {
             .h(TAB)
             .rounded_full()
             .text_size(META)
+            .border_1()
+            .border_color(transparent_black())
+            .focus_visible(|tab| tab.border_color(cx.theme().ring))
             .on_click(cx.listener(move |this, _, _, cx| this.set_tab(tab, cx)));
         let (label, is_off) = match tab {
             Tab::Changes => ("Changes", !self.in_repository(cx)),
