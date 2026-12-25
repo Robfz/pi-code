@@ -1,0 +1,62 @@
+# Plan — native desktop client
+
+`packages/desktop`: a gpui (Rust) client for macOS with everything the web client does on desktop. The web client stays, for the phone and the browser.
+
+Why native: streaming the same conversation takes 16–17% of a core against 40–47% for the web client in its own Edge, and 94–99 MB settled against 89–112 MB for the page alone. Idle it takes no CPU and 64–81 MB.
+
+Out of scope: phone screens, share target, service worker, web push. Notifications come from `agent` frames, so they only arrive while the app runs.
+
+## Architecture
+
+- `protocol.rs`, `live.rs`, `session.rs`: port of `packages/protocol`. The server and every client must reduce events identically; `tests/oracle.rs` runs the TypeScript reducers and compares every step. A change to `live.ts` or `caches.ts` needs the same change here.
+- `api.rs`: one method per route (`web/src/lib/api.ts`). Each request runs on its own thread and returns a future to await in `cx.spawn`. Non-GET requests need `Origin` (the server's own URL) and `Content-Type: application/json`, even without a body.
+- `client.rs`: snapshots and the SSE stream, on threads, decoded there, one channel to the UI. An event that can't be read counts as missed: the snapshot is fetched again. A snapshot that can't be read shows its error, with a retry.
+- `json.rs`: every decode of the server's JSON goes through it: pi's cut texts can hold half a surrogate pair, which serde refuses.
+- `rows.rs`: transcript → list rows. A block keeps its key from streaming to committed, so its view and height survive the commit.
+- `store.rs`: the `Store` entity: agents, sessions, branches, connection, open conversation, and acks. Views hold it and send commands through `store.api`. It notifies when the open conversation changed, which is with every streamed word, and emits `OverviewChanged` for the rest: a view listens to what it shows.
+- `drafts.rs`: the `Drafts` entity (`store.drafts`): composer text, selection and attachments per conversation. Whatever else puts text in the composer goes through it (`replace`). Apart from the store, so typing re-renders nothing else. A message being sent stays in its file until the server has it; one that fails goes back ahead of the draft.
+- `user_message.rs`, `slash.rs`, `attachments.rs`: what a prompt is made of. `views/composer/`: the composer, its completions and the client's own slash commands.
+- `conversation.rs`: the open conversation's session, rows and list. The list is told exactly which rows changed; never reset it on an event. It also holds the views of the texts that stream and of the long ones near the viewport: `TextView` parses over 4 KB in the background, so these are parsed ahead, and the list doesn't record a row's height before (`is_measurable`).
+- `session_actions.rs`: what the session menu, its dialogs, the model picker and the slash commands do to a session, with errors as notifications.
+- `views/`: `sidebar`, `header`, `transcript`, `dock`, each an entity. `app.rs` only composes them. Every frame renders all but the cached ones, which are those with a fixed size: the first three. `views/mod.rs` has what they share: the column, the raised card, status colours as text, errors.
+- `views/dock.rs`: from top to bottom, the run's status, the queue, widgets and statuses, the agent's state, a dialog or the composer, widgets. While a dialog or the trust prompt waits (`Store::is_asking`), it takes the composer's place, and the session menu is off.
+- Focus: opening a conversation focuses its composer; a question takes the focus from it; a modal dialog keeps it from both. A dialog that takes the focus from a text field takes no keys until none came for 0.6 s, so typing doesn't answer it. When the focused element goes, `Dock::take_focus` gives the focus to the question waiting, else to the composer. Popovers restore what had it before.
+- Escape belongs to what has the focus, and does one thing: clears a search, closes the popover, the completions or the modal dialog, cancels the extension's dialog, or, in the composer, stops the run. The composer's keys are bound around its input only, so the model picker inside its card has its own.
+- `overview.rs`: the sidebar's rows, their order, titles and statuses, without UI. `views/session_list.rs` lists them and opens and closes conversations; `views/project_picker.rs` starts them.
+- `notifications.rs`: which change notifies, its wording and the badge's count, without UI. `notifier.rs` applies it, and withdraws a conversation's notification once it is on screen in the active window; `macos.rs` has what gpui lacks.
+- Look: the web client's layout and colours with gpui-kit's controls.
+
+## Working on it
+
+- `cargo test --release`, `cargo clippy --release --all-targets`, `cargo fmt` in `packages/desktop`; Rust comes from mise.
+- Test against the e2e harness (fake pi), never the real server: it has live sessions. `node dev/harness.ts [<fixture>[@<speed>] …]` starts one with a conversation per fixture and prints its URL and agent ids; `tests/harness/mod.rs` does it from Rust, for `tests/api.rs` and `src/app/tests.rs` (the window, headless; `flows.rs` has what crosses features). Don't run `e2e/global-setup.ts` for this: it rebuilds `packages/web/dist`.
+- UI checks: build with `--features gpui-kit/driver,gpui-kit/driver-in-release` into another `CARGO_TARGET_DIR`, run with `GPUI_KIT_DRIVER=stdin` (or `socket:<path>`), and send `click 150 50`, `click label:Save`, `type text`, `key cmd-a`, `resize 800 600`, `appearance dark`, `screenshot /tmp/x.png`, `quit`. Look at the screenshots, light and dark, down to 800x600.
+- Notifications need a bundle: `dev/bundle.sh` makes `target/Pi Code.app`. The plain binary, or an app under `/tmp`, runs without them. The Dock badge works in the plain binary; in the app it needs the notification permission, asked for at the first notification.
+- `--data-dir <folder>` moves what the app writes (drafts); always pass it with a test server. Nothing is written in tests, which don't set `DataDir`.
+- What costs is drawing: every update draws the window, so the store applies them at most 30 times a second. While it is drawn, macOS keeps over 100 MB of graphics memory for it, returned some seconds after the last frame: nothing may draw an idle window, which is why the caret stops blinking after 5 s. Measure with `ps -o time` and `footprint` on a release build, against `long-stream@1`, with the window in front.
+- gpui-kit is pinned at 1.1.0; its source is in `~/.cargo/registry/src`.
+
+## Phase 1 — usable daily (done)
+
+- Commands: every route the client uses, with the contract's error codes; the conversation on screen is acked as `LiveRegistry.show`, `ack` and `resume` do.
+- Composer: send, steer, queue, stop, Stop & edit; a draft per agent (a session resumed after being closed is another agent, without the draft, as on the web); prompt history; `set_editor_text`; images and files pasted, dropped or picked; completion of slash commands and `@file`.
+- Dialogs with countdowns, the trust prompt, exited agents with stderr and restart, notices, widgets, statuses, the window's title.
+- Model and thinking picker, context meter, session menu (fork, clone, rename, compact, new conversation, restart, close, stop).
+- Sidebar: Needs you, Active and Past, search, project picker, resume, close, the connection.
+- Notifications and the Dock badge on finished, failed and input.
+
+What it leaves out, besides the later phases:
+
+- `/tree` and `/diff` only say that they aren't available (3 and 4). References in the composer aren't coloured or deleted whole, and the PRs a message names don't open (3).
+- A conversation closed elsewhere gives way to the start screen, without the web's "Conversation closed" and Reopen; its session is under Past.
+- During a dialog the transcript can still be scrolled and read; on the web the whole column is inert.
+- One conversation is kept at a time: going back to another one loads its snapshot again.
+- Two instances with the same data folder share the drafts file without reading each other's changes: the last one to write wins.
+- In a window narrower than 960px the context meter shows only the percentage; its stats have the rest.
+
+## Later phases
+
+2. Transcript: turns and grouping, every tool view in `web/src/tools`, images, file references, cost and context.
+3. Review: diffs, file viewer, PR tabs, line comments into the composer.
+4. Navigation: sidebar groups, pins and filters, palette, keyboard (`docs/design/10-keyboard.md`), `/tree`, worktrees, delete.
+5. Finish: themes, settings, outline, signed `.app` with an icon.

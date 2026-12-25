@@ -1,0 +1,212 @@
+//! What the transcript shows, where it stays while it is read, and what is rendered when.
+
+use gpui_kit::{ListOffset, ScrollDelta, ScrollEvent, point, px};
+
+use super::proxy::Proxy;
+use super::recording::Recording;
+use super::*;
+use crate::views::renders::{HEADER, SIDEBAR, TRANSCRIPT};
+
+/// The text shown of the block in the last row.
+fn last_text(store: &Entity<Store>, cx: &mut VisualTestContext) -> Option<String> {
+    store.read_with(cx, |store, cx| {
+        let conversation = store.conversation.as_ref()?;
+        let row = conversation.row(conversation.list.item_count().checked_sub(1)?)?;
+        Some(conversation.view(&row.key)?.read(cx).rendered_text().as_str().to_owned())
+    })
+}
+
+#[gpui::test]
+fn the_end_of_an_answer_that_arrives_with_its_commit_is_shown(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["long-stream@20"]);
+    let id = harness.conversations[0].id();
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, id);
+    send_prompt(&store, cx, id);
+    run_until(&store, cx, |store| store.session().unwrap().live.streaming.is_some());
+    wait(cx, |cx| last_text(&store, cx).is_some_and(|text| text.contains("Server entry point")));
+    assert!(!last_text(&store, cx).unwrap().contains("The change"));
+    // The rest is one batch.
+    harness.wait_for(id, |s| !s.agent.is_streaming);
+    run_until(&store, cx, |store| !is_running(store));
+    let RowKind::Text { text } = store.read_with(cx, |store, _| {
+        let conversation = store.conversation.as_ref().unwrap();
+        conversation.row(conversation.list.item_count() - 1).unwrap().kind.clone()
+    }) else {
+        panic!("not the answer")
+    };
+    let last_words = text.trim_end().rsplit('\n').next().unwrap();
+    let shown = last_text(&store, cx).unwrap();
+    assert!(shown.trim_end().ends_with(last_words), "{shown}");
+}
+
+/// Texts of over 10 KB between short ones.
+fn long_session() -> Recording {
+    let paragraph = "A paragraph that wraps over a few lines of the column the transcript has. ".repeat(6);
+    let long = format!("## Title\n\n{paragraph}\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n\n").repeat(24);
+    let messages = (0..40).map(|ix| match ix % 2 {
+        0 => ("user", format!("Question {ix}")),
+        _ => ("assistant", format!("Answer {ix}\n\n{long}")),
+    });
+    Recording::session(&messages.collect::<Vec<_>>())
+}
+
+/// The first row whose top is in sight, and where that is.
+fn row_in_sight(store: &Entity<Store>, cx: &mut VisualTestContext) -> Option<(usize, f32)> {
+    store.read_with(cx, |store, _| {
+        let list = &store.conversation.as_ref().unwrap().list;
+        let area = list.viewport_bounds();
+        (0..list.item_count()).find_map(|ix| {
+            let top = list.bounds_for_item(ix)?.top();
+            (top >= area.top() && top < area.bottom()).then(|| (ix, f32::from(top)))
+        })
+    })
+}
+
+fn heights(store: &Entity<Store>, cx: &mut VisualTestContext) -> Vec<Option<f32>> {
+    store.read_with(cx, |store, _| {
+        let list = &store.conversation.as_ref().unwrap().list;
+        (0..list.item_count()).map(|ix| Some(list.bounds_for_item(ix)?.size.height.into())).collect()
+    })
+}
+
+/// Draws a frame, before anything in the background gets on.
+fn draw(cx: &mut VisualTestContext) {
+    cx.update(|window, cx| window.render_frame(cx));
+}
+
+#[gpui::test]
+fn what_is_read_stays_in_place_while_long_texts_come_into_sight(cx: &mut TestAppContext) {
+    let recording = long_session();
+    let harness = Harness::start(&[recording.path()]);
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, harness.conversations[0].id());
+    draw(cx);
+    cx.run_until_parked();
+    draw(cx);
+
+    let mut in_sight = 0;
+    for _ in 0..200 {
+        // Within the area drawn ahead.
+        let (position, delta) = (point(px(700.), px(300.)), point(px(0.), px(250.)));
+        cx.update(|window, cx| {
+            let event = ScrollEvent { position, delta: ScrollDelta::Pixels(delta), ..Default::default() };
+            window.dispatch_event(gpui_kit::PlatformInput::Scroll(event), cx);
+            window.render_frame(cx);
+        });
+        let (reading, measured) = (row_in_sight(&store, cx), heights(&store, cx));
+        cx.run_until_parked();
+        draw(cx);
+        if let Some((ix, top)) = reading {
+            assert_eq!(row_in_sight(&store, cx), Some((ix, top)));
+            in_sight += 1;
+        }
+        for (ix, height) in measured.iter().enumerate().filter_map(|(ix, height)| Some((ix, (*height)?))) {
+            assert_eq!(heights(&store, cx)[ix], Some(height), "row {ix}");
+        }
+    }
+    assert!(in_sight > 10, "{in_sight}");
+}
+
+/// Scrolls the row at `ix` to the top.
+fn jump(store: &Entity<Store>, cx: &mut VisualTestContext, ix: usize) {
+    store.update(cx, |store, cx| {
+        let list = &store.conversation.as_ref().unwrap().list;
+        list.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) });
+        cx.notify();
+    });
+    draw(cx);
+    cx.run_until_parked();
+    draw(cx);
+}
+
+#[gpui::test]
+fn a_long_text_jumped_to_gets_its_height(cx: &mut TestAppContext) {
+    let recording = long_session();
+    let harness = Harness::start(&[recording.path(), "history"]);
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, harness.conversations[0].id());
+    draw(cx);
+    let list = store.read_with(cx, |store, _| store.conversation.as_ref().unwrap().list.clone());
+    // The same row first out of sight below another, then at the top.
+    jump(&store, cx, 1);
+    let below = list.bounds_for_item(1).unwrap().size.height;
+    assert!(below > px(3000.), "{below}");
+    jump(&store, cx, 39);
+    jump(&store, cx, 1);
+    assert_eq!(list.bounds_for_item(1).unwrap().size.height, below);
+}
+
+#[gpui::test]
+fn long_texts_are_parsed_ahead_and_released_when_far(cx: &mut TestAppContext) {
+    let long = "A sentence of a long answer.\n\n".repeat(200);
+    let messages = (0..300).map(|ix| match ix {
+        0 | 20 | 299 => ("assistant", long.clone()),
+        _ => ("user", format!("Question {ix}")),
+    });
+    let recording = Recording::session(&messages.collect::<Vec<_>>());
+    let harness = Harness::start(&[recording.path()]);
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, harness.conversations[0].id());
+    let held = |cx: &mut VisualTestContext| {
+        store.read_with(cx, |store, _| {
+            let conversation = store.conversation.as_ref().unwrap();
+            let is_held = |ix: &usize| conversation.view(&conversation.row(*ix).unwrap().key).is_some();
+            (0..300).filter(is_held).collect::<Vec<_>>()
+        })
+    };
+    jump(&store, cx, 1);
+    assert_eq!(held(cx), [0, 20], "out of sight, on both sides");
+    jump(&store, cx, 299);
+    assert_eq!(held(cx), [299]);
+}
+
+#[gpui::test]
+fn a_streamed_answer_renders_only_the_transcript(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["long-stream@4", "short-answer"]);
+    let [id, other] = [0, 1].map(|i| harness.conversations[i].id());
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, id);
+    send_prompt(&store, cx, id);
+    // `wait` would render everything.
+    let wait_for = |cx: &mut VisualTestContext, title| {
+        while !last_text(&store, cx).is_some_and(|text| text.contains(title)) {
+            thread::sleep(Duration::from_millis(5));
+            cx.executor().advance_clock(Duration::from_millis(16));
+            cx.run_until_parked();
+        }
+    };
+    wait_for(cx, "Server entry point");
+    let before = (SIDEBAR.get(), TRANSCRIPT.get());
+    wait_for(cx, "Running it");
+    assert_eq!(SIDEBAR.get(), before.0);
+    assert!(TRANSCRIPT.get() > before.1 + 5);
+    run_until(&store, cx, |store| !is_running(store) && attention(store, id) != "none");
+
+    // An event that changes nothing in the header.
+    let before = (HEADER.get(), TRANSCRIPT.get());
+    store.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+    assert_eq!((HEADER.get(), TRANSCRIPT.get()), (before.0, before.1 + 1));
+
+    // Another conversation's run is the sidebar's alone.
+    let before = (SIDEBAR.get(), TRANSCRIPT.get());
+    send_prompt(&store, cx, other);
+    run_until(&store, cx, |store| attention(store, other) == "finished");
+    assert!(SIDEBAR.get() > before.0);
+    assert_eq!(TRANSCRIPT.get(), before.1);
+}
+
+#[gpui::test]
+fn a_snapshot_that_cannot_be_read_can_be_asked_for_again(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["history"]);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    proxy.garble_snapshots(true);
+    store.update(cx, |store, cx| store.select(harness.conversations[0].id().to_owned(), cx));
+    wait(cx, |cx| shows(cx, "Try again"));
+    proxy.garble_snapshots(false);
+    cx.update(|window, cx| window.click("retry", cx));
+    run_until(&store, cx, |store| store.session().is_some());
+    assert!(!shows(cx, "Try again") && shows(cx, "Message"));
+}

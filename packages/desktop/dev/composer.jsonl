@@ -1,0 +1,34 @@
+{"t":0,"dir":"in","line":{"id":"q1","type":"get_state"}}
+{"t":1,"dir":"out","line":{"id":"q1","type":"response","command":"get_state","success":true,"data":{"model":{"id":"claude-haiku-4-5","name":"Claude Haiku 4.5","api":"anthropic-messages","provider":"anthropic","baseUrl":"https://api.anthropic.com","reasoning":true,"input":["text","image"],"cost":{"input":1,"output":5,"cacheRead":0.1,"cacheWrite":1.25},"contextWindow":200000,"maxTokens":64000},"thinkingLevel":"low","isStreaming":false,"isCompacting":false,"steeringMode":"one-at-a-time","followUpMode":"one-at-a-time","sessionFile":"/tmp/pi-code-desktop/composer.jsonl","sessionId":"composer-session","autoCompactionEnabled":true,"messageCount":0,"pendingMessageCount":0}}}
+{"t":2,"dir":"in","line":{"id":"q2","type":"get_entries"}}
+{"t":3,"dir":"out","line":{"id":"q2","type":"response","command":"get_entries","success":true,"data":{"entries":[],"leafId":null}}}
+{"t":4,"dir":"in","line":{"id":"q3","type":"get_session_stats"}}
+{"t":5,"dir":"out","line":{"id":"q3","type":"response","command":"get_session_stats","success":true,"data":{"sessionFile":"/tmp/pi-code-desktop/composer.jsonl","sessionId":"composer-session","userMessages":0,"assistantMessages":0,"toolCalls":0,"toolResults":0,"totalMessages":0,"tokens":{"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"total":0},"cost":0}}}
+{"t":6,"dir":"in","line":{"id":"q4","type":"get_commands"}}
+{"t":7,"dir":"out","line":{"id":"q4","type":"response","command":"get_commands","success":true,"data":{"commands":[{"name":"mcp-auth","description":"Authenticate an MCP server","source":"extension"},{"name":"skill:review","description":"Review the changes on this branch","source":"skill"},{"name":"commit","description":"Write a commit message","source":"prompt"},{"name":"pi-code-tree","description":"Internal","source":"extension"}]}}}
+{"t":8,"dir":"in","line":{"id":"c5","type":"prompt","message":"Why is the build slow?"}}
+{"t":9,"dir":"out","line":{"id":"c5","type":"response","command":"prompt","success":true}}
+{"t":10,"dir":"out","line":{"type":"agent_start"}}
+{"t":11,"dir":"out","line":{"type":"message_start","message":{"role":"user","content":[{"type":"text","text":"Why is the build slow?"}],"timestamp":1790466700011}}}
+{"t":12,"dir":"out","line":{"type":"message_end","message":{"role":"user","content":[{"type":"text","text":"Why is the build slow?"}],"timestamp":1790466700011}}}
+{"t":13,"dir":"in","line":{"id":"q6","type":"get_entries"}}
+{"t":14,"dir":"out","line":{"id":"q6","type":"response","command":"get_entries","success":true,"data":{"entries":[{"type":"message","id":"e1","parentId":null,"timestamp":"2026-09-26T23:51:40.011Z","message":{"role":"user","content":[{"type":"text","text":"Why is the build slow?"}],"timestamp":1790466700011}}],"leafId":"e1"}}}
+{"t":15,"dir":"in","line":{"id":"c7","type":"prompt","message":"Look at the tests first.","streamingBehavior":"steer"}}
+{"t":16,"dir":"out","line":{"type":"queue_update","steering":["Look at the tests first."],"followUp":[]}}
+{"t":17,"dir":"out","line":{"id":"c7","type":"response","command":"prompt","success":true}}
+{"t":18,"dir":"in","line":{"id":"c8","type":"prompt","message":"Then write it up.","streamingBehavior":"followUp"}}
+{"t":19,"dir":"out","line":{"type":"queue_update","steering":["Look at the tests first."],"followUp":["Then write it up."]}}
+{"t":20,"dir":"out","line":{"id":"c8","type":"response","command":"prompt","success":true}}
+{"t":21,"dir":"in","line":{"id":"c9","type":"clear_queue"}}
+{"t":22,"dir":"out","line":{"type":"queue_update","steering":[],"followUp":[]}}
+{"t":23,"dir":"out","line":{"id":"c9","type":"response","command":"clear_queue","success":true,"data":{"steering":["Look at the tests first."],"followUp":["Then write it up."]}}}
+{"t":24,"dir":"in","line":{"id":"c10","type":"abort"}}
+{"t":25,"dir":"out","line":{"type":"agent_end","messages":[]}}
+{"t":26,"dir":"out","line":{"type":"agent_settled"}}
+{"t":27,"dir":"out","line":{"id":"c10","type":"response","command":"abort","success":true}}
+{"t":28,"dir":"in","line":{"id":"q20","type":"get_last_assistant_text"}}
+{"t":29,"dir":"out","line":{"id":"q20","type":"response","command":"get_last_assistant_text","success":true,"data":{"text":null}}}
+{"t":30,"dir":"in","line":{"id":"c30","type":"clone"}}
+{"t":31,"dir":"out","line":{"id":"c30","type":"response","command":"clone","success":true,"data":{"cancelled":true}}}
+{"t":32,"dir":"in","line":{"id":"c31","type":"new_session"}}
+{"t":33,"dir":"out","line":{"id":"c31","type":"response","command":"new_session","success":true,"data":{"cancelled":false}}}

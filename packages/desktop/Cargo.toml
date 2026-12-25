@@ -1,0 +1,40 @@
+[package]
+name = "pi-code-desktop"
+version = "0.1.0"
+publish = false
+edition = "2024"
+
+[lib]
+name = "pi_code_client"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pi-code-desktop"
+path = "src/main.rs"
+
+[dependencies]
+async-channel = "2"
+base64 = "0.22"
+block2 = "0.6"
+gpui-kit = { version = "=1.1.0", features = [
+  "tree-sitter-bash", "tree-sitter-css", "tree-sitter-diff", "tree-sitter-go", "tree-sitter-html",
+  "tree-sitter-javascript", "tree-sitter-python", "tree-sitter-rust", "tree-sitter-typescript",
+] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "jpeg", "png", "tiff", "webp"] }
+indexmap = { version = "2", features = ["serde"] }
+jiff = "1"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSDockTile", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSBundle", "NSError", "NSString"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNUserNotificationCenter", "block2"] }
+percent-encoding = "2"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+ureq = { version = "2", default-features = false }
+
+[dev-dependencies]
+futures-lite = "2"
+gpui-kit = { version = "=1.1.0", features = ["test-support"] }
+
+[profile.release]
+strip = "symbols"
