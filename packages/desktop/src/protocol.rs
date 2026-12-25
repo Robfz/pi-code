@@ -64,6 +64,17 @@ pub struct Model {
     pub id: String,
     pub provider: String,
     pub name: Option<String>,
+    /// The kinds of content it takes: `text`, `image`.
+    pub input: Vec<String>,
+}
+
+/// A command pi runs when a prompt starts with it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct SlashCommand {
+    pub name: String,
+    pub description: Option<String>,
+    /// `extension`, `skill` or `prompt` (a template).
+    pub source: String,
 }
 
 /// What a `compact` command did.
@@ -166,6 +177,8 @@ pub enum Message {
         #[serde(default)]
         output: String,
         exit_code: Option<i64>,
+        #[serde(default)]
+        exclude_from_context: bool,
     },
     Custom {
         custom_type: String,

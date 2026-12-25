@@ -127,7 +127,7 @@ pub fn push_entry(entry: &Entry, rows: &mut Vec<Row>, results: &mut HashMap<Stri
                 };
                 results.insert(tool_call_id.clone(), outcome);
             }
-            Message::BashExecution { command, output, exit_code } => {
+            Message::BashExecution { command, output, exit_code, .. } => {
                 let failed = exit_code.is_some_and(|code| code != 0);
                 let kind = RowKind::Bash { command: command.clone().into(), output: clip(output), failed };
                 rows.push(Row::new(key.clone(), kind));

@@ -149,6 +149,12 @@ impl Transcript {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often a transcript was rendered in this test.
+    pub static RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// A fenced code block whose fence is longer than any run of backticks in `text`.
 fn fence(language: &str, text: &str) -> String {
     let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
@@ -158,8 +164,10 @@ fn fence(language: &str, text: &str) -> String {
 
 impl Render for Transcript {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        RENDERS.set(RENDERS.get() + 1);
         let this = cx.entity();
-        let area = div().flex_1().min_h_0();
+        let area = div().size_full();
         let Some(conversation) = &self.store.read(cx).conversation else { return area };
         let rows = list(conversation.list.clone(), move |ix, _, cx| this.read(cx).render_row(ix, cx));
         area.vertical_scrollbar(&conversation.list).child(rows.size_full())
