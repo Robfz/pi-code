@@ -237,12 +237,11 @@ mod tests {
         assert_eq!(input.read_with(cx, |input, _| input.tokens().len()), MAX_UNITS);
         // Each caret counts.
         set(&input, cx, "@a.ts:1 #12|");
-        cx.update(|_, cx| input.update(cx, |input, cx| input.set_tokens("@a.ts:1 #12".into(), cx).unwrap()));
         input.update(cx, |input, cx| {
             input.set_tokens("@a.ts:1 #12".into(), cx).unwrap();
             input.add_selection(3..3, cx);
             mark(input, cx);
-            assert_eq!(input.tokens().iter().map(|unit| unit.range()).collect::<Vec<_>>(), [8..11]);
+            assert_eq!((input.tokens().len(), input.tokens()[0].range()), (1, 8..11));
         });
     }
 

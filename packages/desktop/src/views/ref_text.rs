@@ -62,13 +62,13 @@ impl RefText {
             styled.into_any_element().prepaint_as_root(bounds.origin, available, window, cx);
             let sight = window.content_mask().bounds;
             let mut links = Vec::new();
-            for (ix, place) in places(&layout, &refs) {
+            for (nth, (ix, place)) in places(&layout, &refs).into_iter().enumerate() {
                 if !place.intersects(&sight) {
                     continue;
                 }
                 let (refs, store) = (refs.clone(), store.clone());
                 let mut link = div()
-                    .id(("reference", links.len()))
+                    .id(("reference", nth))
                     .test_support()
                     .role(Role::Link)
                     .aria_label(visible(text[refs[ix].0.clone()].to_owned()))

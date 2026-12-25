@@ -12,7 +12,6 @@ use gpui_kit::component::text::{
     MarkdownPlugin,
 };
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::refs::{Ref, find_refs, pr_of_url};
 
@@ -138,6 +137,7 @@ impl MarkdownPlugin for Chips {
             let (ground, radius) =
                 if *is_code { (look.chip, px(8.)) } else { (look.link.opacity(0.12), px(5.)) };
             let chip = div().id(id).test_support().role(Role::Link).h(line).rounded(radius).bg(ground);
+            let chip = chip.font_family(look.mono_font.clone()).text_size(size).line_height(line);
             chip.text_color(look.link).cursor_pointer().hover(|chip| chip.bg(look.link.opacity(0.2)))
         };
         let (store, reference) = (self.store.clone(), reference.clone());
@@ -166,14 +166,10 @@ impl MarkdownPlugin for Chips {
                 })
                 .child(Icon::new(IconName::ExternalLink).size(size * 0.9))
         });
-        let element = h_flex()
-            .gap(size * 0.2)
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_size(size)
-            .line_height(line)
-            .whitespace_nowrap()
-            .child(reference)
-            .when_some(link, |element, link| element.child(link));
+        let element = match link {
+            None => reference.into_any_element(),
+            Some(link) => h_flex().gap(size * 0.2).child(reference).child(link).into_any_element(),
+        };
         Some(InlineElement::new(element).with_baseline(baseline))
     }
 }
