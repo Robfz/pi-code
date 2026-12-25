@@ -9,6 +9,7 @@ use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use pi_code_client::api::Api;
 
 use super::PiCode;
+use crate::place::Place;
 use crate::rows::RowKind;
 use crate::store::Store;
 use harness::Harness;
@@ -21,6 +22,7 @@ mod recording;
 mod composer;
 mod dialogs;
 mod flows;
+mod place;
 mod recent;
 mod selection;
 mod session;
@@ -40,9 +42,10 @@ fn open_window_on(api: Api, cx: &mut TestAppContext) -> (Entity<Store>, &mut Vis
     // Updates come from the client's threads, which the test scheduler doesn't know.
     cx.executor().allow_parking();
     cx.update(super::init);
+    let place = cx.update(|cx| Place::read(api.base(), cx));
     let mut store = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
-        let app = cx.new(|cx| PiCode::new(api, None, window, cx));
+        let app = cx.new(|cx| PiCode::new(api, None, place, window, cx));
         store = Some(app.read(cx).store.clone());
         Root::new(app, window, cx)
     });

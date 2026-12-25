@@ -49,6 +49,8 @@ pub struct Store {
     /// Those left last, the latest at the end. Their events aren't followed: the server replays them
     /// from the session's `seq` when one is opened again.
     recent: Vec<Conversation>,
+    /// The conversation to open if its agent is among those the server lists first.
+    restoring: Option<String>,
     /// What is typed in the composer. An entity of its own: typing changes nothing else.
     pub drafts: Entity<Drafts>,
     client: Client,
@@ -92,6 +94,7 @@ impl Store {
             connection: Connection::Connecting,
             conversation: None,
             recent: Vec::new(),
+            restoring: None,
             drafts,
             client,
             window_active: false,
@@ -141,9 +144,24 @@ impl Store {
 
     /// Opens the agent's conversation, as it was left if that wasn't long ago, and marks it seen.
     pub fn select(&mut self, agent_id: String, cx: &mut Context<Self>) {
-        if self.is_open(&agent_id) {
-            return;
+        self.restoring = None;
+        if !self.is_open(&agent_id) {
+            self.show(agent_id, cx);
+            self.ack();
         }
+    }
+
+    /// Opens the agent's conversation once the server lists it, unless another is opened first.
+    pub fn restore(&mut self, agent_id: Option<String>) {
+        self.restoring = agent_id;
+    }
+
+    /// Whether the conversation to restore, if any, is still to be opened or given up.
+    pub fn is_restoring(&self) -> bool {
+        self.restoring.is_some()
+    }
+
+    fn show(&mut self, agent_id: String, cx: &mut Context<Self>) {
         self.leave();
         if let Some(ix) = self.recent.iter().position(|c| c.agent_id == agent_id) {
             self.reopen(ix);
@@ -152,7 +170,6 @@ impl Store {
         }
         let excess = self.recent.len().saturating_sub(RECENT);
         self.recent.drain(..excess);
-        self.ack();
         cx.notify();
     }
 
@@ -254,6 +271,7 @@ impl Store {
                     transcript_changed |= self.apply_frame(*frame);
                     if is_baseline {
                         self.prune_drafts(cx);
+                        self.finish_restoring(cx);
                     }
                 }
                 Update::Lost { generation } if self.client.is_current_stream(generation) => {
@@ -316,6 +334,17 @@ impl Store {
         self.drafts.update(cx, |drafts, _| {
             drafts.prune(|agent| self.agents.contains_key(agent) || self.is_open(agent));
         });
+    }
+
+    /// Opens the conversation to restore if its agent is listed. The user hasn't seen it while the
+    /// window is inactive: it is acked once that is active.
+    fn finish_restoring(&mut self, cx: &mut Context<Self>) {
+        if let Some(agent_id) = self.restoring.take().filter(|id| self.agents.contains_key(id)) {
+            self.show(agent_id, cx);
+            if self.window_active {
+                self.ack();
+            }
+        }
     }
 
     /// Returns whether the open conversation's transcript changed.
