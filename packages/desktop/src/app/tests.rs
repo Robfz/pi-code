@@ -3,9 +3,9 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gpui_kit::base::Root;
+use gpui_kit::base::{Root, TextSelection};
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
-use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
+use gpui_kit::{AppContext as _, Bounds, Entity, Pixels, Point, TestAppContext, VisualTestContext};
 use pi_code_client::api::Api;
 use pi_code_client::turns::{Step, StepKind};
 
@@ -110,6 +110,23 @@ fn shows(cx: &mut VisualTestContext, label: &str) -> bool {
     cx.update(|window, cx| {
         window.render_frame(cx);
         window.find_all_by_label(label).iter().any(|element| element.visible())
+    })
+}
+
+/// What is selected by dragging the pointer from one place to another.
+fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) -> String {
+    cx.update(|window, cx| {
+        window.drag(from, to, cx);
+        window.render_frame(cx);
+        TextSelection::selected_text(window, cx)
+    })
+}
+
+/// Where the row at `ix` is in the window.
+#[track_caller]
+fn bounds(store: &Entity<Store>, cx: &mut VisualTestContext, ix: usize) -> Bounds<Pixels> {
+    store.read_with(cx, |store, _| {
+        store.conversation.as_ref().unwrap().list.bounds_for_item(ix).expect("the row is in sight")
     })
 }
 

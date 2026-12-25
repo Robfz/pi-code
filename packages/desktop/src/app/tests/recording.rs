@@ -95,7 +95,9 @@ impl Recording {
         let text: String = start.into_iter().chain(lines).map(|line| format!("{line}\n")).collect();
         let name =
             format!("recording-{}-{}.jsonl", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
-        let path = std::env::temp_dir().join(name);
+        let folder = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/target/recordings"));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(name);
         fs::write(&path, text).unwrap();
         Self(path)
     }

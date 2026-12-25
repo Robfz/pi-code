@@ -1,7 +1,8 @@
 /**
  * Starts the e2e server (`e2e/harness/server.ts`, fake pi) in a temp directory with a few
  * conversations, and prints them as one line of JSON: `{ url, conversations: Conversation[] }`.
- * Runs until SIGTERM or SIGINT, then stops the server and removes the directory.
+ * Runs until SIGTERM or SIGINT, then stops the server and removes the directory. With `HARNESS_OF_PARENT`
+ * set, also until its stdin ends, which it does when the process that started it is gone.
  *
  *   node dev/harness.ts [<fixture>[@<speed>] …]      (default: short-answer tool-storm history)
  *
@@ -162,6 +163,7 @@ async function stop(code: number): Promise<void> {
 }
 process.on("SIGTERM", () => void stop(0));
 process.on("SIGINT", () => void stop(0));
+if (process.env.HARNESS_OF_PARENT) process.stdin.on("end", () => void stop(0)).resume();
 
 try {
   const server = await starting;

@@ -51,6 +51,9 @@ impl Harness {
             .arg("dev/harness.ts")
             .args(fixtures)
             .current_dir(env!("CARGO_MANIFEST_DIR"))
+            // Its stdin ends with this process, however that ends.
+            .env("HARNESS_OF_PARENT", "1")
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .expect("node runs");

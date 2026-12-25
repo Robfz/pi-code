@@ -65,24 +65,10 @@ fn toggle(store: &Entity<Store>, cx: &mut VisualTestContext, ix: usize) {
     draw(cx);
 }
 
-fn bounds(store: &Entity<Store>, cx: &mut VisualTestContext, ix: usize) -> gpui_kit::Bounds<Pixels> {
-    store.read_with(cx, |store, _| {
-        store.conversation.as_ref().unwrap().list.bounds_for_item(ix).expect("the row is in sight")
-    })
-}
-
 /// The left edge of the column, and `y` below the top of the row.
 fn at(store: &Entity<Store>, cx: &mut VisualTestContext, ix: usize, x: f32, y: f32) -> Point<Pixels> {
     let row = bounds(store, cx, ix);
     point(row.center().x - px(688. / 2.) + px(x), row.top() + px(y))
-}
-
-fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) -> String {
-    cx.update(|window, cx| {
-        window.drag(from, to, cx);
-        window.render_frame(cx);
-        TextSelection::selected_text(window, cx)
-    })
 }
 
 /// The text of the row, below its line, from corner to corner.

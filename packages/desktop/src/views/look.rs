@@ -35,7 +35,6 @@ pub const MICRO_LINE: Pixels = px(16.);
 const MONO: Pixels = px(12.5);
 
 /// The colour roles.
-#[allow(dead_code, reason = "a palette sets every role, shown yet or not")]
 pub struct Look {
     pub foreground: Hsla,
     /// Verbs and commands.

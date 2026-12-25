@@ -34,8 +34,8 @@ fn read(id: &str) -> Value {
     call(id, "read", json!({ "path": format!("src/{id}.ts") }))
 }
 
-pub fn user(text: &str) -> Value {
-    json!({ "role": "user", "content": text, "timestamp": 1000 })
+pub fn user(content: impl Into<Value>) -> Value {
+    json!({ "role": "user", "content": content.into(), "timestamp": 1000 })
 }
 
 pub fn answer(timestamp: u32, content: Value) -> Value {

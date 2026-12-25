@@ -2,8 +2,7 @@
 
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
-use gpui_kit::base::TextSelection;
-use gpui_kit::{Bounds, MouseButton, Pixels, point, px, size};
+use gpui_kit::{MouseButton, point, px, size};
 use pi_code_client::protocol::GitStatus;
 use pi_code_client::user_message::format_file_block;
 use serde_json::{Value, json};
@@ -11,6 +10,7 @@ use serde_json::{Value, json};
 use super::composer::png;
 use super::recording::Recording;
 use super::transcript::{draw, jump, scroll};
+use super::turns::user;
 use super::*;
 use crate::views::renders::{DOWNLOADED, DOWNLOADS, IMAGES, LINES};
 
@@ -28,31 +28,17 @@ fn open<'a>(
     (harness, store, cx)
 }
 
-fn user(content: impl Into<Value>) -> Value {
-    json!({ "role": "user", "content": content.into() })
-}
-
 fn answer(text: &str) -> Value {
-    json!({ "role": "assistant", "content": [{ "type": "text", "text": text }], "stopReason": "stop" })
-}
-
-fn row(store: &Entity<Store>, cx: &mut VisualTestContext, ix: usize) -> Bounds<Pixels> {
-    store.read_with(cx, |store, _| {
-        store.conversation.as_ref().unwrap().list.bounds_for_item(ix).expect("the row is in sight")
-    })
+    super::turns::answer(2000, json!([super::turns::text(text)]))
 }
 
 /// The text of the rows from `first` to `last`, as it is copied.
 fn copied(store: &Entity<Store>, cx: &mut VisualTestContext, first: usize, last: usize) -> String {
     let half = px(688. / 2.);
-    let (first, last) = (row(store, cx, first), row(store, cx, last));
+    let (first, last) = (bounds(store, cx, first), bounds(store, cx, last));
     let start = point(first.center().x - half, first.top() + px(24.));
     let end = point(last.center().x + half, last.bottom() - px(1.));
-    cx.update(|window, cx| {
-        window.drag(start, end, cx);
-        window.render_frame(cx);
-        TextSelection::selected_text(window, cx).trim_end().to_owned()
-    })
+    drag(cx, start, end).trim_end().to_owned()
 }
 
 #[track_caller]
@@ -77,20 +63,20 @@ fn what_is_attached_opens_under_its_line(cx: &mut TestAppContext) {
     for line in ["/skill:review", "/repo/src/a.ts", "b.md", "#12 Speed up updated · merged"] {
         assert!(shows(cx, line), "{line}");
     }
-    let closed = row(&store, cx, 0);
+    let closed = bounds(&store, cx, 0);
     assert_eq!(copied(&store, cx, 0, 1), "Compare #12 with @a.ts:3\nFine");
 
     click(cx, "b.md");
     assert_eq!(copied(&store, cx, 0, 1), "# B\nCompare #12 with @a.ts:3\nFine");
     click(cx, "b.md");
-    assert_eq!(row(&store, cx, 0), closed);
+    assert_eq!(bounds(&store, cx, 0), closed);
 
     // Of a long one, only what is in sight is drawn, and all of it is copied, without the numbers.
     LINES.set(0);
     click(cx, "/repo/src/a.ts");
     assert!((1..200).contains(&LINES.get()), "{}", LINES.get());
     assert_eq!(copied(&store, cx, 0, 1), format!("{file}Compare #12 with @a.ts:3\nFine"));
-    assert!((px(250.)..px(270.)).contains(&(row(&store, cx, 0).size.height - closed.size.height)));
+    assert!((px(250.)..px(270.)).contains(&(bounds(&store, cx, 0).size.height - closed.size.height)));
     click(cx, "/repo/src/a.ts");
     click(cx, "/skill:review");
     assert_eq!(copied(&store, cx, 0, 1), "Steps\nRead the diff.\n\nCompare #12 with @a.ts:3\nFine");
@@ -104,10 +90,10 @@ fn a_long_skill_scrolls_in_its_box(cx: &mut TestAppContext) {
     let content = (0..400).map(|line| format!("Step {line} of the skill\n\n")).collect::<String>();
     let message = SKILL.replace("# Steps", &content) + "Go";
     let (_harness, store, cx) = open(&[user(message), answer("Fine")], cx);
-    let closed = row(&store, cx, 0).size.height;
+    let closed = bounds(&store, cx, 0).size.height;
     click(cx, "/skill:review");
     draw(cx);
-    let opened = row(&store, cx, 0);
+    let opened = bounds(&store, cx, 0);
     // The box and the space under it.
     assert_eq!(opened.size.height - closed, px(260.));
     let shown = copied(&store, cx, 0, 1);
@@ -144,14 +130,10 @@ fn a_long_message_is_clipped_until_it_is_opened(cx: &mut TestAppContext) {
     jump(&store, cx, 1);
     cx.update(|window, cx| scroll(window, cx, 200.));
     draw(cx);
-    assert_eq!(row(&store, cx, 0).bottom(), row(&store, cx, 1).top());
-    let shown = row(&store, cx, 1).top();
+    assert_eq!(bounds(&store, cx, 0).bottom(), bounds(&store, cx, 1).top());
+    let shown = bounds(&store, cx, 1).top();
     let (from, to) = (point(px(500.), shown - px(60.)), point(px(1200.), shown + px(60.)));
-    let selected = cx.update(|window, cx| {
-        window.drag(from, to, cx);
-        window.render_frame(cx);
-        TextSelection::selected_text(window, cx)
-    });
+    let selected = drag(cx, from, to);
     assert!(selected.lines().count() > 3 && text.contains(&selected), "{selected}");
 
     jump(&store, cx, more.len() + 1);
@@ -254,7 +236,7 @@ fn only_safe_links_can_be_followed(cx: &mut TestAppContext) {
         ["https://a.example/x", "javascript:alert(1)", "file:///etc/hosts", "src/a.ts", "mailto:a@b.example"];
     let text = links.map(|link| format!("[followed]({link})")).join("\n\n");
     let (_harness, store, cx) = open(&[user("Go"), answer(&text)], cx);
-    let top = row(&store, cx, 1);
+    let top = bounds(&store, cx, 1);
     let line = px(24. + 12.8);
     let mut followed = Vec::new();
     for ix in 0..links.len() {
@@ -302,7 +284,7 @@ fn nothing_but_pages_and_mail_opens_from_markdown(cx: &mut TestAppContext) {
         // The message, the answer, its footer.
         let row_ix = ix * 3 + 1;
         jump(&store, cx, row_ix);
-        let row = row(&store, cx, row_ix);
+        let row = bounds(&store, cx, row_ix);
         let mut y = row.top() + px(24.);
         while y < row.bottom() {
             for x in [6., 20., 40.] {

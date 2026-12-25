@@ -1,6 +1,5 @@
 //! Selecting and copying the texts of the transcript.
 
-use gpui_kit::base::TextSelection;
 use gpui_kit::{ListOffset, Pixels, Point, point, px};
 
 use super::recording::Recording;
@@ -29,19 +28,9 @@ fn open_messages<'a>(
 
 /// The start of the first line in the row at `ix`, and the end of the last.
 fn ends(store: &Entity<Store>, cx: &mut VisualTestContext, ix: usize) -> [Point<Pixels>; 2] {
-    let row = store.read_with(cx, |store, _| {
-        store.conversation.as_ref().unwrap().list.bounds_for_item(ix).expect("the row is in sight")
-    });
+    let row = bounds(store, cx, ix);
     let half = px(688. / 2.);
     [point(row.center().x - half, row.top() + px(24.)), point(row.center().x + half, row.bottom() - px(24.))]
-}
-
-fn drag(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>) -> String {
-    cx.update(|window, cx| {
-        window.drag(from, to, cx);
-        window.render_frame(cx);
-        TextSelection::selected_text(window, cx)
-    })
 }
 
 const MESSAGE: &str = "First *line*\n\n  # indented, `not code`\n- last";
