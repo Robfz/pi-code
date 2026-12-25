@@ -37,4 +37,4 @@ futures-lite = "2"
 gpui-kit = { version = "=1.1.0", features = ["test-support"] }
 
 [profile.release]
-strip = "symbols"
+strip = "debuginfo"

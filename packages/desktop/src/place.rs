@@ -8,6 +8,7 @@ use gpui_kit::{
     App, Bounds, Context, Entity, Pixels, PlatformDisplay, Task, Window, WindowBounds, WindowOptions, px,
     size,
 };
+use pi_code_client::log;
 use serde::{Deserialize, Serialize};
 
 use crate::data_dir;
@@ -129,7 +130,7 @@ impl Place {
         if let Some(file) = &self.file
             && let Err(error) = data_dir::write(file, &self.stored)
         {
-            eprintln!("place: {error}");
+            log::error(format_args!("place: {error}"));
         }
     }
 }

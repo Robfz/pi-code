@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use gpui_kit::{App, Context, EventEmitter};
 use pi_code_client::live::EditorText;
+use pi_code_client::log;
 use serde::{Deserialize, Serialize};
 
 use crate::attachments::Attachment;
@@ -227,7 +228,7 @@ impl Drafts {
         if let Some(file) = &self.file
             && let Err(error) = data_dir::write(file, &stored(&self.drafts))
         {
-            eprintln!("drafts: {error}");
+            log::error(format_args!("drafts: {error}"));
         }
     }
 }
