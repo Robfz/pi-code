@@ -2,12 +2,16 @@
 
 mod agent_state;
 mod clock;
+mod context_meter;
 mod dialogs;
 mod dock;
 mod extension_ui;
 mod header;
 mod linkify;
 mod live_status;
+mod model_picker;
+mod session_dialogs;
+mod session_menu;
 mod sidebar;
 mod status;
 mod transcript;

@@ -16,6 +16,7 @@ use harness::Harness;
 mod harness;
 
 mod dialogs;
+mod session;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -40,6 +41,7 @@ fn open_window_on(api: Api, cx: &mut TestAppContext) -> (Entity<Store>, &mut Vis
 }
 
 /// Runs the app until the store is as `expected`.
+#[track_caller]
 fn run_until(store: &Entity<Store>, cx: &mut VisualTestContext, expected: impl Fn(&Store) -> bool) {
     let start = Instant::now();
     loop {

@@ -30,6 +30,16 @@ pub struct AgentInfo {
     pub is_streaming: bool,
     pub attention: String,
     pub started_at: String,
+    pub layout: Option<RepoLayout>,
+}
+
+/// A folder's place in a repository with worktrees.
+#[derive(Clone, Debug, Deserialize)]
+pub struct RepoLayout {
+    /// The repository's folder.
+    pub repo: String,
+    /// `container`, `main` or `worktree`.
+    pub role: String,
 }
 
 /// The project whose resources pi asks to trust.
@@ -75,6 +85,25 @@ pub struct Model {
     pub id: String,
     pub provider: String,
     pub name: Option<String>,
+    /// Has thinking levels.
+    pub reasoning: bool,
+}
+
+/// A user message a session can be forked from.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForkMessage {
+    pub entry_id: String,
+    pub text: String,
+}
+
+/// What a `fork` did, unless an extension cancelled it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ForkResult {
+    pub cancelled: bool,
+    /// The message forked from, which the new session doesn't have.
+    #[serde(default)]
+    pub text: String,
 }
 
 /// What a `compact` command did.
@@ -95,6 +124,49 @@ pub struct SessionState {
     pub session_name: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SessionStats {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_file: Option<String>,
+    pub session_id: String,
+    pub user_messages: u64,
+    pub assistant_messages: u64,
+    pub tool_calls: u64,
+    pub tool_results: u64,
+    pub total_messages: u64,
+    pub tokens: TokenUsage,
+    /// In dollars.
+    pub cost: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_usage: Option<ContextUsage>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TokenUsage {
+    pub input: f64,
+    pub output: f64,
+    pub cache_read: f64,
+    pub cache_write: f64,
+    pub total: f64,
+}
+
+/// `tokens` and `percent` are unknown right after a compaction.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextUsage {
+    pub tokens: Option<f64>,
+    pub context_window: f64,
+    pub percent: Option<f64>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct GitStatus {
+    pub branch: Option<String>,
+    pub dirty: bool,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Transcript {
@@ -103,11 +175,15 @@ pub struct Transcript {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Snapshot {
     pub agent: AgentInfo,
     pub state: Option<SessionState>,
     pub transcript: Transcript,
     pub live: LiveState,
+    pub stats: Option<SessionStats>,
+    /// None outside a git work tree, and until it is first read.
+    pub git_status: Option<GitStatus>,
     pub seq: u64,
 }
 
@@ -165,6 +241,8 @@ pub enum Message {
     ToolResult {
         tool_call_id: String,
         #[serde(default)]
+        tool_name: String,
+        #[serde(default)]
         content: Content,
         #[serde(default)]
         details: Details,
@@ -218,16 +296,28 @@ impl AssistantMessage {
     }
 }
 
-/// The one part of a tool result's `details` that is shown: the patch of an `edit`.
+/// The parts of a tool result's `details` that are shown.
 #[derive(Clone, Debug, Default)]
 pub struct Details {
+    /// Of an `edit`.
     pub patch: Option<String>,
+    /// Of a `spawn`.
+    pub subagent_cost: f64,
+}
+
+/// What the subagents in a tool result's `details` cost so far.
+pub fn subagent_cost(details: &Value) -> f64 {
+    let results = details.get("results").and_then(Value::as_array);
+    let cost = |result: &Value| result.pointer("/usage/cost").and_then(Value::as_f64);
+    // Not `sum`, which starts from -0.
+    results.into_iter().flatten().filter_map(cost).fold(0., |total, cost| total + cost)
 }
 
 impl<'de> Deserialize<'de> for Details {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let patch = Value::deserialize(d)?.get("patch").and_then(Value::as_str).map(str::to_owned);
-        Ok(Self { patch })
+        let details = Value::deserialize(d)?;
+        let patch = details.get("patch").and_then(Value::as_str).map(str::to_owned);
+        Ok(Self { patch, subagent_cost: subagent_cost(&details) })
     }
 }
 
@@ -353,6 +443,12 @@ pub enum ServerEvent {
     },
     State {
         state: SessionState,
+    },
+    Stats {
+        stats: SessionStats,
+    },
+    GitStatus {
+        status: Option<GitStatus>,
     },
     Curator {
         tool_call_id: String,

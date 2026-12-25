@@ -1,12 +1,14 @@
 //! The area under the transcript: a stack of panels, each in its own module, over the status line.
 
-use gpui_kit::component::v_flex;
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 
 use super::agent_state::AgentState;
+use super::context_meter::ContextMeter;
 use super::dialogs::Dialogs;
 use super::extension_ui::{statuses, widgets};
 use super::live_status::LiveStatus;
+use super::model_picker::ModelPicker;
 use super::status::StatusLine;
 use crate::store::Store;
 
@@ -15,6 +17,8 @@ pub struct Dock {
     live_status: Entity<LiveStatus>,
     agent_state: Entity<AgentState>,
     dialogs: Entity<Dialogs>,
+    context_meter: Entity<ContextMeter>,
+    model_picker: Entity<ModelPicker>,
     status: Entity<StatusLine>,
 }
 
@@ -25,6 +29,8 @@ impl Dock {
             live_status: cx.new(|cx| LiveStatus::new(store.clone(), cx)),
             agent_state: cx.new(|cx| AgentState::new(store.clone(), window, cx)),
             dialogs: cx.new(|cx| Dialogs::new(store.clone(), window, cx)),
+            context_meter: cx.new(|cx| ContextMeter::new(store.clone(), cx)),
+            model_picker: cx.new(|cx| ModelPicker::new(store.clone(), cx)),
             status: cx.new(|cx| StatusLine::new(store.clone(), cx)),
             store,
         }
@@ -45,6 +51,13 @@ impl Render for Dock {
             .children(session.and_then(|session| widgets("aboveEditor", session, cx)))
             .children(session.and_then(statuses))
             .child(self.dialogs.clone())
+            .child(
+                h_flex()
+                    .pb_2()
+                    .justify_between()
+                    .child(div().flex_none().child(self.context_meter.clone()))
+                    .child(div().min_w_0().child(self.model_picker.clone())),
+            )
             .children(session.and_then(|session| widgets("belowEditor", session, cx)));
         v_flex()
             .flex_none()

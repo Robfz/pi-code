@@ -117,7 +117,7 @@ pub fn push_entry(entry: &Entry, rows: &mut Vec<Row>, results: &mut HashMap<Stri
                 };
                 rows.push(Row::new(format!("{key}:stop"), RowKind::Error { text: text.into() }));
             }
-            Message::ToolResult { tool_call_id, content, details, is_error, duration_ms } => {
+            Message::ToolResult { tool_call_id, content, details, is_error, duration_ms, .. } => {
                 let outcome = ToolOutcome {
                     status: if *is_error { ToolStatus::Error } else { ToolStatus::Done },
                     output: clip(&content.text()),

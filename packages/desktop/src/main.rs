@@ -7,7 +7,9 @@ extern crate gpui_kit as gpui;
 mod ansi;
 mod app;
 mod conversation;
+mod format;
 mod rows;
+mod session_actions;
 mod store;
 mod views;
 

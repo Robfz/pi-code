@@ -112,6 +112,30 @@ fn compact() {
 }
 
 #[test]
+fn stats_fork_and_clone() {
+    let harness = Harness::start(&["dev/session.jsonl"]);
+    let (api, id) = (&harness.api, harness.conversations[0].id());
+    let stats = block_on(api.session_stats(id)).unwrap();
+    assert_eq!((stats.user_messages, stats.cost), (2, 1.284));
+    let snapshot = harness.snapshot(id);
+    assert_eq!(snapshot.stats.unwrap().context_usage.unwrap().percent, Some(42.1));
+    assert!(harness.wait_for(id, |s| s.git_status.is_some()).git_status.unwrap().branch.is_some());
+
+    let messages = block_on(api.fork_messages(id)).unwrap();
+    let last = messages.last().unwrap();
+    let fork = block_on(api.fork(id, &last.entry_id)).unwrap();
+    assert!(!fork.cancelled);
+    assert_eq!(fork.text, last.text);
+    let forked = harness.snapshot(id);
+    assert!(forked.agent.session_file.unwrap().ends_with("/forked.jsonl"));
+    assert_eq!(forked.transcript.leaf_id.as_deref(), Some("a1"));
+
+    assert!(!block_on(api.clone_session(id)).unwrap());
+    assert!(harness.snapshot(id).agent.session_file.unwrap().ends_with("/cloned.jsonl"));
+    assert_eq!(refusal(block_on(api.clone_session(id))), (502, "pi_error".into()));
+}
+
+#[test]
 fn dialogs() {
     let harness = Harness::start(&["extension-dialog"]);
     let (api, conversation) = (&harness.api, &harness.conversations[0]);

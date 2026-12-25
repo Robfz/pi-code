@@ -1,0 +1,339 @@
+//! The dialogs of the open conversation's session: rename, compact, fork and stats.
+
+use std::cell::OnceCell;
+use std::rc::Rc;
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::description_list::DescriptionList;
+use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::*;
+use pi_code_client::protocol::{ForkMessage, SessionStats};
+
+use crate::format;
+use crate::session_actions::SessionActions;
+use crate::store::Store;
+
+/// The body of a dialog.
+trait Body: Render {
+    /// Enter, where the focused control has no use for it.
+    fn confirm(&mut self, _: &mut Window, _: &mut Context<Self>) {}
+}
+
+/// Opens the dialog that `build` makes for the conversation on screen. It closes when that
+/// conversation leaves the screen.
+fn open<V: Body>(
+    store: &Entity<Store>,
+    title: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+    build: impl FnOnce(SessionActions, &mut Window, &mut Context<V>) -> V,
+) {
+    let Some(session) = store.read(cx).session() else { return };
+    let agent_id = session.agent.id.clone();
+    let actions = SessionActions { store: store.clone(), agent_id: agent_id.clone() };
+    let body = cx.new(|cx| build(actions, window, cx));
+    let watch = Rc::new(OnceCell::new());
+    // Held by the dialog, so the store is observed as long as it is open.
+    let held = watch.clone();
+    let id = window.open_dialog(cx, move |dialog, _, _| {
+        let _ = &held;
+        let confirmed = body.clone();
+        dialog.title(title).child(body.clone()).on_ok(move |_, window, cx| {
+            confirmed.update(cx, |body, cx| body.confirm(window, cx));
+            false
+        })
+    });
+    let subscription = window.observe(store, cx, move |store, window, cx| {
+        if !store.read(cx).is_open(&agent_id) {
+            window.close_dialog_by_id(id, cx);
+        }
+    });
+    let _ = watch.set(subscription);
+}
+
+/// Closes the dialog once `action` took effect; until then, or when it failed, the dialog stays.
+/// The action goes on if the user closes the dialog first.
+fn close_after<V: 'static>(
+    action: Task<bool>,
+    window: &Window,
+    cx: &mut Context<V>,
+    set_busy: fn(&mut V, bool),
+) {
+    cx.spawn_in(window, async move |this, cx| {
+        let done = action.await;
+        let _ = this.update_in(cx, |this, window, cx| {
+            set_busy(this, false);
+            cx.notify();
+            if done {
+                window.close_dialog(cx);
+            }
+        });
+    })
+    .detach();
+}
+
+fn description(text: &'static str, cx: &App) -> Div {
+    div().text_sm().text_color(cx.theme().muted_foreground).child(text)
+}
+
+fn loading() -> Div {
+    h_flex().gap_2().text_sm().child(Spinner::new().small()).child("Loading…")
+}
+
+fn error(message: &SharedString, cx: &App) -> Div {
+    div().text_sm().text_color(cx.theme().danger).child(message.clone())
+}
+
+fn footer(busy: bool, confirm: Button) -> DialogFooter {
+    let cancel = Button::new("cancel").ghost().label("Cancel").disabled(busy);
+    DialogFooter::new()
+        .child(cancel.on_click(|_, window, cx| window.close_dialog(cx)))
+        .child(confirm.primary())
+}
+
+// ---------------------------------------------------------------------------
+// Rename
+
+pub fn open_rename(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
+    let name = store.read(cx).session().and_then(|s| s.agent.session_name.clone()).unwrap_or_default();
+    open(store, "Rename session", window, cx, |actions, window, cx| Rename::new(actions, name, window, cx));
+}
+
+struct Rename {
+    actions: SessionActions,
+    name: Entity<InputState>,
+    busy: bool,
+}
+
+impl Rename {
+    fn new(actions: SessionActions, name: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let name = cx.new(|cx| InputState::new(window, cx).default_value(name));
+        cx.subscribe(&name, |_, _, event, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        })
+        .detach();
+        Self { actions, name, busy: false }
+    }
+}
+
+impl Body for Rename {
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.name.read(cx).value();
+        let name = name.trim();
+        if name.is_empty() || self.busy {
+            return;
+        }
+        self.busy = true;
+        cx.notify();
+        close_after(self.actions.rename(name, window, cx), window, cx, |this, busy| this.busy = busy);
+    }
+}
+
+impl Render for Rename {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let blank = self.name.read(cx).value().trim().is_empty();
+        let save = Button::new("save").label("Save").disabled(blank || self.busy);
+        v_flex().gap_4().child(Input::new(&self.name).id("session-name").aria_label("Session name")).child(
+            footer(self.busy, save.on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx)))),
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Compact
+
+pub fn open_compact(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
+    open(store, "Compact context", window, cx, |actions, window, cx| {
+        let placeholder = "Instructions for the summary (optional)";
+        let instructions = cx.new(|cx| TextareaState::new(window, cx).placeholder(placeholder).rows(4));
+        Compact { actions, instructions, busy: false }
+    });
+}
+
+struct Compact {
+    actions: SessionActions,
+    instructions: Entity<TextareaState>,
+    busy: bool,
+}
+
+impl Body for Compact {
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        cx.notify();
+        let instructions = self.instructions.read(cx).value();
+        let action = self.actions.compact(&instructions, window, cx);
+        close_after(action, window, cx, |this, busy| this.busy = busy);
+    }
+}
+
+impl Render for Compact {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let compact = Button::new("compact").label("Compact").loading(self.busy);
+        v_flex()
+            .gap_4()
+            .child(description("Summarizes the conversation so far to free up context.", cx))
+            .child(Textarea::new(&self.instructions).aria_label("Instructions (optional)"))
+            .child(footer(
+                self.busy,
+                compact.on_click(cx.listener(|this, _, window, cx| this.confirm(window, cx))),
+            ))
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Fork
+
+pub fn open_fork(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
+    open(store, "Fork from a message", window, cx, |actions, _, cx| {
+        let request = actions.api(cx).fork_messages(&actions.agent_id);
+        cx.spawn(async move |this: WeakEntity<Fork>, cx| {
+            let messages = request.await;
+            let _ = this.update(cx, |this, cx| {
+                this.messages = Some(messages.map_err(|error| error.to_string().into()));
+                cx.notify();
+            });
+        })
+        .detach();
+        Fork { actions, messages: None, busy: false }
+    });
+}
+
+struct Fork {
+    actions: SessionActions,
+    /// None while they load.
+    messages: Option<Result<Vec<ForkMessage>, SharedString>>,
+    busy: bool,
+}
+
+impl Body for Fork {}
+
+impl Fork {
+    fn render_message(&self, message: &ForkMessage, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let entry = message.entry_id.clone();
+        Button::new(SharedString::from(entry.clone()))
+            .outline()
+            .disabled(self.busy)
+            .accessibility_label(message.text.clone())
+            .h_auto()
+            .w_full()
+            .justify_start()
+            .py_2()
+            .child(div().w_full().min_w_0().text_left().line_clamp(3).child(message.text.clone()))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.busy = true;
+                cx.notify();
+                close_after(this.actions.fork(&entry, window, cx), window, cx, |this, busy| this.busy = busy);
+            }))
+    }
+}
+
+impl Render for Fork {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let about = "Starts a new session from before the chosen message; its text goes into the composer.";
+        let body = v_flex().gap_2().child(description(about, cx).pb_2());
+        match &self.messages {
+            None => body.child(loading()),
+            Some(Err(message)) => body.child(error(message, cx)),
+            Some(Ok(messages)) if messages.is_empty() => {
+                body.child(description("No messages to fork from.", cx))
+            }
+            Some(Ok(messages)) => {
+                body.children(messages.iter().rev().map(|message| self.render_message(message, cx)))
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Stats
+
+pub fn open_stats(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
+    let known = store.read(cx).session().and_then(|s| s.stats.clone());
+    open(store, "Session", window, cx, |actions, _, cx| {
+        let request = actions.api(cx).session_stats(&actions.agent_id);
+        cx.spawn(async move |this: WeakEntity<Stats>, cx| {
+            let stats = request.await;
+            let _ = this.update(cx, |this, cx| {
+                match stats {
+                    Ok(stats) => this.stats = Some(stats),
+                    Err(error) => this.error = Some(error.to_string().into()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        Stats { stats: known, error: None }
+    });
+}
+
+struct Stats {
+    /// The last ones known until the current ones arrive.
+    stats: Option<SessionStats>,
+    error: Option<SharedString>,
+}
+
+impl Body for Stats {
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        window.close_dialog(cx);
+    }
+}
+
+fn stats_rows(stats: &SessionStats) -> Vec<(&'static str, String)> {
+    let tokens = &stats.tokens;
+    let count = format::tokens;
+    let mut rows = vec![
+        ("Session id", stats.session_id.clone()),
+        (
+            "Messages",
+            format!(
+                "{} user · {} assistant · {} total",
+                stats.user_messages, stats.assistant_messages, stats.total_messages
+            ),
+        ),
+        ("Tool calls", format!("{} ({} results)", stats.tool_calls, stats.tool_results)),
+        ("Tokens", format!("{} in · {} out", count(tokens.input), count(tokens.output))),
+        ("Cache", format!("{} read · {} write", count(tokens.cache_read), count(tokens.cache_write))),
+        ("Total tokens", count(tokens.total)),
+        ("Cost", format::cost(stats.cost)),
+    ];
+    if let Some(file) = &stats.session_file {
+        rows.insert(0, ("File", file.clone()));
+    }
+    if let Some(usage) = &stats.context_usage {
+        let window = count(usage.context_window);
+        let context = match (usage.tokens, usage.percent) {
+            (Some(tokens), Some(percent)) => {
+                format!("{} / {window} ({}%)", count(tokens), percent.round())
+            }
+            _ => format!("? / {window}"),
+        };
+        rows.push(("Context", context));
+    }
+    rows
+}
+
+impl Render for Stats {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = div().text_sm();
+        match (&self.stats, &self.error) {
+            (Some(stats), _) => {
+                let mono = cx.theme().mono_font_family.clone();
+                let list = DescriptionList::horizontal().columns(1).bordered(false).label_width(px(110.));
+                body.child(stats_rows(stats).into_iter().fold(list, |list, (label, value)| {
+                    let value = div().font_family(mono.clone()).text_xs().child(value);
+                    list.item(label, value.into_any_element(), 1)
+                }))
+            }
+            (None, Some(message)) => body.child(error(message, cx)),
+            (None, None) => body.child(loading()),
+        }
+    }
+}

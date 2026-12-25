@@ -14,6 +14,7 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 - `rows.rs`: transcript → list rows. A block keeps its key from streaming to committed, so its view and height survive the commit.
 - `store.rs`: the `Store` entity: agents, sessions, branches, connection, open conversation, and acks. Views hold it, observe it, and send commands through `store.api`.
 - `conversation.rs`: the open conversation's session, rows and list. The list is told exactly which rows changed; never reset it on an event.
+- `session_actions.rs`: what the session menu, its dialogs and the model picker do to a session, with errors as notifications. A fork's text reaches the composer as the store's `ReplaceDraft` event.
 - `views/`: `sidebar`, `header`, `transcript`, `dock` (the panels under the transcript, over the `status` line), each an entity. `app.rs` only composes them.
 - Look: the web client's layout and colours with gpui-kit's controls.
 
@@ -45,7 +46,7 @@ In order. D1 and D2 come first and alone; D3–D6 are independent of each other.
 - Source: `features/conversation/dialogs/`, `agent-state.tsx`, `extension-ui.tsx`.
 - Done when: the `extension-dialog` fixture can be answered, and an expired dialog goes away.
 
-### D4 — Model and thinking pickers, session menu
+### D4 — Model and thinking pickers, session menu (done)
 - Source: `model-picker.tsx`, `session-menu-items.ts`, `session-actions.ts`, `context-meter.tsx`.
 
 ### D5 — New and past sessions
