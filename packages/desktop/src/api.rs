@@ -27,6 +27,8 @@ pub const RPC_BODY_LIMIT: usize = 25 * 1024 * 1024;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const GET_TIMEOUT: Duration = Duration::from_secs(30);
+/// The most that is set aside for a body on the word of its headers.
+const MAX_CAPACITY: usize = 64 << 20;
 
 /// JavaScript's `encodeURIComponent`.
 const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
@@ -171,7 +173,9 @@ fn message_command(kind: &str, message: &str, images: &[Image]) -> Value {
 }
 
 fn read_body(response: ureq::Response) -> io::Result<Vec<u8>> {
-    let mut body = Vec::new();
+    // Of its size from the start: macOS keeps the blocks that a growing one leaves, each of megabytes.
+    let length = response.header("Content-Length").and_then(|length| length.parse().ok());
+    let mut body = Vec::with_capacity(length.unwrap_or(0).min(MAX_CAPACITY));
     response.into_reader().read_to_end(&mut body)?;
     Ok(body)
 }

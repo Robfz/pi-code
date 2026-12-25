@@ -13,9 +13,9 @@ use pi_code_client::paths::{cwd_relative, split_path};
 use pi_code_client::turns::{CallStatus, FileCounts};
 use serde_json::Value;
 
-use super::builtin::lines::Lines;
 use super::builtin::{error, note_body};
 use super::{Body, Target, ToolCall, ToolLabel, ToolRenderer, plural};
+use crate::views::lines::Lines;
 use crate::views::look::{ICON, INSET, LABEL_COLUMN, LEAD_GAP, Look, META, MICRO, ROW};
 use crate::views::{body_card, hoverable};
 

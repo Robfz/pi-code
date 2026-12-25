@@ -7,6 +7,9 @@ use super::recording::Recording;
 use super::*;
 use crate::views::renders::{HEADER, SIDEBAR, TRANSCRIPT};
 
+/// An event with more of an answer's text.
+const WORD: &str = "\"text_delta\"";
+
 /// What is shown of the last text.
 fn last_text(store: &Entity<Store>, cx: &mut VisualTestContext) -> Option<String> {
     store.read_with(cx, |store, cx| {
@@ -19,14 +22,19 @@ fn last_text(store: &Entity<Store>, cx: &mut VisualTestContext) -> Option<String
 #[gpui::test]
 fn the_end_of_an_answer_that_arrives_with_its_commit_is_shown(cx: &mut TestAppContext) {
     let harness = Harness::start(&["long-stream@20"]);
+    let proxy = Proxy::new(&harness);
     let id = harness.conversations[0].id();
-    let (store, cx) = open_window(&harness, cx);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
     select(&store, cx, id);
+    proxy.stall_after(Some(WORD));
     send_prompt(&store, cx, id);
-    run_until(&store, cx, |store| store.session().unwrap().live.streaming.is_some());
-    wait(cx, |cx| last_text(&store, cx).is_some_and(|text| text.contains("Server entry point")));
+    wait(cx, |cx| {
+        proxy.let_through();
+        last_text(&store, cx).is_some_and(|text| text.contains("Server entry point"))
+    });
     assert!(!last_text(&store, cx).unwrap().contains("The change"));
     // The rest is one batch.
+    proxy.stall_after(None);
     harness.wait_for(id, |s| !s.agent.is_streaming);
     run_until(&store, cx, |store| !is_running(store));
     let stats = store
@@ -166,38 +174,51 @@ fn long_texts_are_parsed_ahead_and_released_when_far(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_streamed_answer_renders_only_the_transcript(cx: &mut TestAppContext) {
-    let harness = Harness::start(&["long-stream@4", "short-answer"]);
+    let harness = Harness::start(&["long-stream@20", "short-answer"]);
+    let proxy = Proxy::new(&harness);
     let [id, other] = [0, 1].map(|i| harness.conversations[i].id());
-    let (store, cx) = open_window(&harness, cx);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
     select(&store, cx, id);
+    proxy.stall_after(Some(WORD));
     send_prompt(&store, cx, id);
-    // `wait` would render everything.
-    let wait_for = |cx: &mut VisualTestContext, title| {
-        while !last_text(&store, cx).is_some_and(|text| text.contains(title)) {
-            thread::sleep(Duration::from_millis(5));
-            cx.executor().advance_clock(Duration::from_millis(16));
-            cx.run_until_parked();
-        }
-    };
-    wait_for(cx, "Server entry point");
+    run_until(&store, cx, |store| {
+        store.session().unwrap().live.streaming.is_some() && attention(store, id) == "none"
+    });
+    // What comes besides the text, such as that the agent runs, was before the first word.
+    let seq = |store: &Store| store.session().unwrap().seq;
     let before = (SIDEBAR.get(), TRANSCRIPT.get());
-    wait_for(cx, "Running it");
+    for _ in 0..10 {
+        let shown = store.read_with(cx, |store, _| seq(store));
+        proxy.let_through();
+        run_until(&store, cx, |store| seq(store) > shown);
+    }
     assert_eq!(SIDEBAR.get(), before.0);
-    assert!(TRANSCRIPT.get() > before.1 + 5);
+    assert!(TRANSCRIPT.get() >= before.1 + 10);
+    proxy.stall_after(None);
     run_until(&store, cx, |store| !is_running(store) && attention(store, id) != "none");
 
-    // An event that changes nothing in the header.
-    let before = (HEADER.get(), TRANSCRIPT.get());
-    store.update(cx, |_, cx| cx.notify());
-    cx.run_until_parked();
-    assert_eq!((HEADER.get(), TRANSCRIPT.get()), (before.0, before.1 + 1));
+    // An event that changes nothing in the header. The server can have more to say meanwhile, here and
+    // below, so what comes in the way of one attempt is left out.
+    wait(cx, |cx| {
+        let before = (HEADER.get(), TRANSCRIPT.get());
+        store.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        (HEADER.get(), TRANSCRIPT.get()) == (before.0, before.1 + 1)
+    });
 
     // Another conversation's run is the sidebar's alone.
-    let before = (SIDEBAR.get(), TRANSCRIPT.get());
-    send_prompt(&store, cx, other);
-    run_until(&store, cx, |store| attention(store, other) == "finished");
-    assert!(SIDEBAR.get() > before.0);
-    assert_eq!(TRANSCRIPT.get(), before.1);
+    let start = Instant::now();
+    loop {
+        let before = (SIDEBAR.get(), TRANSCRIPT.get());
+        let entries = harness.snapshot(other).transcript.entries.len();
+        send_prompt(&store, cx, other);
+        harness.wait_for(other, |s| !s.agent.is_streaming && s.transcript.entries.len() > entries);
+        run_until(&store, cx, |store| attention(store, other) == "finished" && SIDEBAR.get() > before.0);
+        if TRANSCRIPT.get() == before.1 {
+            break;
+        }
+        assert!(start.elapsed() < TIMEOUT, "timed out");
+    }
 }
 
 #[gpui::test]
@@ -226,36 +247,55 @@ fn the_rows_are_in_the_composers_column(cx: &mut TestAppContext) {
 const JUMP: &str = "Jump to latest";
 const JUMP_TO_NEWS: &str = "Jump to latest: new below";
 
-/// Sends a prompt answered at length, and waits until the answer fills the window.
-fn stream_past_the_window(store: &Entity<Store>, cx: &mut VisualTestContext, id: &str) -> ListState {
+/// Sends a prompt answered at length, and waits until the answer fills the window. No more comes then but
+/// what the proxy lets through.
+fn stream_past_the_window(
+    store: &Entity<Store>,
+    cx: &mut VisualTestContext,
+    id: &str,
+    proxy: &Proxy,
+) -> ListState {
     select(store, cx, id);
+    proxy.stall_after(Some(WORD));
     send_prompt(store, cx, id);
     let list = store.read_with(cx, |store, _| store.conversation.as_ref().unwrap().list.clone());
-    wait(cx, |_| list.max_offset_for_scrollbar().y > px(500.));
+    wait(cx, |_| {
+        proxy.let_through();
+        list.max_offset_for_scrollbar().y > px(500.)
+    });
     list
 }
 
 #[gpui::test]
 fn a_button_leads_back_to_the_end(cx: &mut TestAppContext) {
-    let harness = Harness::start(&["long-stream@4"]);
-    let (store, cx) = open_window(&harness, cx);
-    let list = stream_past_the_window(&store, cx, harness.conversations[0].id());
+    let harness = Harness::start(&["long-stream@20"]);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    let list = stream_past_the_window(&store, cx, harness.conversations[0].id(), &proxy);
     assert!(!shows(cx, JUMP) && !shows(cx, JUMP_TO_NEWS));
 
     cx.update(|window, cx| scroll(window, cx, 300.));
     assert!(shows(cx, JUMP));
     let place = list.logical_scroll_top();
-    wait(cx, |cx| shows(cx, JUMP_TO_NEWS));
+    wait(cx, |cx| {
+        proxy.let_through();
+        shows(cx, JUMP_TO_NEWS)
+    });
     assert_eq!(list.logical_scroll_top(), place);
 
+    proxy.stall_after(None);
     run_until(&store, cx, |store| !is_running(store));
     draw(cx);
-    cx.run_until_parked();
-    let rendered = TRANSCRIPT.get();
     let button = cx.update(|window, _| window.find("jump-to-end").bounds().center());
-    cx.simulate_mouse_move(button, None, Default::default());
-    cx.run_until_parked();
-    assert_eq!(TRANSCRIPT.get(), rendered, "the button's changes are its own");
+    // The button's changes are its own. The server can have more to say meanwhile.
+    wait(cx, |cx| {
+        cx.simulate_mouse_move(point(px(0.), px(0.)), None, Default::default());
+        cx.run_until_parked();
+        let rendered = TRANSCRIPT.get();
+        cx.simulate_mouse_move(button, None, Default::default());
+        cx.run_until_parked();
+        TRANSCRIPT.get() == rendered
+    });
 
     cx.simulate_click(button, Default::default());
     assert!(!shows(cx, JUMP_TO_NEWS) && list.is_following_tail());
@@ -268,12 +308,16 @@ fn a_button_leads_back_to_the_end(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn scrolling_down_close_to_the_end_follows_it_and_scrolling_up_never_does(cx: &mut TestAppContext) {
-    let harness = Harness::start(&["long-stream@4"]);
-    let (store, cx) = open_window(&harness, cx);
-    let list = stream_past_the_window(&store, cx, harness.conversations[0].id());
+    let harness = Harness::start(&["long-stream@20"]);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    let list = stream_past_the_window(&store, cx, harness.conversations[0].id(), &proxy);
     cx.update(|window, cx| scroll(window, cx, 20.));
     assert!(shows(cx, JUMP));
-    wait(cx, |cx| shows(cx, JUMP_TO_NEWS));
+    wait(cx, |cx| {
+        proxy.let_through();
+        shows(cx, JUMP_TO_NEWS)
+    });
 
     cx.update(|window, cx| {
         list.set_follow_mode(FollowMode::Tail);
@@ -285,7 +329,10 @@ fn scrolling_down_close_to_the_end_follows_it_and_scrolling_up_never_does(cx: &m
     });
     // Stays where it is until there is more to show.
     assert!(!list.is_following_tail() && !shows(cx, JUMP));
-    wait(cx, |_| list.is_following_tail());
+    wait(cx, |_| {
+        proxy.let_through();
+        list.is_following_tail()
+    });
 }
 
 #[gpui::test]

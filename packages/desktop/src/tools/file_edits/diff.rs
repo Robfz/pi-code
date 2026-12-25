@@ -7,8 +7,8 @@ use std::rc::Rc;
 use pi_code_client::patch::{PatchLine, patch_lines};
 use pi_code_client::turns::FileCounts;
 
-use crate::tools::builtin::lines::{Change, Diff, Lines, Mark};
 use crate::tools::plural;
+use crate::views::lines::{Change, Diff, Lines, Mark};
 
 /// Longer lines aren't compared, in bytes.
 const MAX_COMPARED: usize = 1000;

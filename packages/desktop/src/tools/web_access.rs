@@ -1,7 +1,6 @@
 //! The web tools: `web_search`, `source_check`, `fetch_content` and `get_search_content`.
 
 mod links;
-mod scrolled;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::v_flex;
@@ -9,14 +8,13 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::Value;
 
-use super::parts::{MAX_IMAGE, note, output_block, section};
+use super::parts::{MAX_IMAGE, failure, markdown_box, note, section};
 use super::{Body, NamedText, Target, ToolCall, ToolLabel, ToolRenderer, plural, strings, truncate};
 use crate::views::images::images;
 use crate::views::look::{Look, MICRO, MICRO_LINE};
 use crate::views::{body_card, selectable};
 pub use links::{is_web_url, review};
 use links::{link, listed_sources, source_list, sources_in_text};
-pub use scrolled::scrolled_markdown;
 
 const MAX_TARGET: usize = 120;
 
@@ -79,19 +77,13 @@ fn progress(call: &ToolCall, cx: &App) -> Option<Div> {
     call.status.is_active().then(|| note(text, cx))
 }
 
-fn error(call: &ToolCall, body: &Body, cx: &App) -> impl IntoElement + use<> {
-    let text = call.result.as_ref().map(|result| result.content.text()).unwrap_or_default();
-    let text = if text.is_empty() { "Failed (no output)" } else { &*text };
-    output_block(body.id("error"), text, true, cx)
-}
-
 fn review_of(call: &ToolCall, body: &Body, cx: &App) -> Option<Div> {
     call.curator_url.as_ref().map(|url| review(body.id("review"), url, cx))
 }
 
 /// The whole text of a result under a title that opens it.
 fn whole_text(title: &'static str, text: SharedString, body: &Body, cx: &mut App) -> Div {
-    section(body, ALL_RESULTS, title, false, cx, |cx| scrolled_markdown(RESULTS, text, MAX_RESULTS, body, cx))
+    section(body, ALL_RESULTS, title, false, cx, |cx| markdown_box(RESULTS, text, MAX_RESULTS, body, cx))
 }
 
 fn queries(call: &ToolCall) -> Vec<&str> {
@@ -174,7 +166,7 @@ impl ToolRenderer for WebSearch {
             return card(parts.children(progress(call, cx)).children(review), cx);
         }
         let Some((text, details)) = found(call) else {
-            return card(v_flex().gap_2().children(review).child(error(call, body, cx)), cx);
+            return card(v_flex().gap_2().children(review).child(failure(call, body, cx)), cx);
         };
         let parts = v_flex().gap_3().children(review).children(query_list(call, body, cx));
         let summary = shared(&details["summary"]["text"]);
@@ -230,7 +222,9 @@ impl ToolRenderer for SourceCheck {
         if call.result.is_none() {
             return card(v_flex().gap_2().children(progress(call, cx)).children(review), cx);
         }
-        let Some((text, details)) = found(call) else { return card(div().child(error(call, body, cx)), cx) };
+        let Some((text, details)) = found(call) else {
+            return card(div().child(failure(call, body, cx)), cx);
+        };
         let artifact = &details["artifact"];
         let summary = shared(&artifact["summary"]).map(|summary| body.markdown(SUMMARY, summary, cx));
         let sources = body.keep("sources", cx, |_| {
@@ -274,10 +268,10 @@ fn content_body(
     let links = (!urls.is_empty()).then(|| v_flex().gap_0p5().children(links));
     let parts = v_flex().gap_2().children(links);
     let Some(result) = &call.result else { return card(parts.children(progress(call, cx)), cx) };
-    let Some((text, details)) = found(call) else { return card(parts.child(error(call, body, cx)), cx) };
+    let Some((text, details)) = found(call) else { return card(parts.child(failure(call, body, cx)), cx) };
     let is_cut = details["truncated"] == true;
     let images = images(body, &result.content, MAX_IMAGE, window, cx);
-    let text = (!text.is_empty()).then(|| scrolled_markdown(CONTENT, text, MAX_CONTENT, body, cx));
+    let text = (!text.is_empty()).then(|| markdown_box(CONTENT, text, MAX_CONTENT, body, cx));
     let parts = parts.children(images).children(text);
     card(parts.when(is_cut, |parts| parts.child(note("Content truncated", cx))), cx)
 }

@@ -7,10 +7,11 @@ use pi_code_client::turns::Thinking;
 
 use super::RowContext;
 use crate::format;
+use crate::views::StepLine;
+use crate::views::lines::Lines;
 use crate::views::look::{INSET, LABEL_COLUMN, Look, STEP, STEP_LINE};
-use crate::views::{StepLine, selectable};
 
-pub fn render(row: &RowContext, thinking: &Thinking, cx: &App) -> AnyElement {
+pub fn render(row: &RowContext, thinking: &Thinking, cx: &mut App) -> AnyElement {
     let look = Look::of(cx);
     let verb = |verb: &'static str, color: Hsla| {
         div().flex_none().font_weight(FontWeight::MEDIUM).text_color(color).child(verb)
@@ -35,8 +36,8 @@ pub fn render(row: &RowContext, thinking: &Thinking, cx: &App) -> AnyElement {
     };
     let under = div().pl(LABEL_COLUMN).text_size(STEP).line_height(STEP_LINE);
     let under = if row.is_open() {
-        let text = thinking.text.trim().to_owned().into();
-        Some(under.pr_10().pb_2().text_color(look.muted).child(selectable(&row.body.id("text"), &text)))
+        let text = row.body.keep("text", cx, |_| Lines::plain(thinking.text.trim().to_owned()));
+        Some(under.pr_10().pb_2().text_color(look.muted).child(text.view(row.body.id("text"), None)))
     } else {
         let latest = thinking.text.lines().rev().map(str::trim).find(|line| !line.is_empty());
         let latest = latest.filter(|_| thinking.live).map(|line| line.to_owned());

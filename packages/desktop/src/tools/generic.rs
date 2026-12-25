@@ -7,7 +7,7 @@ use gpui_kit::*;
 use pi_code_client::turns::CallStatus;
 use serde_json::Value;
 
-use super::parts::{MAX_IMAGE, note, output_block, section};
+use super::parts::{MAX_IMAGE, note, output, section};
 use super::{Body, Target, ToolCall, ToolLabel, ToolRenderer, truncate};
 use crate::views::body_card;
 use crate::views::images::images;
@@ -36,24 +36,20 @@ pub fn body(call: &ToolCall, body: &Body, window: &mut Window, cx: &mut App) -> 
         // Open while they stream in, and closed again once they are complete.
         let name = if streaming { "arguments-streaming" } else { "arguments" };
         section(body, name, "Arguments", streaming, cx, |cx| {
-            let text = body.keep("args", cx, |_| match &call.args_text {
+            let text = body.keep("args-text", cx, |_| match &call.args_text {
                 Some(text) => text.to_string(),
                 None => serde_json::to_string_pretty(&call.args).unwrap_or_default(),
             });
-            output_block(body.id("args"), &text, false, cx)
+            div().children(output(body, "args", &text, streaming, false, cx))
         })
     });
     let payload = call.result.as_ref().or(call.partial.as_ref());
     let images = payload.and_then(|payload| images(body, &payload.content, MAX_IMAGE, window, cx));
     let text = payload.map(|payload| payload.content.text()).unwrap_or_default();
-    let output = if !text.is_empty() {
-        Some(output_block(body.id("output"), &text, call.has_failed(), cx).into_any_element())
-    } else if call.result.is_some() && images.is_none() {
+    let output = output(body, "output", &text, call.result.is_none(), call.has_failed(), cx).or_else(|| {
         let none = if call.has_failed() { "Failed (no output)" } else { "No output" };
-        Some(note(none, cx).into_any_element())
-    } else {
-        None
-    };
+        (call.result.is_some() && images.is_none()).then(|| note(none, cx).into_any_element())
+    });
     body_card(cx)
         .child(v_flex().gap_2().children(arguments).children(images).children(output))
         .into_any_element()

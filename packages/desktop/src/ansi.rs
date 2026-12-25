@@ -1,4 +1,6 @@
-//! ANSI escapes in the texts of extensions.
+//! ANSI escapes in the output of commands and the texts of extensions.
+
+use std::borrow::Cow;
 
 const ESC: char = '\u{1b}';
 const BEL: char = '\u{7}';
@@ -21,6 +23,18 @@ pub fn strip_ansi(text: &str) -> String {
         rest = &rest[length..];
     }
     plain + rest
+}
+
+/// Output as a terminal shows it: without escapes, and of a line written over itself, the last version.
+pub fn terminal_text(output: &str) -> Cow<'_, str> {
+    let output = output.trim_end_matches(['\n', '\r']);
+    if !output.contains([ESC, '\r']) {
+        return Cow::Borrowed(output);
+    }
+    let output = strip_ansi(output);
+    let lines =
+        output.split('\n').map(|line| line.trim_end_matches('\r').rsplit('\r').next().unwrap_or_default());
+    Cow::Owned(lines.collect::<Vec<_>>().join("\n"))
 }
 
 /// The length of the escape sequence whose ESC precedes `text`, if it is complete.
@@ -49,7 +63,7 @@ fn sequence_length(text: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::strip_ansi;
+    use super::{strip_ansi, terminal_text};
 
     #[test]
     fn strips_escape_sequences() {
@@ -57,5 +71,11 @@ mod tests {
         assert_eq!(strip_ansi("\u{1b}]8;;https://a.b\u{1b}\\link\u{1b}]8;;\u{7}!"), "link!");
         assert_eq!(strip_ansi("a\u{1b}Mb\u{1b}[?25l"), "ab");
         assert_eq!(strip_ansi("cut \u{1b}[38;2"), "cut \u{1b}[38;2");
+    }
+
+    #[test]
+    fn output_is_what_a_terminal_would_show() {
+        assert_eq!(terminal_text("a\nb\n\n"), "a\nb");
+        assert_eq!(terminal_text("\u{1b}[31mred\u{1b}[0m\r\n10%\r55%\r100%\r\nend\n"), "red\n100%\nend");
     }
 }

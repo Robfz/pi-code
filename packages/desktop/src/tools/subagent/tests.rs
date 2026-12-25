@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 
 use super::super::testing::{call, line, with_result};
 use super::super::{Tone, ToolCall, ToolRenderer as _};
+use super::Spawn;
 use super::agents::{AgentEnd, status};
-use super::{Spawn, TEXT_BYTES, TEXT_LINES, chunks};
 
 fn running(args: Value, details: Value) -> ToolCall {
     let partial = json!({ "content": [], "details": details });
@@ -139,35 +139,11 @@ fn a_run_says_how_it_ended() {
     assert_eq!(stopped.error().as_deref(), Some("Chain stopped at step 2"));
     assert_eq!(
         parts(&stopped),
-        ["mode", "agent-0", "agent-0:end", "agent-1", "agent-1:end", "total-0", "result-0"]
+        ["mode", "agent-0", "agent-0:end", "agent-1", "agent-1:end", "total", "result"]
     );
 
     let invalid = with_result(call("spawn", json!({}), Done), "Invalid parameters.", Value::Null);
-    assert_eq!(parts(&invalid), ["result-0"]);
+    assert_eq!(parts(&invalid), ["result"]);
     let asked = call("spawn", json!({ "tasks": [{ "agent": "a", "task": "b" }] }), Running);
     assert_eq!(parts(&asked), ["asked-0", "starting"]);
-}
-
-#[test]
-fn a_long_text_is_cut_at_the_ends_of_lines() {
-    let lines = (0..200).map(|ix| format!("Line {ix}{}", " and more".repeat(ix % 40))).collect::<Vec<_>>();
-    for text in [
-        lines.join("\n"),
-        "x".repeat(10_000),
-        "\n".repeat(100),
-        format!("{}\nb", "a".repeat(9_000)),
-        String::new(),
-    ] {
-        let pieces: Vec<&str> = chunks(&text).collect();
-        assert_eq!(pieces.join("\n"), text);
-        for piece in &pieces {
-            let count = piece.matches('\n').count() + 1;
-            assert!(
-                count <= TEXT_LINES && (piece.len() <= TEXT_BYTES || count == 1),
-                "{count} lines, {}",
-                piece.len()
-            );
-        }
-    }
-    assert_eq!(chunks("a\nb").count(), 1);
 }

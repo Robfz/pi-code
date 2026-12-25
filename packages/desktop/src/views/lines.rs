@@ -8,6 +8,8 @@
 //! The text joins the window's selection as one participant whose points are offsets in the text, so what
 //! is copied doesn't depend on what is in sight, and leaves out numbers and signs.
 
+mod syntax;
+
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::ops::Range;
@@ -22,8 +24,8 @@ use gpui_kit::component::h_flex;
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::*;
 
-use super::syntax::{self, Colors, Source};
-use crate::views::look::{INSET, Look, MICRO};
+use self::syntax::{Colors, Source};
+use super::look::{INSET, Look, MICRO};
 
 const TAB: usize = 4;
 /// What the rows a line wraps into are moved in by, past where its code starts: in characters.

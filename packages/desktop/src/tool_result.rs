@@ -10,6 +10,7 @@
 
 use std::borrow::Cow;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
@@ -119,12 +120,17 @@ pub struct ToolPayload {
     details: Option<Value>,
     /// Of `spawn`, its agents.
     pub spawned: Option<Spawned>,
+    /// Another for each payload that is read. The updates of a running call replace each other, and one can
+    /// be where the one before the last was, so an address doesn't tell them apart.
+    pub id: u64,
 }
 
 impl ToolPayload {
     pub fn new(tool: &str, content: Content, details: &Value) -> Self {
         let spawned = if tool == SPAWN_TOOL { Spawned::read(details) } else { None };
-        Self { content, details: self::details(tool, details), spawned }
+        static COUNT: AtomicU64 = AtomicU64::new(1);
+        let id = COUNT.fetch_add(1, Ordering::Relaxed);
+        Self { content, details: self::details(tool, details), spawned, id }
     }
 
     /// From the result or partial result of a running call: `{ content, details }`.

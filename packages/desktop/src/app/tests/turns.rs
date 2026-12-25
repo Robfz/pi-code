@@ -66,6 +66,12 @@ impl<'a> Live<'a> {
     }
 
     fn event(&mut self, event: Value) {
+        self.apply(event);
+        self.settle();
+    }
+
+    /// Takes in an event without drawing it.
+    fn apply(&mut self, event: Value) {
         let event: ServerEvent = serde_json::from_value(event).unwrap();
         self.store.update(self.cx, |store, cx| {
             let conversation = store.conversation.as_mut().unwrap();
@@ -74,7 +80,6 @@ impl<'a> Live<'a> {
             conversation.sync(applied.transcript, cx);
             cx.notify();
         });
-        self.settle();
     }
 
     pub fn pi(&mut self, event: Value) {
@@ -356,6 +361,22 @@ fn a_command_is_open_while_it_runs(cx: &mut TestAppContext) {
     live.click("b2");
     live.run_tool("b2", "bash");
     assert_eq!(is_open(&mut live, "b2"), Some(false));
+}
+
+#[gpui::test]
+fn output_that_comes_faster_than_it_is_drawn_is_the_latest(cx: &mut TestAppContext) {
+    let mut live = Live::start(&commands(1), cx);
+    live.pi(json!({ "type": "agent_start" }));
+    live.commit(answer(5000, json!([call("b1", "bash", json!({ "command": "make" }))])));
+    live.run_tool("b1", "bash");
+    let mut versions = std::collections::HashSet::new();
+    for ix in 0..50 {
+        live.apply(json!({ "type": "pi", "receivedAt": 2000, "event": { "type": "tool_execution_update",
+            "toolCallId": "b1", "toolName": "bash", "partialResult": { "content": [text(&ix.to_string())] } } }));
+        let row = live.place_of("b1");
+        versions.insert(live.conversation(|conversation| conversation.row(row).unwrap().version));
+    }
+    assert_eq!(versions.len(), 50, "what was made for one isn't taken for another's");
 }
 
 #[gpui::test]

@@ -1,11 +1,12 @@
-//! The harness's server behind a proxy that keeps the pi commands and the dialog answers it passes
-//! on.
+//! The harness's server behind a proxy that keeps the pi commands and the dialog answers it passes on,
+//! and can hold up the event stream.
 
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use pi_code_client::api::Api;
 use serde_json::Value;
@@ -19,6 +20,10 @@ struct Log {
     refuses_answers: AtomicBool,
     garbles_snapshots: AtomicBool,
     snapshots: AtomicUsize,
+    stalls_after: Mutex<Option<&'static str>>,
+    is_stalled: AtomicBool,
+    let_through: AtomicUsize,
+    holds_streams: AtomicBool,
 }
 
 pub struct Proxy {
@@ -60,6 +65,26 @@ impl Proxy {
     /// Whether to answer requests for snapshots with something else.
     pub fn garble_snapshots(&self, garble: bool) {
         self.log.garbles_snapshots.store(garble, Ordering::Relaxed);
+    }
+
+    /// Holds up the event stream after each event with this text, for as long as it is the one set.
+    pub fn stall_after(&self, text: Option<&'static str>) {
+        *self.log.stalls_after.lock().unwrap() = text;
+    }
+
+    /// Lets one more of those events through.
+    pub fn let_through(&self) {
+        self.log.let_through.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Whether to keep the streams asked for from now on waiting.
+    pub fn hold_streams(&self, hold: bool) {
+        self.log.holds_streams.store(hold, Ordering::Relaxed);
+    }
+
+    /// Whether the event stream is held up, after the text it was last set to if that was let through before.
+    pub fn is_stalled(&self) -> bool {
+        self.log.is_stalled.load(Ordering::Relaxed)
     }
 
     /// How many snapshots were asked for.
@@ -104,10 +129,59 @@ fn pass_on(mut client: TcpStream, address: &str, server: &str, log: &Log) {
             return;
         }
     }
+    let is_stream = request.contains("/api/stream");
+    while is_stream && log.holds_streams.load(Ordering::Relaxed) {
+        thread::sleep(Duration::from_millis(1));
+    }
     let mut server_side = TcpStream::connect(server).unwrap();
     server_side.write_all(head.replace(address, server).as_bytes()).unwrap();
     server_side.write_all(&body).unwrap();
     // Ends with either side.
-    let _ = io::copy(&mut server_side, &mut client);
+    if is_stream {
+        let _ = pass_on_events(server_side, &client, log);
+    } else {
+        let _ = io::copy(&mut server_side, &mut client);
+    }
     let _ = client.shutdown(Shutdown::Both);
+}
+
+fn pass_on_events(server: TcpStream, mut client: &TcpStream, log: &Log) -> io::Result<()> {
+    let mut found = None;
+    let mut ended = false;
+    for line in BufReader::new(server).split(b'\n') {
+        let mut line = line?;
+        // An event ends with an empty line. One that ends a chunk of the response is read with the end of
+        // the chunk.
+        let is_chunks_end = line == b"\r";
+        if ended && !is_chunks_end {
+            stall(found.take(), log);
+        }
+        let stalls_after = *log.stalls_after.lock().unwrap();
+        let has = |text: &&str| line.starts_with(b"data") && String::from_utf8_lossy(&line).contains(*text);
+        found = stalls_after.filter(has).or(found);
+        ended = line.is_empty();
+        line.push(b'\n');
+        client.write_all(&line)?;
+        if is_chunks_end {
+            stall(found.take(), log);
+        }
+    }
+    Ok(())
+}
+
+/// Waits for as long as the stream is to be held up after `found`.
+fn stall(found: Option<&'static str>, log: &Log) {
+    let one_less = |count: usize| count.checked_sub(1);
+    let goes_on = || {
+        found != *log.stalls_after.lock().unwrap()
+            || log.let_through.try_update(Ordering::Relaxed, Ordering::Relaxed, one_less).is_ok()
+    };
+    if found.is_none() {
+        return;
+    }
+    while !goes_on() {
+        log.is_stalled.store(true, Ordering::Relaxed);
+        thread::sleep(Duration::from_millis(1));
+    }
+    log.is_stalled.store(false, Ordering::Relaxed);
 }

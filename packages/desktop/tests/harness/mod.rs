@@ -11,7 +11,8 @@ use pi_code_client::client::{Client, Update};
 use pi_code_client::protocol::Snapshot;
 use serde::Deserialize;
 
-const TIMEOUT: Duration = Duration::from_secs(15);
+/// Only to not hang: the machines of CI are several times slower than a developer's.
+const TIMEOUT: Duration = Duration::from_secs(120);
 
 pub struct Harness {
     pub api: Api,

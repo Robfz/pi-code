@@ -9,7 +9,7 @@ use pi_code_client::subagents::{AgentStatus, Mode, Subagent, SubagentCall, Subag
 use pi_code_client::turns::CallStatus;
 
 use super::{APART, BadgeTone, Parts, TextTone};
-use super::{apart, badge, failure, muted, named, small, status_icon, status_name, strong};
+use super::{apart, badge, failure, muted, named, plain, small, status_icon, status_name, strong};
 use crate::format;
 use crate::tools::{Body, NamedText, PartView, ToolCall, truncate};
 use crate::views::look::Look;
@@ -97,7 +97,7 @@ pub fn push_parts(run: &Subagents, call: &ToolCall, parts: &mut Parts) {
     }
     let usage = usage_text(&total(&run.agents));
     if run.mode != Mode::Single && !is_active && !usage.is_empty() {
-        parts.push_text("total", &format!("Total: {usage}"), APART, TextTone::Muted);
+        parts.push_text("total", format!("Total: {usage}"), APART, TextTone::Muted);
     }
     if call.error().is_some() {
         parts.push_result(call);
@@ -190,7 +190,7 @@ fn head(
 }
 
 /// The task's first line, which opens to all of it.
-fn task(task: &Arc<str>, body: &Body, cx: &App) -> Div {
+fn task(task: &Arc<str>, body: &Body, cx: &mut App) -> Div {
     // In a chain, where the answer of the step before goes.
     let short = SharedString::from(truncate(task.replace("{previous}", "").trim(), 120));
     let is_open = body.is_open(TASK, false, cx);
@@ -199,7 +199,7 @@ fn task(task: &Arc<str>, body: &Body, cx: &App) -> Div {
         .child(muted(small(div()), cx).min_w_0().truncate().child(short))
         .toggle(is_open, body.set_open(TASK, !is_open));
     let text = is_open.then(|| {
-        let text = selectable(&body.id("task-text"), &task.clone().into());
+        let text = plain("task-text", &task.clone().into(), body, cx);
         muted(small(div()), cx).pb_1().child(text)
     });
     div().pt(GAP).child(line).children(text)

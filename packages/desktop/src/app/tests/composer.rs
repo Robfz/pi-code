@@ -279,12 +279,15 @@ fn typing_does_not_render_the_transcript(cx: &mut TestAppContext) {
     let harness = Harness::start(&["history"]);
     let (store, cx) = open_window(&harness, cx);
     select(&store, cx, harness.conversations[0].id());
-    cx.simulate_input("a");
-    let before = TRANSCRIPT.get();
-    cx.simulate_input("bcd");
-    cx.simulate_keystrokes("left right backspace");
-    assert_eq!(draft(&store, cx).text, "abc");
-    assert_eq!(TRANSCRIPT.get(), before);
+    // The server can have something to say meanwhile.
+    wait(cx, |cx| {
+        let before = TRANSCRIPT.get();
+        let text = draft(&store, cx).text;
+        cx.simulate_input("bcd");
+        cx.simulate_keystrokes("left right backspace");
+        assert_eq!(draft(&store, cx).text, text + "bc");
+        TRANSCRIPT.get() == before
+    });
 }
 
 #[gpui::test]

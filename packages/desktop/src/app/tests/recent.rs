@@ -48,9 +48,11 @@ fn a_conversation_left_is_shown_at_once_and_catches_up(cx: &mut TestAppContext) 
     // Its run passes out of sight.
     send_prompt(&store, cx, first);
     harness.wait_for(first, |s| !s.agent.is_streaming && !s.transcript.entries.is_empty());
-    go_back(&store, cx, first);
     // Until it caught up, a message might steer a run that is over.
+    proxy.hold_streams(true);
+    go_back(&store, cx, first);
     press(cx, "enter");
+    proxy.hold_streams(false);
     wait(cx, |cx| is_up_to_date(&store, cx, &harness));
     assert_eq!(draft_text(&store, cx), "later");
     assert_eq!(proxy.commands().len(), 1, "only the prompt");

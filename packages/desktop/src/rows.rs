@@ -6,7 +6,6 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
-use std::sync::Arc;
 
 use gpui_kit::{Pixels, SharedString, px};
 use pi_code_client::live::LiveState;
@@ -357,7 +356,7 @@ fn call_version(call: &ToolCall, is_open: bool) -> u64 {
     let waits = call.curator_url.is_some();
     let args = call.args_text.as_ref().map(|text| text.len());
     // The payload is replaced, never changed.
-    hash((call.status.is_active(), waits, args, payload.map(Arc::as_ptr)))
+    hash((call.status.is_active(), waits, args, payload.map(|payload| payload.id)))
 }
 
 /// What the whole text of the message in the row `message` is open under.

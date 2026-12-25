@@ -3,13 +3,17 @@
 use gpui_kit::component::v_flex;
 use gpui_kit::*;
 
-use super::Body;
-use super::builtin::ScrollBox;
+use super::{Body, ToolCall};
+use crate::ansi::terminal_text;
+use crate::views::lines::Lines;
 use crate::views::look::{Look, META, MICRO};
-use crate::views::{StepLine, selectable};
+use crate::views::{ScrollBox, StepLine};
 
-/// Longest output shown, in bytes: what doesn't fit isn't laid out.
-const MAX_OUTPUT: usize = 20_000;
+/// The tallest that output is.
+const MAX_OUTPUT: Pixels = px(320.);
+/// A longer Markdown, in bytes, fills any box it is shown in, even when much of it are URLs, which don't
+/// show. Only the part in sight is laid out.
+const FILLS_BOX: usize = 8 * 1024;
 
 /// The largest an image in a body is.
 pub const MAX_IMAGE: Size<Pixels> = size(px(656.), px(256.));
@@ -32,21 +36,47 @@ pub fn section<E: IntoElement>(
     v_flex().child(line).children(is_open.then(|| div().pt_1().child(content(cx))))
 }
 
-/// Text as a terminal shows it. A long one scrolls inside, and an endless one is cut.
-pub fn output_block(id: SharedString, text: &str, is_error: bool, cx: &App) -> impl IntoElement + use<> {
+/// Output as a terminal shows it, in a box of its own that scrolls once it is long. Its end stays in sight
+/// while it `grows`. `name` is unique in the body. None without any.
+pub fn output(
+    body: &Body,
+    name: &str,
+    text: &str,
+    grows: bool,
+    is_error: bool,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let lines = body.keep(&format!("{name}-lines"), cx, |_| Lines::plain(terminal_text(text).into_owned()));
+    if lines.text().is_empty() {
+        return None;
+    }
     let look = Look::of(cx);
-    let text = text.trim_end_matches('\n');
-    let text = if text.len() <= MAX_OUTPUT {
-        SharedString::from(text.to_owned())
-    } else {
-        let end = text.floor_char_boundary(MAX_OUTPUT);
-        format!("{}\n… {} more bytes", &text[..end], text.len() - end).into()
-    };
-    look.mono(div()).text_color(if is_error { look.error_text } else { look.subtle }).child(ScrollBox::new(
-        id.clone(),
-        px(320.),
-        selectable(&id, &text),
-    ))
+    let output = lines.view(body.id(name), None);
+    let output = ScrollBox::new(body.id(&format!("{name}-box")), MAX_OUTPUT, output).follow_end(grows);
+    let color = if is_error { look.error_text } else { look.subtle };
+    Some(look.mono(div()).text_color(color).child(output).into_any_element())
+}
+
+/// The error of a failed call.
+pub fn failure(call: &ToolCall, body: &Body, cx: &mut App) -> AnyElement {
+    let text = call.result.as_ref().map(|result| result.content.text()).unwrap_or_default();
+    output(body, "error", &text, false, true, cx).unwrap_or_else(|| {
+        let color = Look::of(cx).error_text;
+        div().text_size(META).text_color(color).child("Failed (no output)").into_any_element()
+    })
+}
+
+/// The Markdown `name` of the body, no higher than `max_height`: it scrolls inside.
+pub fn markdown_box(name: &str, text: SharedString, max_height: Pixels, body: &Body, cx: &App) -> ScrollBox {
+    let is_long = text.len() > FILLS_BOX;
+    let id = body.id(&format!("{name}-box"));
+    let view = body.markdown(name, text, cx);
+    match view.list(cx).filter(|_| is_long) {
+        Some(list) => {
+            ScrollBox::of_list(id, max_height, list, view.scrollable(true), body.scroll_transcript())
+        }
+        None => ScrollBox::new(id, max_height, view),
+    }
 }
 
 /// A word about the call: that there is no output, that it was cut.

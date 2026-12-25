@@ -133,6 +133,19 @@ impl Conversation {
             || self.scrolled_down && below < REACH
     }
 
+    /// Takes note that the reader scrolls by `delta`, up when it is positive.
+    pub fn scrolled(&mut self, delta: Pixels) {
+        if delta != px(0.) {
+            self.scrolled_down = delta < px(0.);
+        }
+    }
+
+    /// Scrolls as the list does for a turn of the wheel.
+    pub fn scroll_by(&mut self, delta: Pixels) {
+        self.scrolled(delta);
+        self.list.scroll_by(-delta);
+    }
+
     /// The call of a tool step, with its result or what its run has so far.
     pub fn call(&self, step: &Step) -> Option<ToolCall> {
         Some(self.call_in(self.session.as_ref()?, step))

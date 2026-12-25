@@ -3,7 +3,7 @@
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use gpui_kit::base::TextSelection;
-use gpui_kit::{Bounds, Pixels, point, px, size};
+use gpui_kit::{Bounds, MouseButton, Pixels, point, px, size};
 use pi_code_client::protocol::GitStatus;
 use pi_code_client::user_message::format_file_block;
 use serde_json::{Value, json};
@@ -12,7 +12,7 @@ use super::composer::png;
 use super::recording::Recording;
 use super::transcript::{draw, jump, scroll};
 use super::*;
-use crate::views::renders::{DOWNLOADED, DOWNLOADS, IMAGES};
+use crate::views::renders::{DOWNLOADED, DOWNLOADS, IMAGES, LINES};
 
 /// Opens a conversation of these messages, scrolled to its start.
 fn open<'a>(
@@ -85,10 +85,11 @@ fn what_is_attached_opens_under_its_line(cx: &mut TestAppContext) {
     click(cx, "b.md");
     assert_eq!(row(&store, cx, 0), closed);
 
-    // Of a long one, only what is in sight.
+    // Of a long one, only what is in sight is drawn, and all of it is copied, without the numbers.
+    LINES.set(0);
     click(cx, "/repo/src/a.ts");
-    let text = copied(&store, cx, 0, 1);
-    assert!(text.starts_with("line 0\nline 1\n") && !text.contains("line 20\n"), "{text}");
+    assert!((1..200).contains(&LINES.get()), "{}", LINES.get());
+    assert_eq!(copied(&store, cx, 0, 1), format!("{file}Compare #12 with @a.ts:3\nFine"));
     assert!((px(250.)..px(270.)).contains(&(row(&store, cx, 0).size.height - closed.size.height)));
     click(cx, "/repo/src/a.ts");
     click(cx, "/skill:review");
@@ -265,6 +266,60 @@ fn only_safe_links_can_be_followed(cx: &mut TestAppContext) {
         }
     }
     assert_eq!(followed, ["https://a.example/x", "mailto:a@b.example"]);
+}
+
+/// Every way that Markdown, or HTML in it, has to link somewhere.
+#[gpui::test]
+fn nothing_but_pages_and_mail_opens_from_markdown(cx: &mut TestAppContext) {
+    let targets = [
+        "file:///etc/hosts",
+        "javascript:alert(1)",
+        "x-app://run",
+        "smb://host/x",
+        "//host/x",
+        "#fn-none",
+        "HTTPS://A.EXAMPLE/ok",
+    ];
+    let forms = |target: &str| {
+        [
+            format!("[link]({target} \"title\")"),
+            format!("[**bold** and `code`]({target})"),
+            format!("<{target}>"),
+            target.to_owned(),
+            format!("<a href=\"{target}\">anchor</a> in a line"),
+            format!("<div><a href=\"{target}\">block</a></div>"),
+            format!("[![image](http://a.example/x.png)]({target})"),
+            format!("| cell |\n|---|\n| [cell]({target}) |"),
+            format!("- [item]({target})"),
+            format!("[by reference][{target}]\n\n[{target}]: {target}"),
+        ]
+        .join("\n\n")
+    };
+    let answers = targets.iter().flat_map(|target| [user("Go"), answer(&forms(target))]);
+    let (_harness, store, cx) = open(&answers.collect::<Vec<_>>(), cx);
+    let mut opened = Vec::new();
+    for ix in 0..targets.len() {
+        // The message, the answer, its footer.
+        let row_ix = ix * 3 + 1;
+        jump(&store, cx, row_ix);
+        let row = row(&store, cx, row_ix);
+        let mut y = row.top() + px(24.);
+        while y < row.bottom() {
+            for x in [6., 20., 40.] {
+                let at = point(row.center().x - px(688. / 2.) + px(x), y);
+                for button in [MouseButton::Left, MouseButton::Middle] {
+                    cx.simulate_mouse_down(at, button, Default::default());
+                    cx.simulate_mouse_up(at, button, Default::default());
+                    opened.extend(cx.opened_url());
+                    cx.update(|_, cx| cx.open_url(""));
+                }
+            }
+            y += px(6.);
+        }
+    }
+    opened.sort();
+    opened.dedup();
+    assert_eq!(opened, ["", "HTTPS://A.EXAMPLE/ok"]);
 }
 
 #[gpui::test]

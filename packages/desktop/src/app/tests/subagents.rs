@@ -210,13 +210,13 @@ fn a_scripts_run_shows_the_agents_that_matter_and_opens_to_the_rest(cx: &mut Tes
     assert_eq!((agents(&mut live).len(), live.top_of("s:more-agents")), (11, top));
     live.press("s:earlier-logs:line");
     let parts = live.parts();
-    assert_eq!(parts[parts.len() - 3..], ["earlier-logs", "log-0", "recent-log-0"]);
+    assert_eq!(parts[parts.len() - 3..], ["earlier-logs", "log", "recent-log"]);
 
     // Both stay as they are when the run ends.
     live.finish(script("done", 0, json!({ "startedAt": 0, "endedAt": 4000 })));
     assert_eq!(agents(&mut live).len(), 11);
     let parts = live.parts();
-    assert_eq!(parts[parts.len() - 4..], ["earlier-logs", "log-0", "recent-log-0", "result-0"]);
+    assert_eq!(parts[parts.len() - 4..], ["earlier-logs", "log", "recent-log", "result"]);
     live.press("s:more-agents:line");
     assert_eq!(agents(&mut live).len(), 8);
 }
@@ -242,7 +242,7 @@ fn a_script_that_was_refused_has_only_its_name(cx: &mut TestAppContext) {
     let refused = json!({ "agents": [], "phases": [], "logs": [], "results": [] });
     live.finish(script("canceled", 0, refused));
     live.click("s");
-    assert_eq!(live.parts(), ["run", "result-0"]);
+    assert_eq!(live.parts(), ["run", "result"]);
     assert!(live.shows("review · canceled"));
 }
 

@@ -8,7 +8,7 @@ use gpui_kit::*;
 use pi_code_client::tool_result::MCP_PREFIX;
 use serde_json::Value;
 
-use super::parts::{MAX_IMAGE, note, output_block, section};
+use super::parts::{MAX_IMAGE, note, output, section};
 use super::{Body, Target, ToolCall, ToolLabel, ToolRenderer, generic};
 use crate::views::body_card;
 use crate::views::images::images;
@@ -28,24 +28,22 @@ impl ToolRenderer for Mcp {
             return generic::body(call, body, window, cx);
         }
         let running = call.result.is_none();
-        let arguments = body.keep("args", cx, |_| arguments(call)).as_ref().clone();
+        let arguments = body.keep("args-text", cx, |_| arguments(call)).as_ref().clone();
         let arguments = arguments.map(|text| {
             // Open while it runs, and closed again once there is a result.
             let name = if running { "arguments-running" } else { "arguments" };
             section(body, name, "Arguments", running, cx, |cx| {
-                output_block(body.id("args"), &text, false, cx)
+                div().children(output(body, "args", &text, false, false, cx))
             })
         });
         let payload = call.result.as_ref().or(call.partial.as_ref());
         let result = call.result.as_ref();
         let images = result.and_then(|result| images(body, &result.content, MAX_IMAGE, window, cx));
-        let text = body.keep("text", cx, |_| {
+        let text = body.keep("output-text", cx, |_| {
             let text = payload.map(|payload| payload.content.text()).unwrap_or_default();
             if running { text } else { indent_json(text) }
         });
-        let output = if !text.is_empty() {
-            Some(output_block(body.id("output"), &text, call.has_failed(), cx).into_any_element())
-        } else {
+        let output = output(body, "output", &text, running, call.has_failed(), cx).or_else(|| {
             let none = match () {
                 () if running => call.status.is_active().then_some("Running…"),
                 () if images.is_some() => None,
@@ -53,7 +51,7 @@ impl ToolRenderer for Mcp {
                 () => Some("No output"),
             };
             none.map(|none| note(none, cx).into_any_element())
-        };
+        });
         body_card(cx)
             .child(v_flex().gap_2().children(arguments).children(images).children(output))
             .into_any_element()

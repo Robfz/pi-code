@@ -237,8 +237,8 @@ impl Render for Transcript {
         let area = div().size_full().on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
             let delta = event.delta.pixel_delta(window.line_height()).y;
             this.store.update(cx, |store, _| {
-                if let Some(conversation) = store.conversation.as_mut().filter(|_| delta != px(0.)) {
-                    conversation.scrolled_down = delta < px(0.);
+                if let Some(conversation) = &mut store.conversation {
+                    conversation.scrolled(delta);
                 }
             });
         }));

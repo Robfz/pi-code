@@ -1,29 +1,19 @@
 //! pi's own tools: `read`, `bash`, `grep`, `find` and `ls`. `file_edits` has `edit` and `write`.
 
-pub mod lines;
-mod scroll_box;
-mod syntax;
-
-use std::borrow::Cow;
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::v_flex;
 use gpui_kit::*;
 use serde_json::Value;
 
-pub use scroll_box::ScrollBox;
-
-use super::parts::{MAX_IMAGE, note};
+use super::parts::{MAX_IMAGE, failure, note, output};
 use super::{Body, Target, ToolCall, ToolLabel, ToolRenderer, plural, truncate};
-use crate::ansi::strip_ansi;
 use crate::views::images::images;
-use crate::views::look::{INSET, Look, META, MICRO};
-use crate::views::{body_card, selectable};
-use lines::Lines;
+use crate::views::lines::Lines;
+use crate::views::look::{INSET, Look, MICRO};
+use crate::views::{ScrollBox, body_card, selectable};
 
-/// The tallest that output is, and the code of a file.
-const MAX_OUTPUT: Pixels = px(320.);
+/// The tallest that the code of a file is.
 const MAX_CODE: Pixels = px(384.);
 
 pub struct Read;
@@ -43,9 +33,11 @@ impl ToolRenderer for Read {
         let images = images(body, &result.content, MAX_IMAGE, window, cx);
         let text = result.content.text();
         let (code, notice) = split_notice(&text);
-        if code.is_empty() || images.is_some() && code.trim().is_empty() {
-            let empty = (code.is_empty() && images.is_none()).then_some("Empty file");
-            let notes = empty.into_iter().chain(notice).map(|text| note(text.to_owned(), cx));
+        if code.is_empty() || images.is_some() {
+            // The text beside an image is what pi says of it.
+            let said = if images.is_some() { code.trim() } else { "Empty file" };
+            let notes = Some(said).filter(|said| !said.is_empty()).into_iter().chain(notice);
+            let notes = notes.map(|text| note(text.to_owned(), cx));
             let parts = v_flex().gap_2().children(images).children(notes.collect::<Vec<_>>());
             return body_card(cx).child(parts).into_any_element();
         }
@@ -69,7 +61,6 @@ impl ToolRenderer for Read {
         ));
         body_card(cx)
             .p_0()
-            .children(images.map(|images| rule(div()).py_3().border_b_1().child(images)))
             .child(
                 div().group("code").relative().child(code).child(
                     div()
@@ -135,7 +126,7 @@ impl ToolRenderer for Bash {
         let command = div().text_color(look.foreground).child(command.view(body.id("command"), None));
         let is_error = call.has_failed() && outcome.is_none();
         let waiting = if is_live { "Waiting for output…" } else { "No output" };
-        let output = output_lines(body, output, is_live, is_error, cx)
+        let output = self::output(body, "output", output, is_live, is_error, cx)
             .unwrap_or_else(|| div().text_color(look.faint).child(waiting).into_any_element());
 
         let has_failed = !matches!(outcome, None | Some(Outcome::Exit(0)));
@@ -194,36 +185,6 @@ fn outcome(text: &str) -> (Option<Outcome>, &str) {
     find().map_or((None, text), |(outcome, output)| (Some(outcome), output))
 }
 
-/// Output as a terminal shows it: without escapes, and of a line written over itself, the last version.
-fn terminal_text(output: &str) -> Cow<'_, str> {
-    let output = output.trim_end_matches(['\n', '\r']);
-    if !output.contains(['\u{1b}', '\r']) {
-        return Cow::Borrowed(output);
-    }
-    let output = strip_ansi(output);
-    let lines =
-        output.split('\n').map(|line| line.trim_end_matches('\r').rsplit('\r').next().unwrap_or_default());
-    Cow::Owned(lines.collect::<Vec<_>>().join("\n"))
-}
-
-/// Output in a box of its own, whose end stays in sight while it grows. None without any.
-fn output_lines(
-    body: &Body,
-    output: &str,
-    is_live: bool,
-    is_error: bool,
-    cx: &mut App,
-) -> Option<AnyElement> {
-    let lines = body.keep("output", cx, |_| Lines::plain(terminal_text(output).into_owned()));
-    if lines.text().is_empty() {
-        return None;
-    }
-    let look = Look::of(cx);
-    let output = ScrollBox::new(body.id("scroll"), MAX_OUTPUT, lines.view(body.id("output"), None));
-    let color = if is_error { look.error_text } else { look.subtle };
-    Some(look.mono(div()).text_color(color).child(output.follow_end(is_live)).into_any_element())
-}
-
 /// The body of a call that has nothing to show but a word about it.
 pub fn note_body(text: impl Into<SharedString>, cx: &App) -> AnyElement {
     body_card(cx).child(note(text, cx)).into_any_element()
@@ -231,13 +192,7 @@ pub fn note_body(text: impl Into<SharedString>, cx: &App) -> AnyElement {
 
 /// The body of a failed call: its error.
 pub fn error(call: &ToolCall, body: &Body, cx: &mut App) -> AnyElement {
-    let text = call.result.as_ref().map(|result| result.content.text()).unwrap_or_default();
-    let output = output_lines(body, &text, false, true, cx);
-    let output = output.unwrap_or_else(|| {
-        let color = Look::of(cx).error_text;
-        div().text_size(META).text_color(color).child("Failed (no output)").into_any_element()
-    });
-    body_card(cx).child(output).into_any_element()
+    body_card(cx).child(failure(call, body, cx)).into_any_element()
 }
 
 /// A command without its leading `cd <dir> &&` (or `;`), after that folder.
@@ -319,7 +274,7 @@ fn results(call: &ToolCall, body: &Body, cx: &mut App) -> AnyElement {
     }
     let text = result.content.text();
     let (found, notice) = split_notice(&text);
-    let found = if is_nothing(found) { None } else { output_lines(body, found, false, false, cx) };
+    let found = if is_nothing(found) { None } else { output(body, "output", found, false, false, cx) };
     let found = found.unwrap_or_else(|| {
         let nothing = if text.trim().is_empty() { "No results" } else { text.trim() };
         note(nothing.to_owned(), cx).into_any_element()
@@ -369,7 +324,7 @@ mod tests {
     use serde_json::json;
 
     use super::super::testing::{call, line, with_result};
-    use super::{Outcome, Value, is_match, outcome, split_cd, split_notice, terminal_text};
+    use super::{Outcome, Value, is_match, outcome, split_cd, split_notice};
 
     #[test]
     fn verbs_follow_the_status() {
@@ -463,12 +418,6 @@ mod tests {
             [Exit(1), Aborted, TimedOut(5)].map(Outcome::text),
             ["exit 1", "aborted", "timed out after 5s"]
         );
-    }
-
-    #[test]
-    fn output_is_what_a_terminal_would_show() {
-        assert_eq!(terminal_text("a\nb\n\n"), "a\nb");
-        assert_eq!(terminal_text("\u{1b}[31mred\u{1b}[0m\r\n10%\r55%\r100%\r\nend\n"), "red\n100%\nend");
     }
 
     #[test]

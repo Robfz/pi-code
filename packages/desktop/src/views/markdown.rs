@@ -145,14 +145,24 @@ impl Drawn {
                 })
             })
             .link(|link, _| is_safe(&link.url).then(|| link.clone()))
+            // A footnote's that leads nowhere in the text comes here too.
+            .on_link_click(|url, event, _, cx| {
+                if can_open(url) && !event.is_right_click() {
+                    cx.open_url(url);
+                }
+            })
             .link_tooltip(|url, window, cx| Tooltip::new(url.clone()).build(window, cx))
     }
 }
 
-/// Whether a link may be followed. Those within the text are its footnotes'.
+/// Whether the system may be asked to open it. The text can be anyone's: a page, a tool, an extension.
+fn can_open(url: &str) -> bool {
+    is_web_url(url) || url.get(..7).is_some_and(|start| start.eq_ignore_ascii_case("mailto:"))
+}
+
+/// Whether it stays a link. Those within the text are its footnotes'.
 fn is_safe(url: &str) -> bool {
-    let is_mail = url.get(..7).is_some_and(|start| start.eq_ignore_ascii_case("mailto:"));
-    is_web_url(url) || is_mail || url.starts_with("#fn")
+    can_open(url) || url.starts_with("#fn")
 }
 
 /// The Markdown `text`, in the size of the text around it. A long or streaming one has a view that the
@@ -177,6 +187,12 @@ impl Markdown {
     pub fn references(mut self, references: References) -> Self {
         self.references = references;
         self
+    }
+
+    /// What scrolls a `scrollable` one. None unless the conversation holds its view, as it does of a long
+    /// text.
+    pub fn list(&self, cx: &App) -> Option<ListState> {
+        Some(self.held.as_ref()?.state.read(cx).list_state().clone())
     }
 
     /// Whether it fills what it is in and scrolls there. Only what is in sight of it is laid out then.

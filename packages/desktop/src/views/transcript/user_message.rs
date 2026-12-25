@@ -15,19 +15,16 @@ use pi_code_client::user_message::{UserMessage, pieces};
 
 use super::RowContext;
 use crate::rows::{MESSAGE_PIECE, message_text_key};
-use crate::tools::parts::output_block;
+use crate::tools::parts::markdown_box;
 use crate::tools::{Body, NamedText};
 use crate::views::images::thumbnails;
-use crate::views::look::{BODY, BODY_LINE, LABEL_COLUMN, Look, META, STEP_LINE};
-use crate::views::{StepLine, selectable};
+use crate::views::lines::Lines;
+use crate::views::look::{BODY, BODY_LINE, LABEL_COLUMN, Look, META};
+use crate::views::{ScrollBox, StepLine};
 
 const MAX_WIDTH: Pixels = px(560.);
-/// The highest that what is attached is; more scrolls.
-const MAX_BODY: Pixels = px(256.);
-/// A longer skill, in bytes, is higher than that whatever is in it.
-const LONG_SKILL: usize = 8 * 1024;
-/// Longest line of a file shown, in bytes.
-const MAX_LINE: usize = 4_000;
+/// The highest that what is attached is, without the space around it; more scrolls.
+const MAX_BODY: Pixels = px(240.);
 
 /// What came with the text, and its place among those of its kind.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -96,25 +93,6 @@ impl Parts {
             text: Text::new(shown),
             whole: (shown.len() < message.body.len()).then_some(message.body.len()),
         }
-    }
-}
-
-/// The lines of an attached file: only those in sight are laid out.
-struct Lines {
-    lines: Vec<SharedString>,
-    longest: usize,
-    scroll: UniformListScrollHandle,
-}
-
-impl Lines {
-    fn new(text: &str) -> Self {
-        let line = |line: &str| match line.len() > MAX_LINE {
-            true => format!("{}…", &line[..line.floor_char_boundary(MAX_LINE)]).into(),
-            false => line.to_owned().into(),
-        };
-        let lines: Vec<SharedString> = text.lines().map(line).collect();
-        let longest = (0..lines.len()).max_by_key(|ix| lines[*ix].len()).unwrap_or_default();
-        Self { lines, longest, scroll: UniformListScrollHandle::new() }
     }
 }
 
@@ -255,46 +233,32 @@ fn opened(body: &Body, what: Attached, content: &Content, cx: &mut App) -> AnyEl
     let name = what.name();
     // The text can be long, so what is shown of it is found once.
     let kept = format!("{name}-opened");
-    let id = body.id(&kept);
-    match what {
+    let find = |make: fn(&UserMessage, usize) -> Lines, ix: usize, cx: &mut App| {
+        body.keep(&kept, cx, |_| make(&UserMessage::split(&content.text()), ix))
+    };
+    let lines = match what {
         Attached::Skill => {
             let text = body.keep(&kept, cx, |_| {
                 let text = content.text();
-                SharedString::from(
-                    UserMessage::split(&text).skill.map_or("", |skill| skill.content).to_owned(),
-                )
+                let skill = UserMessage::split(&text).skill;
+                SharedString::from(skill.map_or("", |skill| skill.content).to_owned())
             });
-            let is_long = text.len() > LONG_SKILL;
-            let text = body.markdown(&name, (*text).clone(), cx).scrollable(is_long);
-            let area = div().id(id).px_3().py_2().child(text);
-            card.child(if is_long { area.h(MAX_BODY) } else { area.max_h(MAX_BODY).overflow_y_scroll() })
-                .into_any_element()
+            let text = markdown_box(&name, (*text).clone(), MAX_BODY, body, cx);
+            return card.px_3().py_2().child(text).into_any_element();
         }
         Attached::PullRequest(ix) => {
-            let text = body.keep(&kept, cx, |_| {
-                UserMessage::split(&content.text()).prs.get(ix).map_or("", |pr| pr.text).to_owned()
-            });
-            card.px_3().py_2().child(output_block(id, &text, false, cx)).into_any_element()
+            find(|message, ix| Lines::plain(message.prs.get(ix).map_or("", |pr| pr.text).to_owned()), ix, cx)
         }
         Attached::File(ix) => {
-            let file = body.keep(&kept, cx, |_| {
-                Lines::new(UserMessage::split(&content.text()).files.get(ix).map_or("", |file| file.text))
-            });
-            let height = (STEP_LINE * file.lines.len() as f32).min(MAX_BODY - px(16.));
-            let (longest, scroll) = (file.longest, file.scroll.clone());
-            let lines = uniform_list(id.clone(), file.lines.len(), move |range, _, _| {
-                let line = |ix: usize| {
-                    let id = SharedString::from(format!("{id}:{ix}"));
-                    div().h(STEP_LINE).px_3().child(selectable(&id, &file.lines[ix]))
-                };
-                range.map(line).collect()
-            });
-            let lines = lines
-                .track_scroll(&scroll)
-                .with_width_from_item(Some(longest))
-                .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
-                .h(height);
-            look.mono(card).py_2().whitespace_nowrap().child(lines).into_any_element()
+            let file = |message: &UserMessage, ix: usize| {
+                let (name, text) = message.files.get(ix).map_or(("", ""), |file| (&*file.name, file.text));
+                Lines::code(text.trim_end_matches(['\r', '\n']).replace("\r\n", "\n"), 1, name)
+            };
+            find(file, ix, cx)
         }
-    }
+    };
+    let text = ScrollBox::new(body.id(&format!("{name}-box")), MAX_BODY, lines.view(body.id(&kept), None));
+    // The numbers of a file have an inset of their own.
+    let card = if let Attached::File(_) = what { card } else { card.px_3() };
+    look.mono(card).py_2().text_color(look.subtle).child(text).into_any_element()
 }

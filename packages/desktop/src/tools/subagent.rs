@@ -16,17 +16,13 @@ use pi_code_client::subagents::{AgentStatus, Spawned};
 use serde_json::Value;
 
 use super::{Body, Part, PartView, Target, Tone, ToolCall, ToolLabel, ToolRenderer, plural, truncate};
-use crate::views::look::{ICON, Look, MICRO, SMALL_ICON};
+use crate::views::lines::{Lines, LinesView};
+use crate::views::look::{ICON, LEAD_GAP, Look, MICRO, MICRO_LINE, SMALL_ICON};
 use crate::views::{selectable, working_dots};
 
 /// Between the parts that belong together, and between the others.
 const NEAR: Pixels = px(2.);
 const APART: Pixels = px(8.);
-/// The lines of text at `MICRO`.
-const LINE: Pixels = px(16.);
-/// Longest text drawn as one part, unless a line of it is longer: in lines and in bytes.
-const TEXT_LINES: usize = 40;
-const TEXT_BYTES: usize = 4_000;
 
 pub struct Spawn;
 
@@ -142,26 +138,22 @@ impl Parts {
         self.0.push(Part { name: name.into(), version: hasher.finish(), view: Rc::new(view) });
     }
 
-    /// Plain text, in as many parts as it takes to draw only what is in sight of a long one. The first
-    /// is `gap` below what is above it.
-    fn push_text(&mut self, name: &str, text: &str, gap: Pixels, tone: TextTone) {
-        for (ix, chunk) in chunks(text).enumerate() {
-            let chunk = SharedString::from(chunk.to_owned());
-            let gap = if ix == 0 { gap } else { px(0.) };
-            self.push(format!("{name}-{ix}"), (chunk.clone(), ix == 0), move |body, _, cx| {
-                let look = Look::of(cx);
-                let text = small(div()).pt(gap).child(selectable(&body.id("text"), &chunk));
-                match tone {
-                    TextTone::Plain => text,
-                    TextTone::Muted => text.text_color(look.muted),
-                    TextTone::Error => text.text_color(look.error_text),
-                    TextTone::Log => {
-                        look.mono(text).text_size(MICRO).line_height(LINE).text_color(look.muted)
-                    }
+    /// Plain text, `gap` below what is above it.
+    fn push_text(&mut self, name: &str, text: impl Into<SharedString>, gap: Pixels, tone: TextTone) {
+        let text = text.into();
+        self.push(name, text.clone(), move |body, _, cx| {
+            let look = Look::of(cx);
+            let block = small(div()).pt(gap).child(plain("text", &text, body, cx));
+            match tone {
+                TextTone::Plain => block,
+                TextTone::Muted => block.text_color(look.muted),
+                TextTone::Error => block.text_color(look.error_text),
+                TextTone::Log => {
+                    look.mono(block).text_size(MICRO).line_height(MICRO_LINE).text_color(look.muted)
                 }
-                .into_any_element()
-            });
-        }
+            }
+            .into_any_element()
+        });
     }
 
     /// The text of the call's result.
@@ -170,7 +162,7 @@ impl Parts {
         let text = if text.trim().is_empty() { "(no output)" } else { text.trim_end() };
         let tone = if call.has_failed() { TextTone::Error } else { TextTone::Plain };
         let gap = if self.0.is_empty() { px(0.) } else { APART };
-        self.push_text("result", text, gap, tone);
+        self.push_text("result", text.to_owned(), gap, tone);
     }
 }
 
@@ -198,22 +190,13 @@ impl<D: Fn(&Body, &mut Window, &mut App) -> AnyElement> PartView for Drawn<D> {
     }
 }
 
-/// The text cut at the ends of lines, without the line breaks between the pieces.
-fn chunks(text: &str) -> impl Iterator<Item = &str> {
-    let mut rest = Some(text);
-    std::iter::from_fn(move || {
-        let text = rest?;
-        let ends = text.match_indices('\n').map(|(at, _)| at).take(TEXT_LINES);
-        let end = ends.enumerate().take_while(|(ix, at)| *ix == 0 || *at <= TEXT_BYTES).last();
-        let is_whole = text.len() <= TEXT_BYTES && text.matches('\n').nth(TEXT_LINES - 1).is_none();
-        let Some((_, end)) = end.filter(|_| !is_whole) else { return rest.take() };
-        rest = Some(&text[end + 1..]);
-        Some(&text[..end])
-    })
+/// Text of any length in the font around it, of which only what is in sight is laid out.
+fn plain(name: &str, text: &SharedString, body: &Body, cx: &mut App) -> LinesView {
+    body.keep(name, cx, |_| Lines::plain(text.clone())).view(body.id(name), None)
 }
 
 fn small<E: Styled>(element: E) -> E {
-    element.text_size(MICRO).line_height(LINE)
+    element.text_size(MICRO).line_height(MICRO_LINE)
 }
 
 fn muted<E: Styled>(element: E, cx: &App) -> E {
@@ -235,11 +218,12 @@ fn named(line: Div, body: &Body, words: Vec<String>) -> impl IntoElement + use<>
     line.id(body.id("line")).role(Role::Label).aria_label(words.join(" ")).test_support()
 }
 
-/// How an agent or a phase is doing. While one runs, the part has to tick.
+/// How an agent or a phase is doing, in the icon column of its line, whose parts are `gap_1p5` apart. While
+/// one runs, the part has to tick.
 fn status_icon(status: AgentStatus, body: &Body, cx: &App) -> Div {
     let look = Look::of(cx);
     let icon = |icon, color| Icon::new(icon).size(SMALL_ICON).text_color(color).into_any_element();
-    h_flex().flex_none().w(ICON).justify_center().child(match status {
+    h_flex().flex_none().w(ICON).mr(LEAD_GAP - px(6.)).justify_center().child(match status {
         AgentStatus::Queued => icon(IconName::CircleDashed, look.muted),
         AgentStatus::Running => working_dots(body.working_since(cx), cx).into_any_element(),
         AgentStatus::Done => icon(IconName::Check, look.done),

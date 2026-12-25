@@ -10,7 +10,7 @@ use pi_code_client::turns::EntryView;
 
 use super::RowContext;
 use crate::format;
-use crate::tools::parts::{note, output_block};
+use crate::tools::parts::{note, output};
 use crate::tools::{Body, NamedText, custom_messages};
 use crate::views::look::{Look, MICRO};
 use crate::views::{StepLine, body_card};
@@ -64,7 +64,7 @@ fn divider(row: &RowContext, label: String, summary: SharedString, cx: &App) -> 
 }
 
 /// A `!` command over its output; muted when the agent doesn't see it (`!!`).
-pub fn bash(row: &RowContext, bash: &BashExecution, running: bool, cx: &App) -> AnyElement {
+pub fn bash(row: &RowContext, bash: &BashExecution, running: bool, cx: &mut App) -> AnyElement {
     let look = Look::of(cx);
     let command = format!("{} {}", if bash.exclude_from_context { "!!" } else { "$" }, bash.command);
     let status = match bash.exit_code {
@@ -81,12 +81,10 @@ pub fn bash(row: &RowContext, bash: &BashExecution, running: bool, cx: &App) -> 
         )
         .children(status.map(|(status, color)| div().flex_none().text_color(color).child(status)));
     let output = row.is_open().then(|| {
-        let text = bash.output.trim_end_matches('\n');
         let path = bash.full_output_path.as_ref().map(|path| format!(" · full output in {path}"));
         let note = format!("Output truncated{}", path.unwrap_or_default());
-        let card = body_card(cx).flex().flex_col().gap_2();
-        let card = card
-            .when(!text.is_empty(), |card| card.child(output_block(row.body.id("output"), text, false, cx)));
+        let output = output(&row.body, "output", &bash.output, running, false, cx);
+        let card = body_card(cx).flex().flex_col().gap_2().children(output);
         div().pb_2().child(card.when(bash.truncated, |card| card.child(self::note(note, cx))))
     });
     v_flex()

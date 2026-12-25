@@ -8,10 +8,10 @@ use gpui_kit::*;
 use pi_code_client::protocol::CustomMessage;
 use serde_json::Value;
 
-use super::parts::section;
-use super::web_access::{MAX_RESULTS, scrolled_markdown};
+use super::parts::{markdown_box, section};
+use super::web_access::MAX_RESULTS;
 use super::{Body, NamedText};
-use crate::views::look::{BODY, BODY_LINE, Look, MICRO, MICRO_LINE, SMALL_ICON};
+use crate::views::look::{BODY, BODY_LINE, ICON, LEAD_GAP, Look, MICRO, MICRO_LINE, SMALL_ICON};
 use crate::views::{body_card, selectable};
 
 const CONTENT: &str = "content";
@@ -111,9 +111,10 @@ pub fn card(message: &CustomMessage, body: &Body, _: &mut Window, cx: &mut App) 
         .line_height(MICRO_LINE)
         .when(is_error, |card| card.bg(look.error_soft).text_color(look.error_text));
     let title = |icon: IconName, title: AnyElement| {
-        let icon = Icon::new(icon).flex_none().size(SMALL_ICON);
-        let icon = icon.text_color(if is_error { look.error } else { look.muted });
-        h_flex().gap_1p5().child(icon).child(div().min_w_0().child(title))
+        let color = if is_error { look.error } else { look.muted };
+        let icon = Icon::new(icon).size(SMALL_ICON).text_color(color);
+        let icon = h_flex().flex_none().w(ICON).justify_center().child(icon);
+        h_flex().gap(LEAD_GAP).child(icon).child(div().min_w_0().child(title))
     };
     let text_title = |icon: IconName, text: SharedString| {
         title(icon, selectable(&body.id("title"), &text).into_any_element())
@@ -126,7 +127,7 @@ pub fn card(message: &CustomMessage, body: &Body, _: &mut Window, cx: &mut App) 
         Kind::Line(icon) => text_title(icon, trimmed(message)),
         Kind::Results => {
             let results = section(body, ALL_RESULTS, "Show results", false, cx, |cx| {
-                scrolled_markdown(RESULTS, trimmed(message), MAX_RESULTS, body, cx)
+                markdown_box(RESULTS, trimmed(message), MAX_RESULTS, body, cx)
             });
             let title = text_title(IconName::Search, results_title(&message.details).into());
             v_flex().gap_1().child(title).child(results)

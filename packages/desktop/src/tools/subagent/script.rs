@@ -11,7 +11,7 @@ use crate::format;
 use crate::tools::{Body, ToolCall, plural, truncate};
 use crate::views::StepLine;
 use crate::views::clock::elapsed;
-use crate::views::look::{ICON, Look};
+use crate::views::look::{LEAD, Look};
 
 /// The agents and the latest log lines shown before the rest is asked for.
 const VISIBLE_AGENTS: usize = 8;
@@ -50,7 +50,7 @@ pub fn push_parts(script: &Ultraspawn, call: &ToolCall, is_open: &dyn Fn(&str) -
     push_header(script, &agents, is_live, parts);
     let error = script.error.as_deref().filter(|error| !error.is_empty());
     if let Some(error) = error.filter(|_| script.status != ScriptStatus::Done && call.result.is_none()) {
-        parts.push_text("error", error, APART, TextTone::Error);
+        parts.push_text("error", error.to_owned(), APART, TextTone::Error);
     }
     for (ix, phase) in script.phases.iter().enumerate() {
         push_phase(ix, phase, &agents, is_live, parts);
@@ -163,7 +163,7 @@ fn push_agent(ix: usize, agent: ScriptAgent, is_live: bool, is_first: bool, part
     let is_running = agent.status == AgentStatus::Running;
     let version = (is_first, why.clone());
     parts.push_ticking(format!("agent-{ix}"), version, is_running, move |body, _, cx| {
-        let failure = why.as_ref().map(|why| failure(body.id("failure"), why, cx).pl(ICON + px(6.)));
+        let failure = why.as_ref().map(|why| failure(body.id("failure"), why, cx).pl(LEAD));
         div()
             .pt(if is_first { APART } else { NEAR })
             .child(agent_line(&agent, is_live, body, cx))
@@ -216,12 +216,12 @@ fn push_logs(logs: &[std::sync::Arc<str>], shows_all: bool, parts: &mut Parts) {
         let label = plural(earlier.len(), "earlier log line", "earlier log lines");
         push_toggle(EARLIER_LOGS, label, APART, shows_all, parts);
         if shows_all {
-            parts.push_text("log", &earlier.join("\n"), px(0.), TextTone::Log);
+            parts.push_text("log", earlier.join("\n"), px(0.), TextTone::Log);
         }
     }
     if !recent.is_empty() {
         let gap = if earlier.is_empty() { APART } else { px(0.) };
-        parts.push_text("recent-log", &recent.join("\n"), gap, TextTone::Log);
+        parts.push_text("recent-log", recent.join("\n"), gap, TextTone::Log);
     }
 }
 

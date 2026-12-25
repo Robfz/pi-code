@@ -290,6 +290,19 @@ impl Body {
         markdown(self.id(name), text, &self.store, cx)
     }
 
+    /// Scrolls the transcript by a turn of the wheel (`ScrollBox::of_list`).
+    pub fn scroll_transcript(&self) -> impl Fn(Pixels, &mut App) + use<> {
+        let store = self.store.clone();
+        move |delta, cx| {
+            store.update(cx, |store, cx| {
+                if let Some(conversation) = &mut store.conversation {
+                    conversation.scroll_by(delta);
+                    cx.notify();
+                }
+            });
+        }
+    }
+
     /// What `make` returns for this part of the body, made once: again only when the row changed, or
     /// comes back into sight. For what is costly to make at every frame, and for entities.
     pub fn keep<T: 'static>(&self, name: &str, cx: &mut App, make: impl FnOnce(&mut App) -> T) -> Rc<T> {

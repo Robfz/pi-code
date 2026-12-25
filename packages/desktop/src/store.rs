@@ -8,7 +8,7 @@ use std::time::Duration;
 use gpui_kit::*;
 use pi_code_client::api::Api;
 use pi_code_client::client::{Client, Update};
-use pi_code_client::protocol::{AgentInfo, SessionSummary, StreamFrame};
+use pi_code_client::protocol::{AgentInfo, PiEvent, ServerEvent, SessionSummary, StreamFrame};
 use pi_code_client::session::Session;
 
 use crate::conversation::Conversation;
@@ -57,6 +57,14 @@ pub struct Store {
     window_active: bool,
 }
 
+/// Whether the update ends a message whose entry comes with the next one: the server sends both at once.
+/// Between them the message is neither live nor committed, and what shows it would go and come back.
+fn awaits_entry(update: &Update) -> bool {
+    let Update::Frame { frame, .. } = update else { return false };
+    let StreamFrame::Event { event: ServerEvent::Pi { event, .. }, .. } = &**frame else { return false };
+    matches!(event, PiEvent::MessageEnd { .. })
+}
+
 /// The first line of the conversation's name, else of its session's name or first message.
 pub fn conversation_title(name: Option<&str>, session: Option<&SessionSummary>) -> SharedString {
     let title = name.or_else(|| session.and_then(|s| s.name.as_deref().or(s.first_message.as_deref())));
@@ -69,13 +77,15 @@ impl Store {
         let (sender, updates) = async_channel::unbounded();
         cx.spawn(async move |this: WeakEntity<Self>, cx| {
             while let Ok(first) = updates.recv().await {
-                let applied = this.update(cx, |this, cx| {
-                    this.update_from(
-                        std::iter::once(first).chain(std::iter::from_fn(|| updates.try_recv().ok())),
-                        cx,
-                    );
-                });
-                if applied.is_err() {
+                let mut batch = vec![first];
+                batch.extend(std::iter::from_fn(|| updates.try_recv().ok()));
+                while batch.last().is_some_and(awaits_entry)
+                    && let Ok(next) = updates.recv().await
+                {
+                    batch.push(next);
+                    batch.extend(std::iter::from_fn(|| updates.try_recv().ok()));
+                }
+                if this.update(cx, |this, cx| this.update_from(batch, cx)).is_err() {
                     return;
                 }
                 cx.background_executor().timer(UPDATE_INTERVAL).await;
@@ -256,7 +266,7 @@ impl Store {
         self.sessions = sessions.into_iter().map(|s| (s.file.clone(), s)).collect();
     }
 
-    fn update_from(&mut self, updates: impl Iterator<Item = Update>, cx: &mut Context<Self>) {
+    fn update_from(&mut self, updates: Vec<Update>, cx: &mut Context<Self>) {
         let connection = self.connection;
         let mut conversation_changed = false;
         let mut transcript_changed = false;

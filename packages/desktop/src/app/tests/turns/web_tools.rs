@@ -1,7 +1,7 @@
 //! The bodies of web and MCP tools, the messages of extensions, and what they open in the browser.
 
 use gpui_kit::base::TextSelection;
-use gpui_kit::{MouseButton, Pixels, Point, ScrollDelta, ScrollEvent, point};
+use gpui_kit::{MouseButton, Pixels, Point, ScrollDelta, ScrollEvent, TouchPhase, point};
 
 use super::*;
 
@@ -258,6 +258,24 @@ fn a_long_page_scrolls_in_a_body_of_one_height(cx: &mut TestAppContext) {
     let shown = live.text_between(body - point(px(320.), px(0.)), body + point(px(0.), px(60.)));
     assert_ne!(shown, before);
     assert!(shown.starts_with("Paragraph "), "{shown}");
+
+    // A turn that began in the transcript goes on there when the page comes under the pointer.
+    let page: gpui_kit::SharedString = format!("{}:content", live.row_id("f")).into();
+    let mut turn = |position, touch_phase| {
+        let delta = ScrollDelta::Pixels(point(px(0.), px(40.)));
+        live.cx.simulate_event(ScrollEvent { position, delta, touch_phase, ..Default::default() });
+        live.settle();
+        let page = live.store.read_with(live.cx, |store, cx| {
+            let view = store.conversation.as_ref().unwrap().view(&page).unwrap().state().read(cx);
+            view.list_state().scroll_px_offset_for_scrollbar().y
+        });
+        (live.top_of("f"), f32::from(page))
+    };
+    let below = point(body.x, body.y + px(330.));
+    let (row, page) = turn(below, TouchPhase::Started);
+    assert_eq!((row, page), (top + 40., -300.));
+    assert_eq!(turn(body, TouchPhase::Moved), (row + 40., page));
+    assert_eq!(turn(body, TouchPhase::Started), (row + 40., page + 40.));
 }
 
 #[gpui::test]
