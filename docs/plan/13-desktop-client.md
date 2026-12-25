@@ -35,6 +35,7 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 ## Working on it
 
 - `cargo test --release`, `cargo clippy --release --all-targets`, `cargo fmt` in `packages/desktop`; Rust comes from mise.
+- `.github/workflows/desktop.yml` runs these three on macOS for every pull request, and push to main, that touches the client or what its tests run: the server, the protocol, the harness, fake pi.
 - Test against the e2e harness (fake pi), never the real server: it has live sessions. `node dev/harness.ts [<fixture>[@<speed>] …]` starts one with a conversation per fixture and prints its URL and agent ids; `tests/harness/mod.rs` does it from Rust, for `tests/api.rs` and `src/app/tests.rs` (the window, headless; `flows.rs` has what crosses features). Don't run `e2e/global-setup.ts` for this: it rebuilds `packages/web/dist`.
 - UI checks: build with `--features gpui-kit/driver,gpui-kit/driver-in-release` into another `CARGO_TARGET_DIR`, run with `GPUI_KIT_DRIVER=stdin` (or `socket:<path>`), and send `click 150 50`, `click label:Save`, `type text`, `key cmd-a`, `resize 800 600`, `appearance dark`, `screenshot /tmp/x.png`, `quit`. Look at the screenshots, light and dark, down to 800x600.
 - Notifications need a bundle: `dev/bundle.sh` makes `target/Pi Code.app`. The plain binary, or an app under `/tmp`, runs without them. The Dock badge works in the plain binary; in the app it needs the notification permission, asked for at the first notification.
