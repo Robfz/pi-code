@@ -49,7 +49,7 @@ impl Notifier {
         let raised = if macos::can_notify() { changes.raised } else { Vec::new() };
         for id in raised {
             let agent = store.agents[&id].clone();
-            let open = store.conversation.as_ref().filter(|c| c.agent_id == id && !c.refetching);
+            let open = store.conversation.as_ref().filter(|c| c.agent_id == id && !c.refetching && !c.behind);
             let session = open.and_then(|conversation| conversation.session.as_ref());
             let known = session.and_then(|session| detail(&agent, session));
             let answer = (session.is_none() && agent.attention == "finished")

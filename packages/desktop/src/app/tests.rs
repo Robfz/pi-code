@@ -21,6 +21,7 @@ mod recording;
 mod composer;
 mod dialogs;
 mod flows;
+mod recent;
 mod session;
 mod sessions;
 mod transcript;

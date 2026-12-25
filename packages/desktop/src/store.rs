@@ -18,6 +18,9 @@ use crate::drafts::Drafts;
 /// a second reads no worse than at 60.
 const UPDATE_INTERVAL: Duration = Duration::from_millis(33);
 
+/// How many conversations are kept as they were left, next to the open one.
+pub const RECENT: usize = 7;
+
 /// The state of the event stream.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Connection {
@@ -43,6 +46,9 @@ pub struct Store {
     pub connection: Connection,
     /// The conversation on screen.
     pub conversation: Option<Conversation>,
+    /// Those left last, the latest at the end. Their events aren't followed: the server replays them
+    /// from the session's `seq` when one is opened again.
+    recent: Vec<Conversation>,
     /// What is typed in the composer. An entity of its own: typing changes nothing else.
     pub drafts: Entity<Drafts>,
     client: Client,
@@ -85,6 +91,7 @@ impl Store {
             branches: HashMap::new(),
             connection: Connection::Connecting,
             conversation: None,
+            recent: Vec::new(),
             drafts,
             client,
             window_active: false,
@@ -114,6 +121,11 @@ impl Store {
         self.conversation.as_ref().is_some_and(Conversation::is_asking)
     }
 
+    /// Whether the open conversation still catches up with what happened since it was left.
+    pub fn is_behind(&self) -> bool {
+        self.conversation.as_ref().is_some_and(|conversation| conversation.behind)
+    }
+
     /// Hides the open conversation's dialog, whose answer the server has.
     pub fn dialog_answered(&mut self, id: String, cx: &mut Context<Self>) {
         if let Some(conversation) = &mut self.conversation {
@@ -127,11 +139,44 @@ impl Store {
         self.conversation.as_ref().filter(|_| self.window_active).map(|c| c.agent_id.as_str())
     }
 
-    /// Opens the agent's conversation, and marks it seen.
+    /// Opens the agent's conversation, as it was left if that wasn't long ago, and marks it seen.
     pub fn select(&mut self, agent_id: String, cx: &mut Context<Self>) {
         if self.is_open(&agent_id) {
             return;
         }
+        self.leave();
+        if let Some(ix) = self.recent.iter().position(|c| c.agent_id == agent_id) {
+            self.reopen(ix);
+        } else {
+            self.open(agent_id, cx);
+        }
+        let excess = self.recent.len().saturating_sub(RECENT);
+        self.recent.drain(..excess);
+        self.ack();
+        cx.notify();
+    }
+
+    /// Keeps the open conversation for later, if there is anything to keep.
+    fn leave(&mut self) {
+        // The snapshot on its way is of the conversation being left.
+        self.client.cancel_snapshot();
+        self.recent.extend(self.conversation.take().filter(|c| c.session.is_some()));
+    }
+
+    fn reopen(&mut self, ix: usize) {
+        let mut conversation = self.recent.remove(ix);
+        conversation.behind = true;
+        let superseded = conversation.refetching;
+        if let Some(session) = &conversation.session {
+            self.client.connect(Some((&conversation.agent_id, session.seq)));
+        }
+        self.conversation = Some(conversation);
+        if superseded {
+            self.refetch();
+        }
+    }
+
+    fn open(&mut self, agent_id: String, cx: &mut Context<Self>) {
         let conversation = Conversation::new(agent_id);
         let store = cx.weak_entity();
         conversation.list.set_item_measurement_readiness(move |ix, cx| {
@@ -141,8 +186,6 @@ impl Store {
         });
         self.conversation = Some(conversation);
         self.refetch();
-        self.ack();
-        cx.notify();
     }
 
     /// Expands or collapses the open conversation's row `key`, at `ix`.
@@ -282,6 +325,7 @@ impl Store {
                 self.agents = agents.into_iter().map(|a| (a.id.clone(), a)).collect();
                 self.set_sessions(sessions);
                 self.branches = branches;
+                self.recent.retain(|c| self.agents.contains_key(&c.agent_id));
                 // Another `startedAt` means the agent was restarted, with a new event log.
                 let hydrated = self.conversation.as_ref().filter(|c| !c.refetching);
                 if let Some(session) = hydrated.and_then(|c| c.session.as_ref()) {
@@ -290,6 +334,10 @@ impl Store {
                         Some(agent) if agent.started_at != session.agent.started_at => self.refetch(),
                         Some(_) => {}
                     }
+                }
+                // The events it missed come right after this frame, unless a snapshot replaces them.
+                if let Some(conversation) = self.conversation.as_mut().filter(|c| !c.refetching) {
+                    conversation.behind = false;
                 }
             }
             StreamFrame::Event { agent_id, seq, event } => {
@@ -302,7 +350,9 @@ impl Store {
                 return applied.transcript;
             }
             StreamFrame::Resync { agent_id } => {
-                if self.conversation.as_ref().is_some_and(|c| c.agent_id == agent_id && !c.refetching) {
+                let hydrated = self.conversation.as_mut().filter(|c| c.agent_id == agent_id && !c.refetching);
+                if let Some(conversation) = hydrated {
+                    conversation.behind = true;
                     self.refetch();
                 }
             }
@@ -316,6 +366,7 @@ impl Store {
             }
             StreamFrame::AgentClosed { agent_id } => {
                 self.agents.remove(&agent_id);
+                self.recent.retain(|c| c.agent_id != agent_id);
                 if self.is_open(&agent_id) {
                     self.conversation = None;
                 }

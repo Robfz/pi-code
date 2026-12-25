@@ -1,4 +1,5 @@
-//! The open conversation: its session, the transcript as list rows, and what the reader expanded.
+//! A conversation, open or left recently: its session, the transcript as list rows, and what the
+//! reader expanded.
 //!
 //! The list is told exactly which rows changed, never reset on an event: a reset loses the scroll
 //! position and every measured height.
@@ -30,6 +31,9 @@ pub struct Conversation {
     pub session: Option<Session>,
     /// A snapshot is in flight, which supersedes the agent's events.
     pub refetching: bool,
+    /// Its events since it was left are still to come, so what it says may be over: it is shown but
+    /// takes no message or answer.
+    pub behind: bool,
     /// Why the snapshot, which arrived, can't be shown. No other is in flight then.
     pub error: Option<SharedString>,
     pub list: ListState,
@@ -54,6 +58,7 @@ impl Conversation {
             agent_id,
             session: None,
             refetching: false,
+            behind: false,
             error: None,
             list,
             committed: Vec::new(),

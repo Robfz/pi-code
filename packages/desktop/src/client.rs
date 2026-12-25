@@ -95,6 +95,11 @@ impl Client {
         });
     }
 
+    /// Gives up the snapshot asked for, if it is still to come.
+    pub fn cancel_snapshot(&self) {
+        self.request.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// Replaces the stream with one that also carries `open`'s events after its seq. The thread
     /// reconnects by itself, resuming from the last `id:` it read.
     pub fn connect(&self, open: Option<(&str, u64)>) {

@@ -14,6 +14,7 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 - `json.rs`: every decode of the server's JSON goes through it: pi's cut texts can hold half a surrogate pair, which serde refuses.
 - `rows.rs`: transcript → list rows. A block keeps its key from streaming to committed, so its view and height survive the commit.
 - `store.rs`: the `Store` entity: agents, sessions, branches, connection, open conversation, and acks. Views hold it and send commands through `store.api`. It notifies when the open conversation changed, which is with every streamed word, and emits `OverviewChanged` for the rest: a view listens to what it shows.
+- Recent conversations: the store keeps the last 7 left, whole and paused, without following their events. Opened again, one is shown as it was and the stream replays what it missed from its `seq`, or sends `resync` and a snapshot replaces it. Until then it is `behind`: it takes no message or answer, as what it shows may be over. Keeping eight real conversations takes 2–9 MB.
 - `drafts.rs`: the `Drafts` entity (`store.drafts`): composer text, selection and attachments per conversation. Whatever else puts text in the composer goes through it (`replace`). Apart from the store, so typing re-renders nothing else. A message being sent stays in its file until the server has it; one that fails goes back ahead of the draft.
 - `user_message.rs`, `slash.rs`, `attachments.rs`: what a prompt is made of. `views/composer/`: the composer, its completions and the client's own slash commands.
 - `conversation.rs`: the open conversation's session, rows and list. The list is told exactly which rows changed; never reset it on an event. It also holds the views of the texts that stream and of the long ones near the viewport: `TextView` parses over 4 KB in the background, so these are parsed ahead, and the list doesn't record a row's height before (`is_measurable`).
@@ -50,7 +51,6 @@ What it leaves out, besides the later phases:
 - `/tree` and `/diff` only say that they aren't available (3 and 4). References in the composer aren't coloured or deleted whole, and the PRs a message names don't open (3).
 - A conversation closed elsewhere gives way to the start screen, without the web's "Conversation closed" and Reopen; its session is under Past.
 - During a dialog the transcript can still be scrolled and read; on the web the whole column is inert.
-- One conversation is kept at a time: going back to another one loads its snapshot again.
 - Two instances with the same data folder share the drafts file without reading each other's changes: the last one to write wins.
 - In a window narrower than 960px the context meter shows only the percentage; its stats have the rest.
 

@@ -65,7 +65,7 @@ impl AgentState {
     fn render_trust(&self, agent: &AgentInfo, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let cwd = agent.trust_prompt.as_ref().map_or(&agent.cwd, |prompt| &prompt.cwd);
-        let busy = self.busy.as_ref() == Some(&agent.id);
+        let busy = self.busy.as_ref() == Some(&agent.id) || self.store.read(cx).is_behind();
         let answer = |trusted: bool| {
             let id = agent.id.clone();
             cx.listener(move |this, _: &ClickEvent, window, cx| {
