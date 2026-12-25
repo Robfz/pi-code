@@ -46,7 +46,9 @@ pub fn output(
     is_error: bool,
     cx: &mut App,
 ) -> Option<AnyElement> {
-    let lines = body.keep(&format!("{name}-lines"), cx, |_| Lines::plain(terminal_text(text).into_owned()));
+    let lines = body.keep_grown(&format!("{name}-lines"), cx, |before, _| {
+        Lines::grown(before, terminal_text(text).into_owned())
+    });
     if lines.text().is_empty() {
         return None;
     }
@@ -59,7 +61,7 @@ pub fn output(
 
 /// The error of a failed call.
 pub fn failure(call: &ToolCall, body: &Body, cx: &mut App) -> AnyElement {
-    let text = call.result.as_ref().map(|result| result.content.text()).unwrap_or_default();
+    let text = call.result.as_ref().map(|result| result.text()).unwrap_or_default();
     output(body, "error", &text, false, true, cx).unwrap_or_else(|| {
         let color = Look::of(cx).error_text;
         div().text_size(META).text_color(color).child("Failed (no output)").into_any_element()

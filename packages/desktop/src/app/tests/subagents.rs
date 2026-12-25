@@ -1,5 +1,7 @@
 //! An open `spawn` call while its agents work: what it draws, and what stays where the reader left it.
 
+use std::rc::Rc;
+
 use gpui_kit::px;
 use serde_json::{Value, json};
 
@@ -219,6 +221,67 @@ fn a_scripts_run_shows_the_agents_that_matter_and_opens_to_the_rest(cx: &mut Tes
     assert_eq!(parts[parts.len() - 4..], ["earlier-logs", "log", "recent-log", "result"]);
     live.press("s:more-agents:line");
     assert_eq!(agents(&mut live).len(), 8);
+}
+
+#[gpui::test]
+fn what_is_read_stays_in_place_when_a_queued_agent_starts(cx: &mut TestAppContext) {
+    let script = |running: Option<usize>| {
+        let agents = (0..60).map(|ix| {
+            let status = match ix {
+                _ if Some(ix) == running => "running",
+                59 => "queued",
+                _ => "done",
+            };
+            json!({ "id": ix, "agent": "worker", "label": format!("bed {ix}"), "status": status })
+        });
+        script("running", 0, json!({ "agents": agents.collect::<Vec<_>>() }))
+    };
+    let mut live = Live::start(&[user("Go")], cx);
+    live.spawn(json!({ "script": "return 1" }));
+    live.update(script(None));
+    live.click("s");
+    live.press("s:more-agents:line");
+    let place = live.place_of("s:agent-20");
+    live.read_from(place, 5.);
+    let top = live.top_of("s:agent-21");
+    live.update(script(Some(59)));
+    assert_eq!(live.place_of("s:agent-59"), live.place_of("s:agent-0") - 1, "first of all");
+    assert_eq!((live.place_of("s:agent-20"), live.top_of("s:agent-21")), (place + 1, top));
+}
+
+#[gpui::test]
+fn what_is_over_isnt_made_again_while_more_comes(cx: &mut TestAppContext) {
+    let mut live = Live::start(&[user("Go")], cx);
+    live.spawn(json!({ "tasks": [{}, {}] }));
+    live.click("s");
+    live.finish(parallel(vec![agent("ant", 3, true), agent("bee", 3, true)]));
+    // The rows' own data, by its address.
+    let made = |live: &mut Live| -> Vec<usize> {
+        live.conversation(|conversation| {
+            let address = |row: &Row| match &row.kind {
+                RowKind::Part { view, .. } => Some(Rc::as_ptr(view) as *const () as usize),
+                RowKind::Footer { stats, .. } => Some(Rc::as_ptr(stats) as usize),
+                _ => None,
+            };
+            rows(conversation).filter_map(address).collect()
+        })
+    };
+    let more = json!({ "type": "bash_output", "id": "x", "delta": "more\n", "command": "make" });
+    let parts = made(&mut live);
+    assert!(parts.len() > 8);
+    live.event(more.clone());
+    assert_eq!(made(&mut live), parts);
+    // Another result makes them anew, and so does what the reader opens.
+    live.press("s:agent-0:task");
+    assert_ne!(made(&mut live), parts);
+
+    live.pi(json!({ "type": "agent_settled" }));
+    let stats = made(&mut live);
+    assert_eq!(stats.len(), 1);
+    live.event(more);
+    assert_eq!(made(&mut live), stats);
+    live.commit(answer(9000, json!([text("Done.")])));
+    assert_ne!(made(&mut live), stats);
 }
 
 #[gpui::test]

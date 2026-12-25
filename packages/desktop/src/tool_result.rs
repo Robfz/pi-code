@@ -9,8 +9,8 @@
 //!   in. Pixels exist only for what is on screen (`views/images.rs`).
 
 use std::borrow::Cow;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
@@ -123,14 +123,34 @@ pub struct ToolPayload {
     /// Another for each payload that is read. The updates of a running call replace each other, and one can
     /// be where the one before the last was, so an address doesn't tell them apart.
     pub id: u64,
+    counts: OnceLock<[usize; 2]>,
+    text: OnceLock<Arc<str>>,
 }
 
 impl ToolPayload {
+    /// The texts of its content, put together once.
+    pub fn text(&self) -> Arc<str> {
+        self.text.get_or_init(|| self.content.text()).clone()
+    }
+
+    /// What the call's line says of how much it returned or did, which `count` finds: once, as the lines in
+    /// sight are drawn at every frame and what is counted can be long.
+    pub fn counts(&self, count: impl FnOnce() -> [usize; 2]) -> [usize; 2] {
+        *self.counts.get_or_init(count)
+    }
+
     pub fn new(tool: &str, content: Content, details: &Value) -> Self {
         let spawned = if tool == SPAWN_TOOL { Spawned::read(details) } else { None };
         static COUNT: AtomicU64 = AtomicU64::new(1);
         let id = COUNT.fetch_add(1, Ordering::Relaxed);
-        Self { content, details: self::details(tool, details), spawned, id }
+        Self {
+            content,
+            details: self::details(tool, details),
+            spawned,
+            id,
+            counts: OnceLock::new(),
+            text: OnceLock::new(),
+        }
     }
 
     /// From the result or partial result of a running call: `{ content, details }`.

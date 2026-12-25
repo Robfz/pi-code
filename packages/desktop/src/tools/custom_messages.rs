@@ -93,11 +93,18 @@ fn trimmed(message: &CustomMessage) -> SharedString {
     if trimmed.len() == text.len() { text.into() } else { trimmed.to_owned().into() }
 }
 
+/// `trimmed`, copied once.
+fn kept(message: &CustomMessage, body: &Body, cx: &App) -> SharedString {
+    body.keep_text("trimmed", cx, || trimmed(message))
+}
+
 /// The Markdown `card` shows, as `ToolRenderer::markdown` names it.
 pub fn markdown(message: &CustomMessage, body: &Body, cx: &App) -> Vec<NamedText> {
     match kind(&message.custom_type) {
         Kind::Other => vec![(CONTENT.into(), message.content.text().into())],
-        Kind::Results if body.is_open(ALL_RESULTS, false, cx) => vec![(RESULTS.into(), trimmed(message))],
+        Kind::Results if body.is_open(ALL_RESULTS, false, cx) => {
+            vec![(RESULTS.into(), kept(message, body, cx))]
+        }
         _ => Vec::new(),
     }
 }
@@ -127,7 +134,7 @@ pub fn card(message: &CustomMessage, body: &Body, _: &mut Window, cx: &mut App) 
         Kind::Line(icon) => text_title(icon, trimmed(message)),
         Kind::Results => {
             let results = section(body, ALL_RESULTS, "Show results", false, cx, |cx| {
-                markdown_box(RESULTS, trimmed(message), MAX_RESULTS, body, cx)
+                markdown_box(RESULTS, kept(message, body, cx), MAX_RESULTS, body, cx)
             });
             let title = text_title(IconName::Search, results_title(&message.details).into());
             v_flex().gap_1().child(title).child(results)
@@ -142,8 +149,8 @@ pub fn card(message: &CustomMessage, body: &Body, _: &mut Window, cx: &mut App) 
             v_flex().gap_1().child(from_mcp("UI intent")).child(intent.text_size(MICRO))
         }
         Kind::UiContext => {
-            let context = section(body, CONTEXT, "Show context", false, cx, |_| {
-                selectable(&body.id(CONTENT), &trimmed(message))
+            let context = section(body, CONTEXT, "Show context", false, cx, |cx| {
+                selectable(&body.id(CONTENT), &kept(message, body, cx))
             });
             v_flex().gap_1().child(from_mcp("UI context submitted")).child(context)
         }

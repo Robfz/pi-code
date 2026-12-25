@@ -31,7 +31,7 @@ impl ToolRenderer for Read {
             return error(call, body, cx);
         }
         let images = images(body, &result.content, MAX_IMAGE, window, cx);
-        let text = result.content.text();
+        let text = result.text();
         let (code, notice) = split_notice(&text);
         if code.is_empty() || images.is_some() {
             // The text beside an image is what pi says of it.
@@ -97,7 +97,7 @@ impl ToolRenderer for Bash {
     fn label(&self, call: &ToolCall) -> ToolLabel {
         let command = call.arg("command").map(split_cd);
         let exit_code = call.result.as_ref().filter(|_| call.has_failed());
-        let exit_code = exit_code.and_then(|result| match outcome(&result.content.text()).0 {
+        let exit_code = exit_code.and_then(|result| match outcome(&result.text()).0 {
             Some(Outcome::Exit(code)) if code != 0 => Some(format!("exit {code}")),
             _ => None,
         });
@@ -114,7 +114,7 @@ impl ToolRenderer for Bash {
     fn body(&self, call: &ToolCall, body: &Body, _: &mut Window, cx: &mut App) -> AnyElement {
         let is_live = call.result.is_none();
         let result = call.result.as_ref().or(call.partial.as_ref());
-        let text = result.map(|result| result.content.text()).unwrap_or_default();
+        let text = result.map(|result| result.text()).unwrap_or_default();
         let (outcome, output) = match call.has_failed() {
             true => outcome(&text),
             false => ((!is_live).then_some(Outcome::Exit(0)), &*text),
@@ -171,7 +171,10 @@ impl Outcome {
 /// How a failed command ended, which pi says after its output, and the output without it.
 fn outcome(text: &str) -> (Option<Outcome>, &str) {
     let find = || {
-        let (output, end) = text.trim_end().rsplit_once("Command ")?;
+        // On a line of its own: the output can be long, and is asked about at every frame.
+        let text = text.trim_end();
+        let (output, line) = text.split_at(text.rfind('\n').map_or(0, |at| at + 1));
+        let end = line.strip_prefix("Command ")?;
         let outcome = if end == "aborted" {
             Outcome::Aborted
         } else if let Some(code) = end.strip_prefix("exited with code ") {
@@ -272,7 +275,7 @@ fn results(call: &ToolCall, body: &Body, cx: &mut App) -> AnyElement {
     if call.has_failed() {
         return error(call, body, cx);
     }
-    let text = result.content.text();
+    let text = result.text();
     let (found, notice) = split_notice(&text);
     let found = if is_nothing(found) { None } else { output(body, "output", found, false, false, cx) };
     let found = found.unwrap_or_else(|| {
@@ -292,12 +295,16 @@ fn is_nothing(output: &str) -> bool {
 /// context. None until it is done.
 fn result_count(call: &ToolCall) -> Option<usize> {
     let output = call.output()?;
-    let body = split_notice(&output).0.trim_end_matches('\n');
-    if is_nothing(body) {
-        return Some(0);
-    }
-    let matches = if &*call.name == "grep" { body.lines().filter(|line| is_match(line)).count() } else { 0 };
-    Some(if matches > 0 { matches } else { body.lines().count() })
+    let count = || {
+        let body = split_notice(&output).0.trim_end_matches('\n');
+        if is_nothing(body) {
+            return 0;
+        }
+        let is_grep = &*call.name == "grep";
+        let matches = if is_grep { body.lines().filter(|line| is_match(line)).count() } else { 0 };
+        if matches > 0 { matches } else { body.lines().count() }
+    };
+    Some(call.result.as_ref()?.counts(|| [count(), 0])[0])
 }
 
 /// Whether a line of `grep` is `path:12: text`.

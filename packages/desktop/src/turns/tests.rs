@@ -151,7 +151,7 @@ fn an_entry_changes_the_turn_it_lands_in() {
 // ---------------------------------------------------------------------------
 // Stats
 
-fn stats(messages: &[Value], cwd: &str) -> TurnStats {
+fn stats(messages: &[Value], cwd: &str) -> std::rc::Rc<TurnStats> {
     turns(&chain(messages))[0].stats(cwd)
 }
 

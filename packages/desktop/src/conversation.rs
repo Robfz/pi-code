@@ -17,7 +17,7 @@ use pi_code_client::tool_result::ToolPayload;
 use pi_code_client::turns::{Step, StepKind, Turns};
 use serde_json::Value;
 
-use crate::rows::{Projection, Row, RowKind};
+use crate::rows::{KeptParts, Projection, Row, RowKind};
 use crate::tools::ToolCall;
 use crate::views::markdown::MarkdownView;
 
@@ -77,6 +77,7 @@ pub struct Conversation {
     views: HashMap<SharedString, HeldView>,
     /// What the rows in sight made to draw themselves, by the key of a part of a row.
     kept: RefCell<HashMap<SharedString, Kept>>,
+    parts: KeptParts,
     /// Where to keep a row, when the one at the top of the viewport went.
     pin: Option<Pin>,
 }
@@ -116,6 +117,7 @@ impl Conversation {
             answered: HashSet::new(),
             views: HashMap::new(),
             kept: RefCell::default(),
+            parts: KeptParts::default(),
             pin: None,
         }
     }
@@ -239,12 +241,12 @@ impl Conversation {
         });
     }
 
-    /// What is kept under `key`, if its row had this version.
-    pub fn kept(&self, key: &str, version: u64) -> Option<Rc<dyn Any>> {
+    /// What is kept under `key`, with the version that its row had.
+    pub fn kept(&self, key: &str) -> Option<(u64, Rc<dyn Any>)> {
         let mut kept = self.kept.borrow_mut();
-        let kept = kept.get_mut(key).filter(|kept| kept.version == version)?;
+        let kept = kept.get_mut(key)?;
         kept.used = true;
-        Some(kept.value.clone())
+        Some((kept.version, kept.value.clone()))
     }
 
     /// Keeps `value` under `key`, for as long as every frame uses it.
@@ -272,8 +274,10 @@ impl Conversation {
         let place = |rows: &[Rc<Row>]| rows.iter().position(|other| other.key == *row);
         let Some(ix) = place(&self.rows) else { return };
         self.opened.insert(key, open);
+        self.parts.clear();
         // The line stays under the pointer: following the end would move it away from what it opens.
         self.list.pause_following_tail();
+        self.scrolled_down = false;
         self.project(self.starts.partition_point(|start| *start <= ix) - 1, cx);
         // A section of its body leaves the row as it was, but for its height.
         if let Some(ix) = place(&self.rows) {
@@ -304,6 +308,7 @@ impl Conversation {
         sync_payloads(&mut self.payloads, &session.live);
         if self.cwd != session.agent.cwd {
             self.cwd = session.agent.cwd.clone().into();
+            self.parts.clear();
         }
         // A call can run in an earlier turn.
         let running = session.live.tools.keys().filter_map(|id| self.turns.turn_of(id));
@@ -318,6 +323,7 @@ impl Conversation {
 
     /// Makes the rows anew from those of the turn `from` on, and tells the list which changed.
     fn project(&mut self, from: usize, cx: &mut App) -> Change {
+        self.parts.begin();
         let Some(session) = &self.session else { return Change::default() };
         let projection = Projection {
             turns: &self.turns,
@@ -325,6 +331,7 @@ impl Conversation {
             cwd: &self.cwd,
             is_open: &|key, default| self.is_open(key, default),
             call: &|step| self.call_in(session, step),
+            parts: &self.parts,
         };
         let first = self.starts.get(from).copied().unwrap_or(self.rows.len());
         let (mut rows, mut starts) = (Vec::new(), Vec::new());
@@ -415,19 +422,29 @@ struct Change {
     content: bool,
 }
 
-/// The rows of `old` that are in `new` as well, in order, as their places in both.
+/// The most rows of `old` that are in `new` in the same order, as their places in both: of rows that
+/// moved, those that didn't move past each other.
 fn kept_rows(old: &[Rc<Row>], new: &[Rc<Row>]) -> Vec<(usize, usize)> {
     let same = old.iter().zip(new).take_while(|(old, new)| old.key == new.key).count();
     let mut kept: Vec<(usize, usize)> = (0..same).map(|ix| (ix, ix)).collect();
     let places: HashMap<&SharedString, usize> =
         old.iter().enumerate().skip(same).map(|(ix, row)| (&row.key, ix)).collect();
-    let mut next = same;
-    for (ix, row) in new.iter().enumerate().skip(same) {
-        if let Some(&place) = places.get(&row.key).filter(|place| **place >= next) {
-            kept.push((place, ix));
-            next = place + 1;
+    let both = new.iter().enumerate().skip(same);
+    let both: Vec<_> = both.filter_map(|(ix, row)| Some((*places.get(&row.key)?, ix))).collect();
+    // The longest increasing subsequence of the old places: `ends` has the row that ends the best one of
+    // each length, and `before` what comes before a row in its own.
+    let mut ends: Vec<usize> = Vec::new();
+    let mut before = Vec::with_capacity(both.len());
+    for (ix, (place, _)) in both.iter().enumerate() {
+        let length = ends.partition_point(|end| both[*end].0 < *place);
+        before.push(length.checked_sub(1).map(|shorter| ends[shorter]));
+        match ends.get_mut(length) {
+            Some(end) => *end = ix,
+            None => ends.push(ix),
         }
     }
+    let rest = std::iter::successors(ends.last().copied(), |ix| before[*ix]).map(|ix| both[ix]);
+    kept.extend(rest.collect::<Vec<_>>().into_iter().rev());
     kept
 }
 

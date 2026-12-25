@@ -1,5 +1,5 @@
 //! The colours of code, found in the background: parsing takes milliseconds, and compiling a language's
-//! queries tens of them, once.
+//! queries tens of them, once. For `Lines` and for the code in Markdown.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -21,6 +21,11 @@ pub struct Source {
 }
 
 impl Source {
+    /// All of `code`, shown as it is.
+    pub fn whole(code: &str) -> Self {
+        Self { code: code.to_owned(), shown: vec![(0..code.len(), 0)] }
+    }
+
     /// Adds a line. `at` is where it is in the text shown.
     pub fn push(&mut self, line: &str, at: Option<usize>) {
         let start = self.code.len();
@@ -31,16 +36,23 @@ impl Source {
 }
 
 /// The language of the file at `path`, when it is one that can be highlighted.
-pub fn language(path: &str) -> Option<SharedString> {
-    let name = path.rsplit('/').next()?.to_lowercase();
-    let language = match name.rsplit_once('.')?.1 {
+pub fn language_of(path: &str) -> Option<SharedString> {
+    language(path.rsplit('/').next()?.rsplit_once('.')?.1)
+}
+
+/// The language that goes by this name or extension, when it is one that can be highlighted.
+pub fn language(name: &str) -> Option<SharedString> {
+    let name = name.to_lowercase();
+    let language = match &*name {
         "mts" | "cts" => "typescript",
-        "mjs" | "cjs" | "jsx" => "javascript",
+        "mjs" | "cjs" => "javascript",
+        "jsx" => "tsx",
         "jsonl" => "json",
         "htm" | "xml" | "svg" | "vue" => "html",
-        "zsh" => "bash",
+        "zsh" | "shell" | "console" | "shellscript" => "bash",
         "patch" => "diff",
-        extension => extension,
+        "golang" => "go",
+        name => name,
     };
     let config = LanguageRegistry::singleton().language(language)?;
     config.has_grammar().then_some(config.name)
@@ -81,11 +93,11 @@ mod tests {
 
     #[test]
     fn languages_go_by_the_name_of_the_file() {
-        let name = |path| language(path).map(|name| name.to_string());
+        let name = |path| language_of(path).map(|name| name.to_string());
         for (path, expected) in [
             ("x/Main.TSX", "tsx"),
             ("a.mts", "typescript"),
-            ("a.jsx", "javascript"),
+            ("a.jsx", "tsx"),
             ("a.d/b.rs", "rust"),
             ("c.yml", "yaml"),
             ("README.md", "markdown"),

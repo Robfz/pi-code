@@ -158,7 +158,7 @@ impl Parts {
 
     /// The text of the call's result.
     fn push_result(&mut self, call: &ToolCall) {
-        let text = call.result.as_ref().map(|result| result.content.text()).unwrap_or_default();
+        let text = call.result.as_ref().map(|result| result.text()).unwrap_or_default();
         let text = if text.trim().is_empty() { "(no output)" } else { text.trim_end() };
         let tone = if call.has_failed() { TextTone::Error } else { TextTone::Plain };
         let gap = if self.0.is_empty() { px(0.) } else { APART };

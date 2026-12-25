@@ -55,8 +55,10 @@ fn found(call: &ToolCall) -> Option<(SharedString, &Value)> {
     (!has_error).then(|| (text.into(), details))
 }
 
-fn shared(value: &Value) -> Option<SharedString> {
-    value.as_str().filter(|text| !text.is_empty()).map(|text| text.to_owned().into())
+/// The text of the body under this name. The details have their own copy of it, which can be long.
+fn kept(name: &str, value: &Value, body: &Body, cx: &App) -> Option<SharedString> {
+    let text = value.as_str().filter(|text| !text.is_empty())?;
+    Some(body.keep_text(&format!("{name}-text"), cx, || text.to_owned().into()))
 }
 
 /// The card of a web tool's body, in the size of its texts.
@@ -66,7 +68,7 @@ fn card(content: Div, cx: &App) -> AnyElement {
 
 /// How far a running call is.
 fn progress(call: &ToolCall, cx: &App) -> Option<Div> {
-    let text = call.partial.as_ref().map(|partial| partial.content.text()).unwrap_or_default();
+    let text = call.partial.as_ref().map(|partial| partial.text()).unwrap_or_default();
     let details = call.details().unwrap_or(&Value::Null);
     let phase = details["phase"].as_str().filter(|phase| !phase.is_empty()).unwrap_or("Working…");
     let text = match details["progress"].as_f64() {
@@ -111,16 +113,19 @@ struct Answer {
     error: Option<SharedString>,
 }
 
-fn answers(details: &Value) -> impl Iterator<Item = Answer> {
-    let has_summary = shared(&details["summary"]["text"]).is_some();
-    details["curatedQueries"].as_array().into_iter().flatten().map(move |answer| {
-        let error = shared(&answer["error"]);
+fn answers(details: &Value, has_summary: bool, body: &Body, cx: &App) -> Vec<Answer> {
+    let answers = details["curatedQueries"].as_array().into_iter().flatten().enumerate();
+    let answers = answers.map(|(ix, answer)| {
+        let error = kept(&format!("error-{ix}"), &answer["error"], body, cx);
+        let is_shown = !has_summary && error.is_none();
+        let text = || kept(&answer_name(ix), &answer["answer"], body, cx);
         Answer {
             query: format!("\"{}\"", answer["query"].as_str().unwrap_or_default()).into(),
-            text: shared(&answer["answer"]).filter(|_| !has_summary && error.is_none()),
+            text: is_shown.then(text).flatten(),
             error,
         }
-    })
+    });
+    answers.collect()
 }
 
 fn answer_name(ix: usize) -> String {
@@ -144,11 +149,11 @@ impl ToolRenderer for WebSearch {
 
     fn markdown(&self, call: &ToolCall, body: &Body, cx: &App) -> Vec<NamedText> {
         let Some((text, details)) = found(call) else { return Vec::new() };
-        let summary = shared(&details["summary"]["text"]);
+        let summary = kept(SUMMARY, &details["summary"]["text"], body, cx);
         let has_summary = summary.is_some();
         let mut texts: Vec<NamedText> = summary.map(|text| (SUMMARY.into(), text)).into_iter().collect();
         let mut has_answers = false;
-        for (ix, answer) in answers(details).enumerate() {
+        for (ix, answer) in answers(details, has_summary, body, cx).into_iter().enumerate() {
             has_answers = true;
             texts.extend(answer.text.map(|text| (answer_name(ix).into(), text)));
         }
@@ -169,7 +174,7 @@ impl ToolRenderer for WebSearch {
             return card(v_flex().gap_2().children(review).child(failure(call, body, cx)), cx);
         };
         let parts = v_flex().gap_3().children(review).children(query_list(call, body, cx));
-        let summary = shared(&details["summary"]["text"]);
+        let summary = kept(SUMMARY, &details["summary"]["text"], body, cx);
         let has_summary = summary.is_some();
         let parts = parts.children(summary.map(|summary| {
             let title = div().font_weight(FontWeight::MEDIUM).text_color(look.muted).child("Summary");
@@ -179,7 +184,8 @@ impl ToolRenderer for WebSearch {
             Some(answers) if !answers.is_empty() => answers.iter().map(listed_sources).collect(),
             _ => vec![sources_in_text(&text)],
         });
-        let answers: Vec<_> = answers(details).zip(&*lists).enumerate().collect();
+        let answers = answers(details, has_summary, body, cx);
+        let answers: Vec<_> = answers.into_iter().zip(&*lists).enumerate().collect();
         if answers.is_empty() {
             let sources = lists.first().and_then(|sources| source_list("source", sources, body, cx));
             let results = (!has_summary).then(|| whole_text("Full results", text, body, cx));
@@ -212,7 +218,8 @@ impl ToolRenderer for SourceCheck {
 
     fn markdown(&self, call: &ToolCall, body: &Body, cx: &App) -> Vec<NamedText> {
         let Some((text, details)) = found(call) else { return Vec::new() };
-        let summary = shared(&details["artifact"]["summary"]).map(|summary| (SUMMARY.into(), summary));
+        let summary = kept(SUMMARY, &details["artifact"]["summary"], body, cx);
+        let summary = summary.map(|summary| (SUMMARY.into(), summary));
         let artifact = body.is_open(ALL_RESULTS, false, cx).then(|| (RESULTS.into(), text));
         summary.into_iter().chain(artifact).collect()
     }
@@ -226,7 +233,8 @@ impl ToolRenderer for SourceCheck {
             return card(div().child(failure(call, body, cx)), cx);
         };
         let artifact = &details["artifact"];
-        let summary = shared(&artifact["summary"]).map(|summary| body.markdown(SUMMARY, summary, cx));
+        let summary = kept(SUMMARY, &artifact["summary"], body, cx);
+        let summary = summary.map(|summary| body.markdown(SUMMARY, summary, cx));
         let sources = body.keep("sources", cx, |_| {
             let listed = listed_sources(artifact);
             if listed.is_empty() { sources_in_text(&text) } else { listed }

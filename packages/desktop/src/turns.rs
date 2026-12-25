@@ -6,7 +6,9 @@ mod live_steps;
 mod stats;
 mod status;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -161,6 +163,8 @@ pub struct Turn {
     /// The turn's entries after its user message.
     entries: Vec<Arc<Entry>>,
     pub steps: Vec<Step>,
+    /// What its entries amount to in the folder it was asked for, until more come.
+    stats: RefCell<Option<(Box<str>, Rc<TurnStats>)>>,
 }
 
 impl Turn {
@@ -189,6 +193,7 @@ impl Turn {
     }
 
     fn push(&mut self, entry: &Arc<Entry>) {
+        self.stats.take();
         self.entries.push(entry.clone());
         // The composer shows the settings a session starts with.
         let is_setting = matches!(
@@ -250,7 +255,13 @@ impl Turns {
 
     fn push(&mut self, entry: &Arc<Entry>) {
         self.branch.push(entry.clone());
-        let new_turn = |id: &str, user| Turn { id: id.into(), user, entries: Vec::new(), steps: Vec::new() };
+        let new_turn = |id: &str, user| Turn {
+            id: id.into(),
+            user,
+            entries: Vec::new(),
+            steps: Vec::new(),
+            stats: RefCell::default(),
+        };
         if let EntryBody::Message { message: Message::User { .. } } = &entry.body {
             self.turns.push(new_turn(&entry.id, Some(entry.clone())));
             return;

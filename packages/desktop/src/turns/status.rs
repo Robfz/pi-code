@@ -1,8 +1,8 @@
 //! Whether a tool call runs, and what the agent is doing: a port of `store/tool-status.ts`. Rows and
 //! the live status go by this alone, so they agree.
 
-use super::{Step, StepKind, Turns, live_steps::streaming_steps};
-use crate::live::{LiveState, Retry, ToolStatus};
+use super::{Step, StepKind, Turns, live_steps::streaming_step};
+use crate::live::{LiveState, Retry, StreamingBlock, ToolStatus};
 use crate::protocol::ToolResult;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,10 +55,16 @@ impl Turns {
         let running =
             |step: &Step| matches!(step.kind, StepKind::Tool(_)) && self.step_status(live, step).is_active();
         let runs = live.tools.iter().map(|(id, run)| Step::from_run(id, run));
+        // The message can be long: its texts aren't copied for this.
+        let is_call = |block: &&StreamingBlock| matches!(block, StreamingBlock::ToolCall { .. });
         runs.into_iter()
             .find(running)
             .or_else(|| self.last()?.steps.iter().find(|step| running(step)).cloned())
-            .or_else(|| streaming_steps(live).into_iter().find(running))
+            .or_else(|| {
+                let message = live.streaming.as_ref()?;
+                let calls = message.blocks.iter().filter(|(_, block)| is_call(block));
+                calls.filter_map(|(index, block)| streaming_step(message, *index, block)).find(running)
+            })
     }
 
     /// What the agent is doing. None unless a run is active or a compaction or retry is pending.
@@ -67,8 +73,8 @@ impl Turns {
         if !run.active && run.compaction.is_none() && run.retry.is_none() {
             return None;
         }
-        let is_live_thinking = |step: &Step| matches!(&step.kind, StepKind::Thinking(t) if t.live);
-        let thinking = streaming_steps(live).iter().any(is_live_thinking);
+        let is_live_thinking = |block| matches!(block, &StreamingBlock::Thinking { done: false, .. });
+        let thinking = live.streaming.iter().any(|message| message.blocks.values().any(is_live_thinking));
         let call = self.active_call(live);
         let shown_by_row = thinking || call.is_some();
         let kind = match (&run.compaction, &run.retry, call) {

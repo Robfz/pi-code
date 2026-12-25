@@ -8,8 +8,6 @@
 //! The text joins the window's selection as one participant whose points are offsets in the text, so what
 //! is copied doesn't depend on what is in sight, and leaves out numbers and signs.
 
-mod syntax;
-
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::ops::Range;
@@ -24,8 +22,8 @@ use gpui_kit::component::h_flex;
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::*;
 
-use self::syntax::{Colors, Source};
 use super::look::{INSET, Look, MICRO};
+use super::syntax::{self, Colors, Source};
 
 const TAB: usize = 4;
 /// What the rows a line wraps into are moved in by, past where its code starts: in characters.
@@ -80,6 +78,8 @@ pub struct Lines {
     gutter: Gutter,
     language: Option<SharedString>,
     layout: RefCell<Option<Rc<Layout>>>,
+    /// Where the first lines go, and how many: those of the text that this one goes on from.
+    known: RefCell<Option<(usize, Rc<Layout>)>>,
     colors: Rc<RefCell<Colors>>,
     /// What the colours are for.
     colored: RefCell<Option<Colored>>,
@@ -94,18 +94,13 @@ struct Colored {
 impl Lines {
     fn new(text: impl Into<SharedString>, gutter: Gutter) -> Self {
         let text: SharedString = text.into();
-        let mut start = 0;
-        let mut lines = Vec::new();
-        for line in text.split('\n') {
-            lines.push(start..start + line.len());
-            start += line.len() + 1;
-        }
         Self {
+            lines: split(&text, 0).collect(),
             text,
-            lines,
             gutter,
             language: None,
             layout: RefCell::default(),
+            known: RefCell::default(),
             colors: Rc::default(),
             colored: RefCell::default(),
         }
@@ -115,6 +110,22 @@ impl Lines {
         Self::new(text, Gutter::None)
     }
 
+    /// The lines of a text that grows. Of those in `before`, what the text had last, only the last is read
+    /// and laid out again.
+    pub fn grown(before: Option<&Self>, text: impl Into<SharedString>) -> Self {
+        let text: SharedString = text.into();
+        let same = before.and_then(|before| {
+            let start = before.lines.last()?.start;
+            let is_same = text.as_bytes().get(..start) == Some(&before.text.as_bytes()[..start]);
+            is_same.then_some((before, before.len() - 1, start))
+        });
+        let Some((before, count, start)) = same else { return Self::plain(text) };
+        let mut lines = before.lines[..count].to_vec();
+        lines.extend(split(&text, start));
+        let known = before.layout.borrow().clone().map(|layout| (count, layout));
+        Self { text, lines, known: RefCell::new(known), ..Self::plain("") }
+    }
+
     /// Text after a sign, such as a command.
     pub fn prompted(sign: &'static str, text: impl Into<SharedString>) -> Self {
         Self::new(text, Gutter::Prompt(sign))
@@ -122,7 +133,7 @@ impl Lines {
 
     /// The lines of the file at `path` from the one numbered `first`.
     pub fn code(text: impl Into<SharedString>, first: usize, path: &str) -> Self {
-        Self { language: syntax::language(path), ..Self::new(text, Gutter::Numbers(first)) }
+        Self { language: syntax::language_of(path), ..Self::new(text, Gutter::Numbers(first)) }
     }
 
     /// A diff of the file at `path`. `text` has its lines without their signs.
@@ -131,7 +142,7 @@ impl Lines {
         let mut lines = Self::new(text, Gutter::Diff(diff));
         // An empty text is a line, and a patch can have none.
         lines.lines.truncate(count);
-        Self { language: syntax::language(path), ..lines }
+        Self { language: syntax::language_of(path), ..lines }
     }
 
     pub fn len(&self) -> usize {
@@ -221,10 +232,22 @@ impl Lines {
         if let Some(layout) = self.layout.borrow().as_ref().filter(|layout| layout.key == key) {
             return layout.clone();
         }
-        let layout = Rc::new(Layout::new(self, key, font, window));
+        // The first lines go where they went in the same width and font.
+        let is_same = |of: LayoutKey| (of.0, of.2, of.3) == (key.0, key.2, key.3);
+        let known = self.known.take().filter(|(count, layout)| is_same(layout.key) && *count <= shown);
+        let layout = Rc::new(Layout::new(self, key, known, font, window));
         self.layout.replace(Some(layout.clone()));
         layout
     }
+}
+
+/// Where the lines of the text are from `start` on, which one of them starts at.
+fn split(text: &str, mut start: usize) -> impl Iterator<Item = Range<usize>> {
+    text[start..].split('\n').map(move |line| {
+        let line = start..start + line.len();
+        start = line.end + 1;
+        line
+    })
 }
 
 /// A line as it is drawn: with its tabs as spaces.
@@ -314,7 +337,14 @@ struct Layout {
 }
 
 impl Layout {
-    fn new(lines: &Lines, key: LayoutKey, font: &TextFont, window: &Window) -> Self {
+    /// `known` is where the first lines go, and how many.
+    fn new(
+        lines: &Lines,
+        key: LayoutKey,
+        known: Option<(usize, Rc<Self>)>,
+        font: &TextFont,
+        window: &Window,
+    ) -> Self {
         let (width, shown, _, line_height) = key;
         let text_system = window.text_system();
         let font_id = text_system.resolve_font(&font.font);
@@ -362,7 +392,16 @@ impl Layout {
             sign,
             text,
         };
-        for (line, range) in lines.lines.iter().enumerate().take(shown) {
+        let mut first = 0;
+        if let Some((count, known)) = known {
+            let end = known.rows.partition_point(|row| row.line < count);
+            layout.rows.extend_from_slice(&known.rows[..end]);
+            layout.height = layout.rows.last().map_or(px(0.), |row| row.top + line_height);
+            first = count;
+        }
+        for (line, range) in lines.lines.iter().enumerate().take(shown).skip(first) {
+            #[cfg(test)]
+            crate::views::renders::count(&crate::views::renders::WRAPPED);
             while let Some((ix, _)) = strips.next_if(|(_, before)| *before == line) {
                 layout.push_strip(ix);
             }

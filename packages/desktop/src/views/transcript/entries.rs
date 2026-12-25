@@ -13,7 +13,7 @@ use crate::format;
 use crate::tools::parts::{note, output};
 use crate::tools::{Body, NamedText, custom_messages};
 use crate::views::look::{Look, MICRO};
-use crate::views::{StepLine, body_card};
+use crate::views::{StepLine, body_card, selectable};
 
 const SUMMARY: &str = "summary";
 
@@ -82,10 +82,12 @@ pub fn bash(row: &RowContext, bash: &BashExecution, running: bool, cx: &mut App)
         .children(status.map(|(status, color)| div().flex_none().text_color(color).child(status)));
     let output = row.is_open().then(|| {
         let path = bash.full_output_path.as_ref().map(|path| format!(" · full output in {path}"));
-        let note = format!("Output truncated{}", path.unwrap_or_default());
+        let note = format!("Output truncated{}", path.unwrap_or_default()).into();
         let output = output(&row.body, "output", &bash.output, running, false, cx);
         let card = body_card(cx).flex().flex_col().gap_2().children(output);
-        div().pb_2().child(card.when(bash.truncated, |card| card.child(self::note(note, cx))))
+        // For its path.
+        let note = || selectable(&row.body.id("cut"), &note).text_size(MICRO).text_color(look.muted);
+        div().pb_2().child(card.when(bash.truncated, |card| card.child(note())))
     });
     v_flex()
         .w_full()

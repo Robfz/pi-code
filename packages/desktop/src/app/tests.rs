@@ -27,6 +27,7 @@ mod composer;
 mod dialogs;
 mod flows;
 mod images;
+mod live_output;
 mod messages;
 mod place;
 mod recent;

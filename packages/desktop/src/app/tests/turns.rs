@@ -58,14 +58,14 @@ impl<'a> Live<'a> {
     }
 
     /// Draws until nothing changes any more.
-    fn settle(&mut self) {
+    pub fn settle(&mut self) {
         for _ in 0..3 {
             draw(self.cx);
             self.cx.run_until_parked();
         }
     }
 
-    fn event(&mut self, event: Value) {
+    pub fn event(&mut self, event: Value) {
         self.apply(event);
         self.settle();
     }
@@ -137,6 +137,11 @@ impl<'a> Live<'a> {
 
     pub fn place_of(&mut self, name: &str) -> usize {
         self.shown().iter().position(|shown| shown.trim() == name).expect("the row is shown")
+    }
+
+    fn shown_key(&mut self, name: &str) -> gpui_kit::SharedString {
+        let ix = self.place_of(name);
+        self.conversation(|conversation| conversation.row(ix).unwrap().key.clone())
     }
 
     /// Where the row's top is in the window.
@@ -297,6 +302,62 @@ fn a_line_stays_under_the_pointer_when_it_opens(cx: &mut TestAppContext) {
     live.click("worked");
     live.commit(user("More"));
     assert_eq!(live.top_of("worked"), top);
+}
+
+/// Opens the finished command at the end while text streams, with an update before the next frame.
+fn open_while_text_streams(messages: &[Value], scrolls: bool, cx: &mut TestAppContext) {
+    let mut live = Live::start(messages, cx);
+    live.pi(json!({ "type": "agent_start" }));
+    live.commit(answer(6000, json!([call("b", "bash", json!({ "command": "seq" }))])));
+    live.commit(result("b", "bash", &"line\n".repeat(12)));
+    live.pi(json!({ "type": "message_start", "message": { "role": "assistant", "timestamp": 7000 } }));
+    let delta = |text: &str| {
+        let event = json!({ "type": "text_delta", "contentIndex": 0, "delta": text });
+        json!({ "type": "message_update", "assistantMessageEvent": event })
+    };
+    live.pi(delta("One.\n\n"));
+    if scrolls {
+        // Back to where the end is followed from.
+        live.cx.update(|window, cx| {
+            scroll(window, cx, 100.);
+            scroll(window, cx, -30.);
+            window.render_frame(cx);
+        });
+    }
+    let top = live.top_of("b");
+    let key = live.shown_key("b");
+    let event = json!({ "type": "pi", "receivedAt": 2000, "event": delta("Two.\n\n") });
+    live.store.update(live.cx, |store, cx| {
+        store.set_open(&key, key.clone(), true, cx);
+        let conversation = store.conversation.as_mut().unwrap();
+        let session = conversation.session.as_mut().unwrap();
+        session.apply(session.seq + 1, serde_json::from_value(event).unwrap());
+        conversation.sync(false, cx);
+    });
+    live.settle();
+    assert_eq!(live.top_of("b"), top, "before the frame");
+    for _ in 0..3 {
+        live.pi(delta("More.\n\n"));
+    }
+    assert_eq!(live.top_of("b"), top);
+}
+
+#[gpui::test]
+fn what_opens_while_text_streams_stays_in_place_in_a_short_conversation(cx: &mut TestAppContext) {
+    let short = [user("Go"), answer(1500, json!([text(&LINES.repeat(15))])), user("Go")];
+    for scrolls in [false, true] {
+        open_while_text_streams(&short, scrolls, cx);
+    }
+}
+
+#[gpui::test]
+fn what_opens_while_text_streams_stays_in_place_in_a_long_one(cx: &mut TestAppContext) {
+    open_while_text_streams(&commands(40), true, cx);
+}
+
+#[gpui::test]
+fn what_opens_at_the_end_that_is_followed_stays_in_place(cx: &mut TestAppContext) {
+    open_while_text_streams(&commands(40), false, cx);
 }
 
 #[gpui::test]

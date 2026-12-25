@@ -4,8 +4,11 @@
 //! text, its footer. What is folded away (a finished turn's work, a closed group) has no rows, and
 //! opening it adds them.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui_kit::{Pixels, SharedString, px};
 use pi_code_client::live::LiveState;
@@ -15,6 +18,7 @@ use pi_code_client::turns::{
     is_live, live_steps,
 };
 use pi_code_client::user_message::{UserMessage, pieces};
+use serde_json::Value;
 
 use crate::tools::{self, Part, PartView, ToolCall};
 
@@ -27,6 +31,10 @@ const STEP_GAP: Pixels = px(4.);
 
 /// How much of a message is shown, in bytes, until the reader opens the rest. It follows in rows as long.
 pub const MESSAGE_PIECE: usize = 8_000;
+
+/// How much of the output of a `!` command is shown before it is committed, in bytes: its end, from this
+/// much to twice as much. pi keeps as little of it.
+const LIVE_OUTPUT: usize = 64 << 10;
 
 /// A failed `!` command's output is open unless it is longer.
 const SHORT_OUTPUT: usize = 12;
@@ -125,6 +133,37 @@ pub struct Projection<'a> {
     /// Whether what is under a key is open: as the reader left it, else as said.
     pub is_open: &'a dyn Fn(&str, bool) -> bool,
     pub call: &'a dyn Fn(&Step) -> ToolCall,
+    pub parts: &'a KeptParts,
+}
+
+/// By the call: the id of its result, and the parts made of that.
+type PartsByCall = HashMap<Arc<str>, (u64, Vec<Part>)>;
+
+/// The parts of finished calls, which can be hundreds and are asked for at every update of their turn.
+#[derive(Default)]
+pub struct KeptParts {
+    last: PartsByCall,
+    used: RefCell<PartsByCall>,
+}
+
+impl KeptParts {
+    /// To be called before rows are made again. Those that weren't asked for the last time are dropped.
+    pub fn begin(&mut self) {
+        self.last = self.used.take();
+    }
+
+    /// For when what `make` goes by changed, besides the result.
+    pub fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    fn of(&self, step: &Step, call: &ToolCall, make: impl FnOnce() -> Vec<Part>) -> Vec<Part> {
+        let Some(result) = &call.result else { return make() };
+        let kept = self.last.get(&step.key).filter(|(id, _)| *id == result.id);
+        let parts = kept.map_or_else(make, |(_, parts)| parts.clone());
+        self.used.borrow_mut().insert(step.key.clone(), (result.id, parts.clone()));
+        parts
+    }
 }
 
 impl Projection<'_> {
@@ -183,7 +222,7 @@ impl Projection<'_> {
     fn push_finished(&self, turn: &Turn, in_flight: Vec<Step>, rows: &mut Rows) {
         let steps: Vec<Step> = turn.steps.iter().cloned().chain(in_flight).collect();
         let (work, rest) = fold_steps(&steps);
-        let stats = Rc::new(turn.stats(self.cwd));
+        let stats = turn.stats(self.cwd);
         let has_work = !work.is_empty();
         if has_work {
             let key = format!("{}:worked", turn.id);
@@ -268,7 +307,7 @@ impl Projection<'_> {
                     row.version = call_version(&call, is_open && !renderer.has_parts());
                     if is_open && renderer.has_parts() {
                         let is_open = |part: &str| (self.is_open)(&format!("{}:{part}", step.key), false);
-                        parts = renderer.parts(&call, &is_open);
+                        parts = self.parts.of(step, &call, || renderer.parts(&call, &is_open));
                     }
                     Shape::Line
                 }
@@ -301,21 +340,21 @@ impl Projection<'_> {
     pub fn end(&self, is_first: bool) -> Vec<Row> {
         let mut rows = Rows { last: (!is_first).then_some(Shape::Block), ..Default::default() };
         for (id, run) in &self.live.bash {
-            let number = |key: &str| run.done.as_ref()?.get(key)?.as_i64();
-            let flag =
-                |key: &str| run.done.as_ref().and_then(|done| done.get(key)?.as_bool()).unwrap_or(false);
+            let done = |key: &str| run.done.as_ref()?.get(key);
+            let flag = |key: &str| done(key).and_then(Value::as_bool).unwrap_or(false);
+            let output = end_of_output(&run.output);
             let bash = BashExecution {
                 command: run.command.as_str().into(),
-                output: run.output.as_str().into(),
-                exit_code: number("exitCode"),
+                output: output.into(),
+                exit_code: done("exitCode").and_then(Value::as_i64),
                 cancelled: flag("cancelled"),
-                truncated: flag("truncated"),
-                full_output_path: None,
+                truncated: flag("truncated") || output.len() < run.output.len(),
+                full_output_path: done("fullOutputPath").and_then(Value::as_str).map(str::to_owned),
                 exclude_from_context: run.exclude_from_context == Some(true),
             };
             let running = run.done.is_none();
             let open = bash_opens(&bash, running).map(|default| (self.is_open)(id, default));
-            let version = hash((open, run.output.len()));
+            let version = hash((open, run.output.len(), bash.truncated, &bash.full_output_path));
             let row = Row { open, ..Row::new(id.clone(), RowKind::Bash { bash, running }) };
             rows.push(row.version(version), Shape::Block);
         }
@@ -337,6 +376,17 @@ impl Projection<'_> {
         let is_shown = answer.is_some_and(|answer| answer.error_message.as_ref() == Some(error));
         (!is_shown).then(|| error.clone().into())
     }
+}
+
+/// What is shown of an output that grows: whole lines of its end. They start at the same place for as long as
+/// they can, so that what is made of them can grow as well.
+fn end_of_output(output: &str) -> &str {
+    let before = (output.len() / LIVE_OUTPUT).saturating_sub(1) * LIVE_OUTPUT;
+    if before == 0 {
+        return output;
+    }
+    let end = &output[output.ceil_char_boundary(before)..];
+    end.split_once('\n').map_or(end, |(_, lines)| lines)
 }
 
 /// Whether a `!` command's output is open by default; None without any.
@@ -400,5 +450,28 @@ impl Rows {
         row.version = hash((row.version, row.open, f32::from(row.gap).to_bits(), row.indented));
         self.last = Some(shape);
         self.rows.push(row);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LIVE_OUTPUT, end_of_output};
+
+    #[test]
+    fn of_a_long_output_the_end_is_shown() {
+        let output: String = (0..40_000).map(|line| format!("line {line} é\n")).collect();
+        let mut start = 0;
+        let mut moved = 0;
+        for length in (0..output.len()).step_by(997) {
+            let output = &output[..output.floor_char_boundary(length)];
+            let shown = end_of_output(output);
+            assert!(shown.len() >= output.len().min(LIVE_OUTPUT - 100) && shown.len() < 2 * LIVE_OUTPUT);
+            assert!(output.ends_with(shown) && (shown.is_empty() || shown.starts_with("line")));
+            moved += usize::from(output.len() - shown.len() != start);
+            start = output.len() - shown.len();
+        }
+        assert!(moved <= output.len() / LIVE_OUTPUT, "{moved}");
+        // Without line breaks.
+        assert!(end_of_output(&"é".repeat(LIVE_OUTPUT * 3)).len() < 2 * LIVE_OUTPUT);
     }
 }

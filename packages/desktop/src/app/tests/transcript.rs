@@ -39,7 +39,7 @@ fn the_end_of_an_answer_that_arrives_with_its_commit_is_shown(cx: &mut TestAppCo
     run_until(&store, cx, |store| !is_running(store));
     let stats = store
         .read_with(cx, |store, _| store.conversation.as_ref().unwrap().turns().last().unwrap().stats(""));
-    let text = stats.final_text.unwrap();
+    let text = stats.final_text.as_ref().unwrap();
     let last_words = text.trim_end().rsplit('\n').next().unwrap();
     let shown = last_text(&store, cx).unwrap();
     assert!(shown.trim_end().ends_with(last_words), "{shown}");

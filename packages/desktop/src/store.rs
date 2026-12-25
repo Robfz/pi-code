@@ -300,7 +300,10 @@ impl Store {
                     };
                     self.client.connect(Some((&snapshot.agent.id, snapshot.seq)));
                     conversation.refetching = false;
-                    conversation.session = Some(Session::from(*snapshot));
+                    conversation.session = Some(match conversation.session.take() {
+                        Some(session) => session.replaced_by(*snapshot),
+                        None => Session::from(*snapshot),
+                    });
                     conversation_changed = true;
                     transcript_changed = true;
                 }

@@ -40,7 +40,7 @@ impl ToolRenderer for Mcp {
         let result = call.result.as_ref();
         let images = result.and_then(|result| images(body, &result.content, MAX_IMAGE, window, cx));
         let text = body.keep("output-text", cx, |_| {
-            let text = payload.map(|payload| payload.content.text()).unwrap_or_default();
+            let text = payload.map(|payload| payload.text()).unwrap_or_default();
             if running { text } else { indent_json(text) }
         });
         let output = output(body, "output", &text, running, call.has_failed(), cx).or_else(|| {

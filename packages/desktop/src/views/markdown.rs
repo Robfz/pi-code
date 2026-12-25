@@ -11,8 +11,8 @@ mod nesting;
 mod source;
 
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui_kit::base::TextViewStyle;
 use gpui_kit::base::text::TextView;
@@ -21,7 +21,7 @@ use gpui_kit::component::text::TextViewState;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 
-use self::code::Highlighter;
+use self::code::{Colorer, Highlighter};
 use self::source::{Change, Source};
 use super::look::{INSET, Look};
 use crate::store::Store;
@@ -48,10 +48,7 @@ impl References {
 pub struct MarkdownView {
     drawn: Drawn,
     source: Source,
-    /// Where the code starts that isn't complete, in the Markdown.
-    open_code: Arc<AtomicUsize>,
-    /// What the highlighter was made from.
-    theme: Arc<Highlighter>,
+    colorer: Colorer,
     /// Whether it was parsed in pieces.
     in_pieces: bool,
 }
@@ -61,7 +58,7 @@ pub struct MarkdownView {
 struct Drawn {
     state: Entity<TextViewState>,
     references: References,
-    highlighter: Arc<Highlighter>,
+    highlighter: Rc<RefCell<Arc<Highlighter>>>,
     /// How often the text was parsed again as a whole.
     parse: u64,
 }
@@ -74,13 +71,12 @@ impl MarkdownView {
         window: &mut Window,
         cx: &mut App,
     ) -> Self {
-        let theme = code::highlighter(cx);
         let state = cx.new(|cx| TextViewState::markdown("", cx));
+        let colorer = Colorer::new(&state, cx);
         let mut this = Self {
             source: Source::new(references != References::Plain),
-            drawn: Drawn { state, references, highlighter: theme.clone(), parse: 0 },
-            open_code: Arc::new(AtomicUsize::new(usize::MAX)),
-            theme,
+            drawn: Drawn { state, references, highlighter: colorer.highlighter(), parse: 0 },
+            colorer,
             in_pieces: false,
         };
         // The view gets its extensions as it is laid out. After the text, that would parse it twice.
@@ -109,16 +105,11 @@ impl MarkdownView {
             self.drawn.parse += 1;
         }
 
-        let open_code = self.source.open_code().filter(|_| streams).unwrap_or(usize::MAX);
-        let was_open = self.open_code.swap(open_code, Ordering::Relaxed) != usize::MAX;
-        let theme = code::highlighter(cx);
-        let is_new = !Arc::ptr_eq(&self.theme, &theme);
-        if streams && (is_new || Arc::ptr_eq(&self.drawn.highlighter, &theme)) {
-            self.drawn.highlighter = code::of_stream(theme.clone(), self.open_code.clone());
-        } else if !streams && (is_new || was_open) {
-            self.drawn.highlighter = theme.clone();
+        if !self.colorer.is_current(cx) {
+            self.colorer = Colorer::new(&self.drawn.state, cx);
+            self.drawn.highlighter = self.colorer.highlighter();
         }
-        self.theme = theme;
+        self.colorer.set_open(self.source.open_code().filter(|_| streams));
     }
 
     /// For another repository than before, the text is parsed again.
@@ -138,7 +129,7 @@ impl Drawn {
         TextView::new(&self.state)
             .style(style(text.font_size.to_pixels(window.rem_size()), text.color, cx))
             .markdown_extensions(inline::extensions(&self.references, self.parse))
-            .shared_code_block_highlighter(self.highlighter.clone())
+            .shared_code_block_highlighter(self.highlighter.borrow().clone())
             .code_block_actions(|block, _, _| code::Header::new(block))
             // `inline.rs` draws images. One that it doesn't get isn't fetched.
             .image_source(|_| {
@@ -297,6 +288,8 @@ mod tests {
         Context, Entity, IntoElement, Render, SharedString, TestAppContext, VisualTestContext, Window,
     };
 
+    use gpui_kit::base::text::CodeBlock;
+
     use super::{MarkdownView, References};
     use crate::views::renders::{HIGHLIGHTED, PARSED};
 
@@ -369,6 +362,33 @@ mod tests {
         update(&shown, &text, false, cx);
         rendered(&shown, cx);
         assert_eq!(PARSED.get(), 1);
+    }
+
+    #[gpui::test]
+    fn code_is_plain_until_its_colours_are_found(cx: &mut TestAppContext) {
+        cx.update(crate::app::init);
+        HIGHLIGHTED.set(0);
+        let (shown, cx) = show("", false, cx);
+        let colors = |cx: &mut VisualTestContext| {
+            shown.read_with(cx, |shown, _| {
+                let block = CodeBlock::from_code("const a = 1;", Some("ts"));
+                shown.0.drawn.highlighter.borrow()(&block).len()
+            })
+        };
+        // What the first frame asks for isn't found on the thread that draws.
+        cx.update(|window, cx| {
+            let text = "```ts\nconst a = 1;\n```".into();
+            shown.update(cx, |shown, cx| shown.0.update(&text, false, cx));
+            window.refresh();
+            drop(window.draw(cx));
+        });
+        assert_eq!((HIGHLIGHTED.get(), colors(cx)), (0, 0));
+        cx.run_until_parked();
+        rendered(&shown, cx);
+        assert!(HIGHLIGHTED.get() == 1 && colors(cx) > 0, "{}", HIGHLIGHTED.get());
+        // Once for all frames.
+        rendered(&shown, cx);
+        assert_eq!(HIGHLIGHTED.get(), 1);
     }
 
     #[gpui::test]

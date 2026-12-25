@@ -69,7 +69,7 @@ impl ToolCall {
 
     /// The text of a result that isn't an error.
     fn output(&self) -> Option<Arc<str>> {
-        self.result.as_ref().filter(|_| !self.has_failed()).map(|result| result.content.text())
+        self.result.as_ref().filter(|_| !self.has_failed()).map(|result| result.text())
     }
 
     /// The details of the result, or of the latest partial one.
@@ -193,6 +193,7 @@ pub trait ToolRenderer: Sync {
 }
 
 /// A part of a call's body that is a row of its own, in the card that all of them share.
+#[derive(Clone)]
 pub struct Part {
     /// Unique in the body. The part stays the same row for as long as it has it.
     pub name: String,
@@ -306,19 +307,41 @@ impl Body {
     /// What `make` returns for this part of the body, made once: again only when the row changed, or
     /// comes back into sight. For what is costly to make at every frame, and for entities.
     pub fn keep<T: 'static>(&self, name: &str, cx: &mut App, make: impl FnOnce(&mut App) -> T) -> Rc<T> {
+        self.keep_grown(name, cx, |_, cx| make(cx))
+    }
+
+    /// `keep`, for what `make` can make from the one before when the row changed.
+    pub fn keep_grown<T: 'static>(
+        &self,
+        name: &str,
+        cx: &mut App,
+        make: impl FnOnce(Option<&T>, &mut App) -> T,
+    ) -> Rc<T> {
         let key = self.id(name);
-        let kept = |cx: &App| {
-            let conversation = self.store.read(cx).conversation.as_ref()?;
-            conversation.kept(&key, self.version)?.downcast().ok()
-        };
-        if let Some(value) = kept(cx) {
-            return value;
+        let conversation = self.store.read(cx).conversation.as_ref();
+        let kept = conversation.and_then(|conversation| conversation.kept(&key));
+        let kept = kept.and_then(|(version, value)| Some((version, value.downcast::<T>().ok()?)));
+        if let Some((_, value)) = kept.as_ref().filter(|(version, _)| *version == self.version) {
+            return value.clone();
         }
-        let value = Rc::new(make(cx));
+        let value = Rc::new(make(kept.as_ref().map(|(_, value)| &**value), cx));
         if let Some(conversation) = &self.store.read(cx).conversation {
             conversation.keep(key, self.version, value.clone());
         }
         value
+    }
+
+    /// A text that `make` copies out of something longer, kept as by `keep`.
+    pub fn keep_text(&self, name: &str, cx: &App, make: impl FnOnce() -> SharedString) -> SharedString {
+        let key = self.id(name);
+        let Some(conversation) = &self.store.read(cx).conversation else { return make() };
+        let kept = conversation.kept(&key).filter(|(version, _)| *version == self.version);
+        if let Some(text) = kept.and_then(|(_, text)| text.downcast::<SharedString>().ok()) {
+            return (*text).clone();
+        }
+        let text = make();
+        conversation.keep(key, self.version, Rc::new(text.clone()));
+        text
     }
 
     /// When the run started, which the working dots of every row go by (`StepLine::working`).
@@ -353,7 +376,7 @@ pub fn running_phrase(step: &Step) -> SharedString {
     }
 }
 
-/// The first line of `text`, cut to `max` characters with an ellipsis.
+/// The first line of `text`, cut to `max` characters. An ellipsis says that there is more, of it or after it.
 fn truncate(text: &str, max: usize) -> String {
     let line = text.split('\n').next().unwrap_or_default();
     match line.char_indices().nth(max) {

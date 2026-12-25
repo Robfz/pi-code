@@ -1,6 +1,7 @@
 //! What a turn took and changed: a port of `turnStats` in `store/turns.ts`.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -64,7 +65,17 @@ fn final_text(steps: &[Step]) -> Option<Arc<str>> {
 
 impl Turn {
     /// `cwd` makes the paths relative, so a file given by absolute and by relative path counts once.
-    pub fn stats(&self, cwd: &str) -> TurnStats {
+    pub fn stats(&self, cwd: &str) -> Rc<TurnStats> {
+        let mut kept = self.stats.borrow_mut();
+        if let Some((_, stats)) = kept.as_ref().filter(|(of, _)| **of == *cwd) {
+            return stats.clone();
+        }
+        let stats = Rc::new(self.count(cwd));
+        *kept = Some((cwd.into(), stats.clone()));
+        stats
+    }
+
+    fn count(&self, cwd: &str) -> TurnStats {
         let mut stats = TurnStats { final_text: final_text(&self.steps), ..Default::default() };
         let mut calls: HashMap<&str, &Value> = HashMap::new();
         let mut files: IndexMap<String, TurnFile> = IndexMap::new();

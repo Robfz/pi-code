@@ -30,7 +30,13 @@ pub struct Edit;
 
 impl ToolRenderer for Edit {
     fn label(&self, call: &ToolCall) -> ToolLabel {
-        let counts = patch(call).map(count_lines);
+        let counts = patch(call).zip(call.result.as_ref()).map(|(patch, result)| {
+            let [additions, deletions] = result.counts(|| {
+                let FileCounts { additions, deletions } = count_lines(patch);
+                [additions, deletions]
+            });
+            FileCounts { additions, deletions }
+        });
         ToolLabel::new(IconName::FilePen, call.verb("Editing", "Edited", "Edit failed"))
             .target(call.path().map(|path| Target::Path(path.to_owned())))
             .meta(counts.map(|counts| format!("+{} −{}", counts.additions, counts.deletions)))
@@ -59,7 +65,7 @@ impl ToolRenderer for Edit {
         if call.has_failed() {
             return error(call, body, cx);
         }
-        let text = result.content.text();
+        let text = result.text();
         note_body(if text.is_empty() { "Edited".to_owned() } else { text.to_string() }, cx)
     }
 }
@@ -68,7 +74,10 @@ pub struct Write;
 
 impl ToolRenderer for Write {
     fn label(&self, call: &ToolCall) -> ToolLabel {
-        let lines = call.arg("content").map(line_count);
+        let lines = call.arg("content").map(|content| match &call.result {
+            Some(result) => result.counts(|| [line_count(content), 0])[0],
+            None => line_count(content),
+        });
         ToolLabel::new(IconName::FilePlus, call.verb("Writing", "Wrote", "Write failed"))
             .target(call.path().map(|path| Target::Path(path.to_owned())))
             .meta(lines.map(|count| format!("· {}", plural(count, "line", "lines"))))

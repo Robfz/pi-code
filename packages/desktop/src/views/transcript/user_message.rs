@@ -102,9 +102,15 @@ pub fn markdown(content: &Content, body: &Body, cx: &App) -> Vec<NamedText> {
     if !body.is_open(&name, false, cx) {
         return Vec::new();
     }
-    let text = content.text();
-    let skill = UserMessage::split(&text).skill;
-    skill.map(|skill| (name.into(), skill.content.to_owned().into())).into_iter().collect()
+    let skill = skill_text(content, body, cx);
+    if skill.is_empty() { Vec::new() } else { vec![(name.into(), skill)] }
+}
+
+fn skill_text(content: &Content, body: &Body, cx: &App) -> SharedString {
+    body.keep_text("skill-text", cx, || {
+        let text = content.text();
+        UserMessage::split(&text).skill.map_or("", |skill| skill.content).to_owned().into()
+    })
 }
 
 pub fn render(
@@ -238,12 +244,7 @@ fn opened(body: &Body, what: Attached, content: &Content, cx: &mut App) -> AnyEl
     };
     let lines = match what {
         Attached::Skill => {
-            let text = body.keep(&kept, cx, |_| {
-                let text = content.text();
-                let skill = UserMessage::split(&text).skill;
-                SharedString::from(skill.map_or("", |skill| skill.content).to_owned())
-            });
-            let text = markdown_box(&name, (*text).clone(), MAX_BODY, body, cx);
+            let text = markdown_box(&name, skill_text(content, body, cx), MAX_BODY, body, cx);
             return card.px_3().py_2().child(text).into_any_element();
         }
         Attached::PullRequest(ix) => {

@@ -36,7 +36,9 @@ pub fn render(row: &RowContext, thinking: &Thinking, cx: &mut App) -> AnyElement
     };
     let under = div().pl(LABEL_COLUMN).text_size(STEP).line_height(STEP_LINE);
     let under = if row.is_open() {
-        let text = row.body.keep("text", cx, |_| Lines::plain(thinking.text.trim().to_owned()));
+        let text = row
+            .body
+            .keep_grown("text", cx, |before, _| Lines::grown(before, thinking.text.trim().to_owned()));
         Some(under.pr_10().pb_2().text_color(look.muted).child(text.view(row.body.id("text"), None)))
     } else {
         let latest = thinking.text.lines().rev().map(str::trim).find(|line| !line.is_empty());
