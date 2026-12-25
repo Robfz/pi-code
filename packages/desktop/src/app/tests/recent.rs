@@ -145,8 +145,13 @@ fn a_snapshot_of_the_conversation_just_left_changes_nothing(cx: &mut TestAppCont
     select(&store, cx, first);
     proxy.garble_snapshots(true);
     store.update(cx, |store, cx| store.select(second.to_owned(), cx));
+    // Asked for, and not applied: the app doesn't run meanwhile.
+    let start = Instant::now();
+    while proxy.snapshots() < 2 {
+        assert!(start.elapsed() < TIMEOUT, "timed out");
+        thread::sleep(Duration::from_millis(5));
+    }
     go_back(&store, cx, first);
-    run_until(&store, cx, |_| proxy.snapshots() == 2);
     wait(cx, |cx| is_up_to_date(&store, cx, &harness));
     let start = Instant::now();
     run_until(&store, cx, |_| start.elapsed() > Duration::from_millis(300));
