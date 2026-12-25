@@ -188,6 +188,9 @@ pub struct ContextUsage {
 pub struct GitStatus {
     pub branch: Option<String>,
     pub dirty: bool,
+    /// Its repository on GitHub, as `owner/name`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

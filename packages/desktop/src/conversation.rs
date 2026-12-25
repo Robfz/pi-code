@@ -10,7 +10,6 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui_kit::component::text::TextViewState;
 use gpui_kit::*;
 use pi_code_client::live::{LiveState, PendingDialog};
 use pi_code_client::session::Session;
@@ -20,6 +19,7 @@ use serde_json::Value;
 
 use crate::rows::{Projection, Row, RowKind};
 use crate::tools::ToolCall;
+use crate::views::markdown::MarkdownView;
 
 /// Views are released this many rows from the viewport. More than a window shows, whose rows would
 /// otherwise be parsed again at every frame.
@@ -32,7 +32,7 @@ const REACH: Pixels = px(80.);
 struct HeldView {
     /// The row it is in.
     ix: usize,
-    view: Entity<TextViewState>,
+    view: MarkdownView,
 }
 
 /// What a row made to draw itself, held while it is drawn.
@@ -195,19 +195,23 @@ impl Conversation {
     }
 
     /// The view held for the text `key`.
-    pub fn view(&self, key: &SharedString) -> Option<&Entity<TextViewState>> {
+    pub fn view(&self, key: &SharedString) -> Option<&MarkdownView> {
         self.views.get(key).map(|held| &held.view)
     }
 
+    pub fn view_mut(&mut self, key: &SharedString) -> Option<&mut MarkdownView> {
+        self.views.get_mut(key).map(|held| &mut held.view)
+    }
+
     /// Holds the view of the text `key` in the row at `ix`, until that is far from the viewport.
-    pub fn hold_view(&mut self, ix: usize, key: SharedString, view: Entity<TextViewState>) {
+    pub fn hold_view(&mut self, ix: usize, key: SharedString, view: MarkdownView) {
         self.views.insert(key, HeldView { ix, view });
     }
 
     /// Whether the row at `ix` has its final height: a long text is parsed in the background, and
     /// empty until then.
     pub fn is_measurable(&self, ix: usize, cx: &App) -> bool {
-        !self.views.values().any(|held| held.ix == ix && held.view.read(cx).is_parsing())
+        !self.views.values().any(|held| held.ix == ix && held.view.state().read(cx).is_parsing())
     }
 
     /// Drops the views of the rows far from the viewport, but for those that stream: they would be
@@ -379,16 +383,12 @@ impl Conversation {
         Some((self.rows.iter().position(|row| row.key == pin.row)?, pin.y))
     }
 
-    /// Brings the held views of the rows from `first` on up to their texts, and holds one for each that
-    /// streams.
+    /// Brings the held views of the answers from the row `first` on up to their texts.
     fn update_views(&mut self, first: usize, cx: &mut App) {
-        for (ix, row) in self.rows.iter().enumerate().skip(first) {
+        for row in self.rows.iter().skip(first) {
             let Some((text, streams)) = answer_text(row) else { continue };
-            if let Some(held) = self.views.get(&row.key) {
-                held.view.update(cx, |view, cx| view.set_text(text, cx));
-            } else if streams {
-                let view = cx.new(|cx| TextViewState::markdown(text, cx));
-                self.views.insert(row.key.clone(), HeldView { ix, view });
+            if let Some(held) = self.views.get_mut(&row.key) {
+                held.view.update(&text.clone().into(), streams, cx);
             }
         }
     }

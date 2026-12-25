@@ -9,6 +9,7 @@ pub mod log;
 pub mod patch;
 pub mod paths;
 pub mod protocol;
+pub mod refs;
 pub mod session;
 pub mod tool_result;
 pub mod turns;

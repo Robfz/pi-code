@@ -21,7 +21,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::text::TextView;
 use gpui_kit::*;
 use pi_code_client::paths::{arg_path, split_path};
 use pi_code_client::tool_result::{MCP_PREFIX, ToolPayload};
@@ -30,7 +29,7 @@ use serde_json::Value;
 
 use crate::rows::Row;
 use crate::store::Store;
-use crate::views::markdown::markdown;
+use crate::views::markdown::{Markdown, markdown};
 
 /// A call as its renderer sees it.
 #[derive(Clone)]
@@ -248,7 +247,7 @@ impl Body {
     }
 
     /// A Markdown text of the body, which `ToolRenderer::markdown` names as well.
-    pub fn markdown(&self, name: &str, text: SharedString, cx: &App) -> TextView {
+    pub fn markdown(&self, name: &str, text: SharedString, cx: &App) -> Markdown {
         markdown(self.id(name), text, &self.store, cx)
     }
 

@@ -105,7 +105,7 @@ impl<'a> Live<'a> {
             let name = |row: &Row| {
                 let name = match &row.kind {
                     RowKind::User { pending: true, .. } => "pending",
-                    RowKind::User { .. } => "user",
+                    RowKind::User { .. } | RowKind::MoreOfUser { .. } => "user",
                     RowKind::Worked { .. } => "worked",
                     RowKind::Group(_) => "group",
                     RowKind::Files(_) => "files",

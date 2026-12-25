@@ -25,6 +25,7 @@ mod composer;
 mod dialogs;
 mod flows;
 mod images;
+mod messages;
 mod place;
 mod recent;
 mod selection;
@@ -187,7 +188,7 @@ fn a_streamed_block_keeps_its_view_when_committed(cx: &mut TestAppContext) {
 
     let answer = |store: &Store| {
         let conversation = store.conversation.as_ref()?;
-        Some(conversation.view(&rows(conversation).rfind(is_text)?.key)?.entity_id())
+        Some(conversation.view(&rows(conversation).rfind(is_text)?.key)?.state().entity_id())
     };
     run_until(&store, cx, |store| {
         store.session().unwrap().live.streaming.is_some() && answer(store).is_some()
