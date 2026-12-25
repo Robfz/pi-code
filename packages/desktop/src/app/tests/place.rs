@@ -71,6 +71,37 @@ fn a_conversation_that_is_gone_is_not_opened(cx: &mut TestAppContext) {
     assert!(stored().contains(&first));
 }
 
+#[gpui::test]
+fn a_conversation_that_ended_the_app_is_not_opened_at_launch(cx: &mut TestAppContext) {
+    let _folder = TestDir::new("place-ended", cx);
+    let harness = Harness::start(&["history"]);
+    let id = harness.conversations[0].id();
+    let file = cx.update(|cx| data_dir::file("places", harness.api.base(), cx)).unwrap();
+    let stored = || fs::read_to_string(&file).unwrap();
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, id);
+    let ended = stored();
+    assert!(ended.contains(id) && ended.contains("\"opening\":true"), "{ended}");
+    cx.executor().advance_clock(Duration::from_secs(5));
+    cx.run_until_parked();
+    assert!(stored().contains("\"opening\":false"), "it was opened");
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+
+    // As the app leaves it when it ends at once, first while it restores what was open.
+    let (store, cx) = open_window(&harness, cx);
+    run_until(&store, cx, has_open(id));
+    assert!(stored().contains("\"opening\":true"));
+    cx.update(|window, _| window.remove_window());
+    cx.run_until_parked();
+    assert!(stored().contains("\"opening\":false"), "closed by the user");
+    fs::write(&file, ended).unwrap();
+    let (store, cx) = open_window(&harness, cx);
+    run_until(&store, cx, |store| store.agents.contains_key(id));
+    assert!(store.read_with(cx, |store, _| store.conversation.is_none() && !store.is_restoring()));
+    select(&store, cx, id);
+}
+
 /// Launches the app as `main` does.
 fn launch_app(api: &Api, agent: Option<&str>, cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Store>) {
     let opening = cx.update(|cx| super::super::open(api.clone(), agent.map(str::to_owned), cx));

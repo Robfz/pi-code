@@ -4,8 +4,10 @@
 //! `TextView` parses, lays out and selects. `source.rs` has what it is given for a text, `inline.rs` what
 //! it draws between words, `code.rs` its code blocks.
 
+mod blocks;
 mod code;
 mod inline;
+mod nesting;
 mod source;
 
 use std::cell::RefCell;
@@ -385,5 +387,17 @@ mod tests {
         assert_eq!(colored("Here:\n\n```ts\nconst a = 1;\n```\n\nMore text\n\n```sh\nls", true), 0);
         // One that is never closed.
         assert!(colored("Here:\n\n```ts\nconst a = 1;\n```\n\nMore text\n\n```sh\nls", false) > 0);
+    }
+
+    #[gpui::test]
+    fn what_is_nested_too_deep_shows_as_it_is_written(cx: &mut TestAppContext) {
+        cx.update(crate::app::init);
+        let tags = "<b>".repeat(100) + "a" + &"</b>".repeat(100);
+        let quotes = "> ".repeat(100) + "deep **in**";
+        let (shown, cx) = show(&format!("Before\n\nx {tags}\n\n{quotes}\n\n**After**"), false, cx);
+        let text = rendered(&shown, cx);
+        assert!(text.contains(&format!("x {tags}")), "{text}");
+        assert!(text.starts_with("Before\n") && text.trim_end().ends_with("\nAfter"), "{text}");
+        assert!(text.contains(&("> ".repeat(80) + "deep in")), "{text}");
     }
 }

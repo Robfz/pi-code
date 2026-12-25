@@ -17,6 +17,7 @@ use gpui_kit::*;
 use pi_code_client::refs::{find_refs, pr_of_url};
 
 use super::References;
+use super::nesting::TooDeep;
 use super::source::REF_QUOTE;
 use crate::views::images::{Origin, image_in_text};
 use crate::views::look::Look;
@@ -36,7 +37,7 @@ pub fn extensions(references: &References, parse: u64) -> MarkdownExtensions {
         }
         let mut hasher = DefaultHasher::new();
         (references, parse).hash(&mut hasher);
-        let extensions = MarkdownExtensions::default().plugin(InlineImage).plugin(BlockImage);
+        let extensions = MarkdownExtensions::default().plugin(TooDeep).plugin(InlineImage).plugin(BlockImage);
         let extensions = match references {
             References::Plain => extensions,
             References::Chips { repo } => extensions.plugin(Chips { repo: repo.clone() }),

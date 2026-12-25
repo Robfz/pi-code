@@ -17,6 +17,8 @@ use crate::store::Store;
 /// The window's place is recorded once it kept still for this long: on its way to filling the screen
 /// it passes through sizes nobody chose.
 const SETTLED: Duration = Duration::from_millis(500);
+/// A conversation that was on screen for this long doesn't end the app. What is in it can be anyone's.
+const OPENED: Duration = Duration::from_secs(3);
 /// A window with less than this on the display, in either direction, opens in the default place.
 const REACHABLE: Pixels = px(100.);
 
@@ -43,19 +45,30 @@ struct Stored {
     window: Option<WindowPlace>,
     /// The agent's id.
     conversation: Option<String>,
+    /// Whether the app may still end by opening it: it is left out of the next launch then.
+    #[serde(default)]
+    opening: bool,
 }
 
 pub struct Place {
     stored: Stored,
     file: Option<PathBuf>,
     settling: Option<Task<()>>,
+    opened: Option<Task<()>>,
+    /// Whether this launch opened a conversation.
+    has_opened: bool,
 }
 
 impl Place {
     /// The user's last place with the server at `origin`.
     pub fn read(origin: &str, cx: &App) -> Self {
         let file = data_dir::file("places", origin, cx);
-        Self { stored: file.as_deref().map(data_dir::read).unwrap_or_default(), file, settling: None }
+        let mut stored: Stored = file.as_deref().map(data_dir::read).unwrap_or_default();
+        if std::mem::take(&mut stored.opening) {
+            log::error("place: the app ended as it opened a conversation, and starts without it");
+            stored.conversation = None;
+        }
+        Self { stored, file, settling: None, opened: None, has_opened: false }
     }
 
     pub fn conversation(&self) -> Option<String> {
@@ -96,13 +109,35 @@ impl Place {
         cx.observe(store, |this, store, cx| {
             let store = store.read(cx);
             let open = store.conversation.as_ref().map(|conversation| &conversation.agent_id);
-            if !store.is_restoring() && this.stored.conversation.as_ref() != open {
+            let is_other = this.stored.conversation.as_ref() != open;
+            if !store.is_restoring() && (is_other || open.is_some() && !this.has_opened) {
                 this.stored.conversation = open.cloned();
+                this.stored.opening = open.is_some();
+                this.has_opened = true;
+                this.opened = None;
                 this.save();
+            }
+            if this.stored.opening && this.opened.is_none() && store.session().is_some() {
+                this.opened = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(OPENED).await;
+                    let _ = this.update(cx, |this, _| this.end_opening());
+                }));
             }
         })
         .detach();
+        cx.on_app_quit(|this, _| {
+            this.end_opening();
+            async {}
+        })
+        .detach();
+        cx.on_release(|this, _| this.end_opening()).detach();
         self
+    }
+
+    fn end_opening(&mut self) {
+        if std::mem::take(&mut self.stored.opening) {
+            self.save();
+        }
     }
 
     fn record_window(&mut self, window: &Window, cx: &App) {
