@@ -12,8 +12,8 @@ use crate::conversation::Conversation;
 use crate::notifier::Notifier;
 use crate::store::Store;
 use crate::views::{
-    Dock, HEADER_HEIGHT, Header, Notices, ProjectPicker, SIDEBAR_WIDTH, SearchSessions, Sidebar, Transcript,
-    error_text, window_title,
+    Dock, HEADER_HEIGHT, Header, JumpToEnd, Notices, ProjectPicker, SIDEBAR_WIDTH, SearchSessions, Sidebar,
+    Transcript, error_text, window_title,
 };
 
 #[cfg(test)]
@@ -24,6 +24,7 @@ pub struct PiCode {
     sidebar: Entity<Sidebar>,
     header: Entity<Header>,
     transcript: Entity<Transcript>,
+    jump_to_end: Entity<JumpToEnd>,
     dock: Entity<Dock>,
     _notifier: Entity<Notifier>,
 }
@@ -70,6 +71,7 @@ impl PiCode {
             sidebar: cx.new(|cx| Sidebar::new(store.clone(), window, cx)),
             header: cx.new(|cx| Header::new(store.clone(), cx)),
             transcript: cx.new(|cx| Transcript::new(store.clone(), cx)),
+            jump_to_end: cx.new(|_| JumpToEnd::new(store.clone())),
             dock: cx.new(|cx| Dock::new(store.clone(), window, cx)),
             _notifier: cx.new(|cx| Notifier::new(store.clone(), window, cx)),
             store,
@@ -120,7 +122,8 @@ impl Render for PiCode {
                         .gap_2()
                         .text_sm()
                         .text_color(muted)
-                        .children([Spinner::new().small().into_any_element(), "Loading…".into_any_element()]),
+                        .child(Spinner::new().small())
+                        .child("Loading…"),
                 )
                 .child(self.dock.clone()),
             // The composer of an empty conversation sits in the middle.
@@ -130,8 +133,10 @@ impl Render for PiCode {
                 Dock::accept_files(&self.dock, main.child(room()), cx)
             }
             Some(_) => {
-                let transcript =
-                    self.transcript.clone().cached(StyleRefinement::default().w_full().flex_1().min_h_0());
+                let transcript = self.transcript.clone().cached(StyleRefinement::default().size_full());
+                // The button is beside the transcript: inside, a change of it would render the rows.
+                let transcript = div().relative().w_full().flex_1().min_h_0().child(transcript);
+                let transcript = transcript.child(self.jump_to_end.clone());
                 let main = main.child(header).child(transcript).child(self.dock.clone());
                 Dock::accept_files(&self.dock, main, cx)
             }

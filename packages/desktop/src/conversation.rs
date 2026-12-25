@@ -18,6 +18,9 @@ use crate::rows::{self, Row, RowKind, ToolOutcome};
 /// otherwise be parsed again at every frame.
 const FAR: usize = 100;
 
+/// A reader scrolling down follows the end again from this close to it.
+const REACH: Pixels = px(80.);
+
 /// The view of a text, held to outlive the frames that draw it.
 struct HeldView {
     /// The row it is in.
@@ -37,6 +40,10 @@ pub struct Conversation {
     /// Why the snapshot, which arrived, can't be shown. No other is in flight then.
     pub error: Option<SharedString>,
     pub list: ListState,
+    /// The reader's last scroll was down.
+    pub scrolled_down: bool,
+    /// Something arrived at the end while the reader was away from it.
+    pub has_news: bool,
     committed: Vec<Row>,
     /// The branch `committed` was built from.
     branch: Vec<String>,
@@ -61,6 +68,8 @@ impl Conversation {
             behind: false,
             error: None,
             list,
+            scrolled_down: false,
+            has_news: false,
             committed: Vec::new(),
             branch: Vec::new(),
             live: Vec::new(),
@@ -73,6 +82,15 @@ impl Conversation {
 
     pub fn row(&self, ix: usize) -> Option<&Row> {
         self.committed.get(ix).or_else(|| self.live.get(ix - self.committed.len()))
+    }
+
+    /// Whether the reader is at the end, or came back close enough to follow it once it grows.
+    pub fn is_at_end(&self) -> bool {
+        let list = &self.list;
+        let below = list.max_offset_for_scrollbar().y + list.scroll_px_offset_for_scrollbar().y;
+        list.is_following_tail()
+            || list.logical_scroll_top().item_ix >= list.item_count()
+            || self.scrolled_down && below < REACH
     }
 
     /// A tool call's committed result, else its live run.
@@ -162,10 +180,18 @@ impl Conversation {
 
     /// Brings the rows and the list up to the session.
     pub fn sync(&mut self, transcript_changed: bool, cx: &mut App) {
+        let (at_end, count) = (self.is_at_end(), self.list.item_count());
         if transcript_changed {
             self.sync_committed(cx);
         }
-        self.sync_live(cx);
+        let grew = self.sync_live(cx);
+        if grew || self.list.item_count() > count {
+            if at_end {
+                self.list.set_follow_mode(FollowMode::Tail);
+            } else {
+                self.has_news = true;
+            }
+        }
         // Also here: a window out of sight isn't drawn, however long the run.
         self.release_far_views();
     }
@@ -221,13 +247,16 @@ impl Conversation {
         }
     }
 
-    /// Rebuilds the live rows and tells the list which of them changed.
-    fn sync_live(&mut self, cx: &mut App) {
+    /// Rebuilds the live rows and tells the list which of them changed. Returns whether one that
+    /// stays did.
+    fn sync_live(&mut self, cx: &mut App) -> bool {
         let next = self.session.as_ref().map(|s| rows::live_rows(&s.live)).unwrap_or_default();
         let base = self.committed.len();
         let same = next.iter().zip(&self.live).take_while(|(a, b)| a.key == b.key).count();
+        let mut changed = false;
         for (ix, (row, old)) in next.iter().zip(&self.live).take(same).enumerate() {
             if row.version() != old.version() {
+                changed = true;
                 self.list.remeasure_items(base + ix..base + ix + 1);
             }
         }
@@ -250,7 +279,7 @@ impl Conversation {
         }
         self.live = next;
         // An expanded tool's output grows while it runs.
-        let Some(session) = &self.session else { return };
+        let Some(session) = &self.session else { return changed };
         if !session.live.tools.is_empty() {
             for (ix, row) in self.committed.iter().enumerate() {
                 if self.expanded.contains(&row.key) && session.live.tools.contains_key(row.key.as_ref()) {
@@ -258,6 +287,7 @@ impl Conversation {
                 }
             }
         }
+        changed
     }
 }
 

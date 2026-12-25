@@ -1,6 +1,6 @@
 //! What the transcript shows, where it stays while it is read, and what is rendered when.
 
-use gpui_kit::{ListOffset, ScrollDelta, ScrollEvent, point, px};
+use gpui_kit::{App, FollowMode, ListOffset, ListState, ScrollDelta, ScrollEvent, Window, point, px, size};
 
 use super::proxy::Proxy;
 use super::recording::Recording;
@@ -70,6 +70,13 @@ fn heights(store: &Entity<Store>, cx: &mut VisualTestContext) -> Vec<Option<f32>
     })
 }
 
+/// Scrolls the transcript up by `distance` with the wheel, or down.
+fn scroll(window: &mut Window, cx: &mut App, distance: f32) {
+    let (position, delta) = (point(px(700.), px(300.)), point(px(0.), px(distance)));
+    let event = ScrollEvent { position, delta: ScrollDelta::Pixels(delta), ..Default::default() };
+    window.dispatch_event(gpui_kit::PlatformInput::Scroll(event), cx);
+}
+
 /// Draws a frame, before anything in the background gets on.
 fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.render_frame(cx));
@@ -88,10 +95,8 @@ fn what_is_read_stays_in_place_while_long_texts_come_into_sight(cx: &mut TestApp
     let mut in_sight = 0;
     for _ in 0..200 {
         // Within the area drawn ahead.
-        let (position, delta) = (point(px(700.), px(300.)), point(px(0.), px(250.)));
         cx.update(|window, cx| {
-            let event = ScrollEvent { position, delta: ScrollDelta::Pixels(delta), ..Default::default() };
-            window.dispatch_event(gpui_kit::PlatformInput::Scroll(event), cx);
+            scroll(window, cx, 250.);
             window.render_frame(cx);
         });
         let (reading, measured) = (row_in_sight(&store, cx), heights(&store, cx));
@@ -195,6 +200,89 @@ fn a_streamed_answer_renders_only_the_transcript(cx: &mut TestAppContext) {
     run_until(&store, cx, |store| attention(store, other) == "finished");
     assert!(SIDEBAR.get() > before.0);
     assert_eq!(TRANSCRIPT.get(), before.1);
+}
+
+const JUMP: &str = "Jump to latest";
+const JUMP_TO_NEWS: &str = "Jump to latest: new below";
+
+/// Sends a prompt answered at length, and waits until the answer fills the window.
+fn stream_past_the_window(store: &Entity<Store>, cx: &mut VisualTestContext, id: &str) -> ListState {
+    select(store, cx, id);
+    send_prompt(store, cx, id);
+    let list = store.read_with(cx, |store, _| store.conversation.as_ref().unwrap().list.clone());
+    wait(cx, |_| list.max_offset_for_scrollbar().y > px(500.));
+    list
+}
+
+#[gpui::test]
+fn a_button_leads_back_to_the_end(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["long-stream@4"]);
+    let (store, cx) = open_window(&harness, cx);
+    let list = stream_past_the_window(&store, cx, harness.conversations[0].id());
+    assert!(!shows(cx, JUMP) && !shows(cx, JUMP_TO_NEWS));
+
+    cx.update(|window, cx| scroll(window, cx, 300.));
+    assert!(shows(cx, JUMP));
+    let place = list.logical_scroll_top();
+    wait(cx, |cx| shows(cx, JUMP_TO_NEWS));
+    assert_eq!(list.logical_scroll_top(), place);
+
+    run_until(&store, cx, |store| !is_running(store));
+    draw(cx);
+    cx.run_until_parked();
+    let rendered = TRANSCRIPT.get();
+    let button = cx.update(|window, _| window.find("jump-to-end").bounds().center());
+    cx.simulate_mouse_move(button, None, Default::default());
+    cx.run_until_parked();
+    assert_eq!(TRANSCRIPT.get(), rendered, "the button's changes are its own");
+
+    cx.simulate_click(button, Default::default());
+    assert!(!shows(cx, JUMP_TO_NEWS) && list.is_following_tail());
+    type_text(cx, "next");
+    assert_eq!(draft_text(&store, cx), "next");
+    // Nothing is new any more.
+    cx.update(|window, cx| scroll(window, cx, 300.));
+    assert!(shows(cx, JUMP));
+}
+
+#[gpui::test]
+fn scrolling_down_close_to_the_end_follows_it_and_scrolling_up_never_does(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["long-stream@4"]);
+    let (store, cx) = open_window(&harness, cx);
+    let list = stream_past_the_window(&store, cx, harness.conversations[0].id());
+    cx.update(|window, cx| scroll(window, cx, 20.));
+    assert!(shows(cx, JUMP));
+    wait(cx, |cx| shows(cx, JUMP_TO_NEWS));
+
+    cx.update(|window, cx| {
+        list.set_follow_mode(FollowMode::Tail);
+        window.render_frame(cx);
+        scroll(window, cx, 300.);
+        window.render_frame(cx);
+        scroll(window, cx, -250.);
+        window.render_frame(cx);
+    });
+    // Stays where it is until there is more to show.
+    assert!(!list.is_following_tail() && !shows(cx, JUMP));
+    wait(cx, |_| list.is_following_tail());
+}
+
+#[gpui::test]
+fn the_button_goes_when_the_window_grows_to_the_end(cx: &mut TestAppContext) {
+    let recording = long_session();
+    let harness = Harness::start(&[recording.path()]);
+    let (store, cx) = open_window(&harness, cx);
+    cx.simulate_resize(size(px(1000.), px(600.)));
+    select(&store, cx, harness.conversations[0].id());
+    draw(cx);
+    cx.run_until_parked();
+    draw(cx);
+    cx.update(|window, cx| scroll(window, cx, 200.));
+    assert!(shows(cx, JUMP));
+    cx.simulate_resize(size(px(1000.), px(900.)));
+    cx.run_until_parked();
+    // Without drawing again: nothing else would.
+    assert!(cx.update(|window, _| window.find_all_by_label(JUMP).is_empty()));
 }
 
 #[gpui::test]

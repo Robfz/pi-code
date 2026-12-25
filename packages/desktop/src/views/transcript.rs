@@ -170,7 +170,14 @@ impl Render for Transcript {
         #[cfg(test)]
         super::renders::count(&super::renders::TRANSCRIPT);
         let this = cx.entity();
-        let area = div().size_full();
+        let area = div().size_full().on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
+            let delta = event.delta.pixel_delta(window.line_height()).y;
+            this.store.update(cx, |store, _| {
+                if let Some(conversation) = store.conversation.as_mut().filter(|_| delta != px(0.)) {
+                    conversation.scrolled_down = delta < px(0.);
+                }
+            });
+        }));
         self.store.update(cx, |store, _| {
             if let Some(conversation) = &mut store.conversation {
                 conversation.release_far_views();
