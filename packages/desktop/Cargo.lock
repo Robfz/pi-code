@@ -5353,9 +5353,15 @@ name = "pi-code-desktop"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "block2 0.6.2",
  "futures-lite",
  "gpui-kit",
  "indexmap",
+ "jiff 1.1.1",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications",
  "percent-encoding",
  "serde",
  "serde_json",

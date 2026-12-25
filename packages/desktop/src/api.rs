@@ -283,6 +283,10 @@ impl Api {
         self.send("GET", path, None, |response| decode::<Body>(response).map(|body| body.files))
     }
 
+    pub fn agent_snapshot(&self, agent: &str) -> Pending<Box<Snapshot>> {
+        self.send("GET", agent_path(agent, "/snapshot"), None, decode)
+    }
+
     // -----------------------------------------------------------------------
     // pi commands
 

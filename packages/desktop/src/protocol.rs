@@ -25,6 +25,19 @@ pub struct AgentInfo {
     pub is_streaming: bool,
     pub attention: String,
     pub started_at: String,
+    pub layout: Option<RepoLayout>,
+}
+
+/// Where a folder sits in a repo with worktrees.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RepoLayout {
+    /// The folder holding the checkouts, or the main checkout itself.
+    pub repo: String,
+    /// `container`, `main` or `worktree`.
+    pub role: String,
+    /// The folder is gone.
+    pub missing: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -34,10 +47,15 @@ pub struct SessionSummary {
     pub cwd: String,
     pub name: Option<String>,
     pub first_message: Option<String>,
+    pub created_at: String,
     pub last_prompt_at: Option<String>,
     /// The agent that has the session open. The stream's sessions leave it out: match agents by
     /// `session_file` there.
     pub owned_by: Option<String>,
+    pub layout: Option<RepoLayout>,
+    /// The folder is gone.
+    #[serde(default)]
+    pub missing: bool,
 }
 
 /// A folder with sessions.
@@ -46,8 +64,10 @@ pub struct SessionSummary {
 pub struct ProjectSummary {
     pub cwd: String,
     pub session_count: u32,
+    pub created_at: String,
     pub last_prompt_at: Option<String>,
     pub is_git_repo: bool,
+    pub layout: Option<RepoLayout>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

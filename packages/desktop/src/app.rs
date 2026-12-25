@@ -1,9 +1,10 @@
-//! The window: live agents on the left, one conversation on the right.
+//! The window: conversations on the left, one conversation on the right.
 
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::*;
 use pi_code_client::api::Api;
 
+use crate::notifier::Notifier;
 use crate::store::Store;
 use crate::views::{Dock, Header, Sidebar, Transcript};
 
@@ -16,6 +17,7 @@ pub struct PiCode {
     header: Entity<Header>,
     transcript: Entity<Transcript>,
     dock: Entity<Dock>,
+    _notifier: Entity<Notifier>,
 }
 
 impl PiCode {
@@ -34,10 +36,11 @@ impl PiCode {
         .detach();
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
         Self {
-            sidebar: cx.new(|cx| Sidebar::new(store.clone(), cx)),
+            sidebar: cx.new(|cx| Sidebar::new(store.clone(), window, cx)),
             header: cx.new(|cx| Header::new(store.clone(), cx)),
             transcript: cx.new(|cx| Transcript::new(store.clone(), cx)),
             dock: cx.new(|cx| Dock::new(&store, cx)),
+            _notifier: cx.new(|cx| Notifier::new(store.clone(), window, cx)),
             store,
         }
     }

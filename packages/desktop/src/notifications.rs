@@ -1,0 +1,254 @@
+//! Which change of the agents notifies, what the notification says, and the Dock badge's count.
+//! The wording is the server's (`packages/server/src/push/push-service.ts`).
+
+use std::collections::HashMap;
+
+use pi_code_client::protocol::{AgentInfo, AssistantMessage, Block, EntryBody, Message};
+use pi_code_client::session::Session;
+
+use crate::overview::base_name;
+
+const TITLE_MAX_CHARS: usize = 80;
+const BODY_MAX_CHARS: usize = 140;
+
+/// Each agent's attention as last reported.
+#[derive(Default)]
+pub struct AttentionLog {
+    /// None until the server's first list, whose attention is old news.
+    known: Option<HashMap<String, String>>,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Changes {
+    /// The agents to notify about.
+    pub raised: Vec<String>,
+    /// The agents whose notification is outdated.
+    pub cleared: Vec<String>,
+    /// How many agents need attention.
+    pub badge: usize,
+}
+
+impl AttentionLog {
+    /// `seen` is the conversation the user is looking at: it is being acked, so it neither notifies
+    /// nor counts.
+    pub fn update(&mut self, agents: &HashMap<String, AgentInfo>, seen: Option<&str>) -> Changes {
+        let current: HashMap<String, String> = agents
+            .values()
+            .filter(|agent| !matches!(agent.attention.as_str(), "" | "none"))
+            .map(|agent| (agent.id.clone(), agent.attention.clone()))
+            .collect();
+        let unseen = |id: &&String| Some(id.as_str()) != seen;
+        let mut changes = Changes { badge: current.keys().filter(unseen).count(), ..Changes::default() };
+        if let Some(known) = &self.known {
+            let raised = current.iter().filter(|(id, kind)| known.get(*id) != Some(kind));
+            changes.raised = raised.map(|(id, _)| id).filter(unseen).cloned().collect();
+            changes.cleared = known.keys().filter(|id| !current.contains_key(*id)).cloned().collect();
+        }
+        self.known = Some(current);
+        changes
+    }
+
+    pub fn needs_attention(&self, id: &str) -> bool {
+        self.known.as_ref().is_some_and(|known| known.contains_key(id))
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Notice {
+    pub title: String,
+    pub body: String,
+}
+
+/// What to say about an agent that needs attention. Without its session, only the kind.
+pub fn notice(agent: &AgentInfo, session: Option<&Session>) -> Notice {
+    let name = agent.session_name.as_deref().filter(|name| !name.is_empty());
+    let title = truncate(name.unwrap_or_else(|| base_name(&agent.cwd)), TITLE_MAX_CHARS);
+    let (body, fallback) = match agent.attention.as_str() {
+        "input" => (session.and_then(question), "Input needed"),
+        "failed" => (session.and_then(error), "Run failed"),
+        _ => (session.and_then(answer), "Run finished"),
+    };
+    let body = truncate(&body.unwrap_or_default(), BODY_MAX_CHARS);
+    Notice {
+        title: if title.is_empty() { "Pi Code".into() } else { title },
+        body: if body.is_empty() { fallback.into() } else { body },
+    }
+}
+
+/// The dialog asked last, else the trust prompt.
+fn question(session: &Session) -> Option<String> {
+    if let Some(dialog) = session.live.dialogs.last() {
+        return dialog.request.get("title")?.as_str().map(str::to_owned);
+    }
+    let agent = &session.agent;
+    (agent.status == "awaiting_trust").then(|| format!("Trust project {}?", base_name(&agent.cwd)))
+}
+
+fn last_assistant(session: &Session) -> Option<&AssistantMessage> {
+    session.active_branch().into_iter().rev().find_map(|entry| match &entry.body {
+        EntryBody::Message { message: Message::Assistant(message) } => Some(message),
+        _ => None,
+    })
+}
+
+fn error(session: &Session) -> Option<String> {
+    last_assistant(session)?.error_message.clone()
+}
+
+fn answer(session: &Session) -> Option<String> {
+    let blocks = &last_assistant(session)?.content.0;
+    let texts = blocks.iter().filter_map(|block| match block {
+        Block::Text { text } => Some(text.as_str()),
+        _ => None,
+    });
+    Some(texts.collect::<Vec<_>>().join(" "))
+}
+
+/// On one line, cut to `max` characters with an ellipsis.
+fn truncate(text: &str, max: usize) -> String {
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= max {
+        return flat;
+    }
+    let cut: String = flat.chars().take(max - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+#[cfg(test)]
+mod tests {
+    use pi_code_client::protocol::Snapshot;
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn agents(attention: &[(&str, &str)]) -> HashMap<String, AgentInfo> {
+        let agent = |(id, attention): &(&str, &str)| {
+            let agent =
+                AgentInfo { id: (*id).into(), attention: (*attention).into(), ..AgentInfo::default() };
+            (agent.id.clone(), agent)
+        };
+        attention.iter().map(agent).collect()
+    }
+
+    fn changes(raised: &[&str], cleared: &[&str], badge: usize) -> Changes {
+        let owned = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect();
+        Changes { raised: owned(raised), cleared: owned(cleared), badge }
+    }
+
+    #[test]
+    fn each_kind_notifies_once() {
+        let mut log = AttentionLog::default();
+        assert_eq!(log.update(&agents(&[("a", "none")]), None), changes(&[], &[], 0));
+        for kind in ["finished", "failed", "input"] {
+            assert_eq!(log.update(&agents(&[("a", kind)]), None), changes(&["a"], &[], 1));
+            assert_eq!(log.update(&agents(&[("a", kind)]), None), changes(&[], &[], 1));
+        }
+        assert_eq!(log.update(&agents(&[("a", "none")]), None), changes(&[], &["a"], 0));
+    }
+
+    #[test]
+    fn attention_present_at_startup_only_counts() {
+        let mut log = AttentionLog::default();
+        let present = agents(&[("a", "finished"), ("b", "input"), ("c", "none")]);
+        assert_eq!(log.update(&present, None), changes(&[], &[], 2));
+    }
+
+    #[test]
+    fn after_a_reconnect_only_new_attention_notifies() {
+        let mut log = AttentionLog::default();
+        log.update(&agents(&[("a", "finished"), ("b", "none")]), None);
+        let baseline = agents(&[("a", "finished"), ("b", "failed")]);
+        assert_eq!(log.update(&baseline, None), changes(&["b"], &[], 2));
+    }
+
+    #[test]
+    fn the_conversation_being_looked_at_is_silent() {
+        let mut log = AttentionLog::default();
+        log.update(&agents(&[("a", "none"), ("b", "none")]), Some("a"));
+        let raised = agents(&[("a", "finished"), ("b", "finished")]);
+        assert_eq!(log.update(&raised, Some("a")), changes(&["b"], &[], 1));
+        // Leaving it before the ack lands doesn't notify late.
+        assert_eq!(log.update(&raised, None), changes(&[], &[], 2));
+    }
+
+    #[test]
+    fn a_closed_agent_is_cleared() {
+        let mut log = AttentionLog::default();
+        log.update(&agents(&[("a", "input")]), None);
+        assert!(log.needs_attention("a"));
+        assert_eq!(log.update(&agents(&[]), None), changes(&[], &["a"], 0));
+        assert!(!log.needs_attention("a"));
+    }
+
+    fn body(agent: &Value, messages: &[Value], dialogs: Value) -> String {
+        let mut parent = Value::Null;
+        let mut entries = Vec::new();
+        for (ix, message) in messages.iter().enumerate() {
+            let id = ix.to_string();
+            entries.push(json!({ "type": "message", "id": id, "parentId": parent, "message": message }));
+            parent = json!(id);
+        }
+        let snapshot: Snapshot = serde_json::from_value(json!({
+            "agent": agent, "state": null, "seq": 0, "live": { "dialogs": dialogs },
+            "transcript": { "entries": entries, "leafId": parent },
+        }))
+        .unwrap();
+        let session = Session::from(snapshot);
+        notice(&session.agent, Some(&session)).body
+    }
+
+    #[test]
+    fn titles() {
+        let title = |agent: Value| notice(&serde_json::from_value(agent).unwrap(), None).title;
+        assert_eq!(title(json!({ "cwd": "/code/app", "sessionName": "Fix the parser" })), "Fix the parser");
+        assert_eq!(title(json!({ "cwd": "/code/app" })), "app");
+        assert_eq!(title(json!({ "cwd": "/" })), "Pi Code");
+        let long = title(json!({ "cwd": "/a", "sessionName": "x".repeat(100) }));
+        assert_eq!(long, format!("{}…", "x".repeat(79)));
+    }
+
+    #[test]
+    fn a_finished_run_quotes_the_answer() {
+        let agent = json!({ "cwd": "/a", "attention": "finished" });
+        let answer = json!({ "role": "assistant", "content": [
+            { "type": "thinking", "thinking": "hm" },
+            { "type": "text", "text": "Done:\n\n  all " },
+            { "type": "text", "text": "tests pass." },
+        ] });
+        let user = json!({ "role": "user", "content": "Go" });
+        assert_eq!(body(&agent, &[user.clone(), answer], json!([])), "Done: all tests pass.");
+        let silent = json!({ "role": "assistant", "content": [] });
+        assert_eq!(body(&agent, &[user, silent], json!([])), "Run finished");
+        let long = json!({ "role": "assistant", "content": "é".repeat(200) });
+        assert_eq!(body(&agent, &[long], json!([])), format!("{}…", "é".repeat(139)));
+    }
+
+    #[test]
+    fn a_failed_run_quotes_the_error() {
+        let agent = json!({ "cwd": "/a", "attention": "failed" });
+        let failure = json!({ "role": "assistant", "content": [], "errorMessage": "overloaded" });
+        assert_eq!(body(&agent, &[failure], json!([])), "overloaded");
+        assert_eq!(body(&agent, &[], json!([])), "Run failed");
+    }
+
+    #[test]
+    fn input_quotes_the_question() {
+        let agent = json!({ "cwd": "/a", "status": "ready", "attention": "input" });
+        let dialogs = json!([{ "request": { "id": "1", "title": "Pick a fruit" }, "receivedAt": 0 }]);
+        assert_eq!(body(&agent, &[], dialogs), "Pick a fruit");
+        assert_eq!(body(&agent, &[], json!([])), "Input needed");
+        let trust = json!({ "cwd": "/code/app", "status": "awaiting_trust", "attention": "input" });
+        assert_eq!(body(&trust, &[], json!([])), "Trust project app?");
+    }
+
+    #[test]
+    fn without_a_session() {
+        let body = |attention: &str| {
+            notice(&AgentInfo { attention: attention.into(), ..AgentInfo::default() }, None).body
+        };
+        assert_eq!(
+            [body("finished"), body("failed"), body("input")],
+            ["Run finished", "Run failed", "Input needed"]
+        );
+    }
+}

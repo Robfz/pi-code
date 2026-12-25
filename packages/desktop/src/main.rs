@@ -6,6 +6,10 @@ extern crate gpui_kit as gpui;
 
 mod app;
 mod conversation;
+mod macos;
+mod notifications;
+mod notifier;
+mod overview;
 mod rows;
 mod store;
 mod views;

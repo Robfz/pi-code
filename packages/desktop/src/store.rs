@@ -16,6 +16,11 @@ use crate::conversation::Conversation;
 /// Updates are applied at most once per frame.
 const FRAME: Duration = Duration::from_millis(16);
 
+/// The agents, sessions or branches changed: something a list of conversations shows.
+pub struct OverviewChanged;
+
+impl EventEmitter<OverviewChanged> for Store {}
+
 pub struct Store {
     pub api: Api,
     pub agents: HashMap<String, AgentInfo>,
@@ -28,6 +33,13 @@ pub struct Store {
     pub conversation: Option<Conversation>,
     client: Client,
     window_active: bool,
+}
+
+/// The first line of the conversation's name, else of its session's name or first message.
+pub fn conversation_title(name: Option<&str>, session: Option<&SessionSummary>) -> SharedString {
+    let title = name.or_else(|| session.and_then(|s| s.name.as_deref().or(s.first_message.as_deref())));
+    let line = title.and_then(|title| title.lines().next()).filter(|line| !line.is_empty());
+    line.unwrap_or("New conversation").to_owned().into()
 }
 
 impl Store {
@@ -72,6 +84,11 @@ impl Store {
         self.conversation.as_ref().is_some_and(|c| c.agent_id == agent_id)
     }
 
+    /// The conversation the user is looking at: the open one, while the window is active.
+    pub fn seen(&self) -> Option<&str> {
+        self.conversation.as_ref().filter(|_| self.window_active).map(|c| c.agent_id.as_str())
+    }
+
     /// Opens the agent's conversation, and marks it seen.
     pub fn select(&mut self, agent_id: String, cx: &mut Context<Self>) {
         if self.is_open(&agent_id) {
@@ -101,14 +118,7 @@ impl Store {
 
     pub fn title(&self, agent: &AgentInfo) -> SharedString {
         let session = agent.session_file.as_ref().and_then(|file| self.sessions.get(file));
-        agent
-            .session_name
-            .clone()
-            .or_else(|| session.and_then(|s| s.name.clone().or_else(|| s.first_message.clone())))
-            .map(|title| title.lines().next().unwrap_or_default().to_owned())
-            .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| "New conversation".into())
-            .into()
+        conversation_title(agent.session_name.as_deref(), session)
     }
 
     /// Clears the attention of the conversation on screen. A failure is ignored: the next occasion
@@ -132,10 +142,15 @@ impl Store {
 
     fn update_from(&mut self, updates: impl Iterator<Item = Update>, cx: &mut Context<Self>) {
         let mut transcript_changed = false;
+        let mut overview_changed = false;
         for update in updates {
             match update {
                 Update::Frame { generation, frame } if self.client.is_current_stream(generation) => {
                     self.connected = true;
+                    overview_changed |= !matches!(
+                        *frame,
+                        StreamFrame::Event { .. } | StreamFrame::Resync { .. } | StreamFrame::Unknown
+                    );
                     transcript_changed |= self.apply_frame(*frame);
                 }
                 Update::Lost { generation } if self.client.is_current_stream(generation) => {
@@ -160,6 +175,9 @@ impl Store {
         }
         if let Some(conversation) = &mut self.conversation {
             conversation.sync(transcript_changed, cx);
+        }
+        if overview_changed {
+            cx.emit(OverviewChanged);
         }
         cx.notify();
     }

@@ -3,7 +3,8 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+use gpui_kit::base::Root;
+use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 
 use super::PiCode;
 use crate::rows::RowKind;
@@ -12,6 +13,7 @@ use harness::Harness;
 
 #[path = "../../tests/harness/mod.rs"]
 mod harness;
+mod sessions;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -22,9 +24,13 @@ fn open_window<'a>(
     // Updates come from the client's threads, which the test scheduler doesn't know.
     cx.executor().allow_parking();
     cx.update(gpui_kit::init);
-    let (app, cx) = cx.add_window_view(|window, cx| PiCode::new(harness.api.clone(), None, window, cx));
-    let store = app.read_with(cx, |app, _| app.store.clone());
-    (store, cx)
+    let mut store = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let app = cx.new(|cx| PiCode::new(harness.api.clone(), None, window, cx));
+        store = Some(app.read(cx).store.clone());
+        Root::new(app, window, cx)
+    });
+    (store.expect("the window is built"), cx)
 }
 
 /// Runs the app until the store is as `expected`.
