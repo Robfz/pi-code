@@ -110,17 +110,20 @@ fn neither_typing_nor_a_streamed_word_renders_the_pane(cx: &mut TestAppContext) 
     open_pane(&store, cx, Tab::Changes);
     proxy.stall_after(Some("\"text_delta\""));
     send_prompt(&store, cx, id);
-    run_until(&store, cx, |store| store.session().unwrap().live.streaming.is_some());
-    draw(cx);
-
-    // The first key after the pointer moved draws the whole window.
-    cx.simulate_input("It ");
     let seq = |store: &Store| store.session().unwrap().seq;
-    let before = (REVIEW.get(), TRANSCRIPT.get());
-    for _ in 0..10 {
+    let next_word = |cx: &mut VisualTestContext| {
         let shown = store.read_with(cx, |store, _| seq(store));
         proxy.let_through();
         run_until(&store, cx, |store| seq(store) > shown);
+    };
+    run_until(&store, cx, |store| store.session().unwrap().live.streaming.is_some());
+    // The first word of a text draws the whole window, as does the first key after the pointer moved.
+    next_word(cx);
+    cx.simulate_input("It ");
+    draw(cx);
+    let before = (REVIEW.get(), TRANSCRIPT.get());
+    for _ in 0..10 {
+        next_word(cx);
     }
     cx.simulate_input("is typed");
     assert_eq!(draft_text(&store, cx), "It is typed");
