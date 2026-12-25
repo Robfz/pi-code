@@ -202,7 +202,7 @@ impl FileStack {
         self.pin(window);
         if let Some(file) = self.files.get_mut(key) {
             if let Some(before) = &file.lines {
-                lines.keep_picked(before);
+                lines.go_on_from(before);
             }
             file.lines = Some(lines);
             self.remeasure(key);

@@ -110,13 +110,12 @@ impl Hunk<'_> {
     /// Whether the lines it has after the change are where it says. With `core.autocrlf` git compares a file
     /// without its carriage returns, so they don't count.
     fn fits(&self, text: &Text) -> bool {
-        let bare = |line: &str| line.trim_end_matches('\r').to_owned();
         let own = self.lines.iter().filter_map(|line| match line {
-            PatchLine::Context(line) | PatchLine::Added(line) => Some(bare(line)),
+            PatchLine::Context(line) | PatchLine::Added(line) => Some(line.trim_end_matches('\r')),
             PatchLine::Removed(_) | PatchLine::NoNewline | PatchLine::Hunk { .. } => None,
         });
         let there = text.lines.get(self.start.1 - 1..self.end.1 - 1);
-        there.is_some_and(|there| there.iter().map(|line| bare(line)).eq(own))
+        there.is_some_and(|there| there.iter().map(|line| line.trim_end_matches('\r')).eq(own))
     }
 
     /// Whether the file may go on after it: else git would have put fewer lines after the change.

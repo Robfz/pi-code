@@ -12,8 +12,9 @@ use pi_code_client::api::{Api, Revalidated};
 
 use super::context::{self, Direction, Expanded, Gap, STEP, Shown};
 use super::{FileKey, FileStack};
+use crate::views::look::Look;
 use crate::views::show_error;
-use crate::visible::visible;
+use crate::visible::{visible, visible_message};
 
 /// The file on disk isn't the one that the diff shown is of: it changed since, so the diff is to be read
 /// again.
@@ -59,6 +60,7 @@ impl FileStack {
         let file = stack.files.get(key)?;
         let gap = file.around.gaps.iter().find(|gap| gap.strip == strip)?;
         let hidden = file.lines.as_ref()?.diff_marks()?.strips[strip].hidden;
+        let muted = Look::of(cx).muted;
         let button = |direction: &Direction| {
             let (id, icon, label) = match direction {
                 Direction::Down => {
@@ -79,6 +81,7 @@ impl FileStack {
                 .ghost()
                 .xsmall()
                 .icon(icon)
+                .text_color(muted)
                 .accessibility_label(label.clone())
                 .tooltip(label)
                 .on_click(move |_, window, cx| {
@@ -153,7 +156,7 @@ impl FileStack {
                 show_error(visible(format!("The diff of {path} doesn't fit the file.")), window, cx);
             }
             Err(error) => {
-                show_error(visible(format!("Couldn't show more of {path}: {error}")), window, cx);
+                show_error(visible_message(format!("Couldn't show more of {path}: {error}")), window, cx);
             }
         }
     }

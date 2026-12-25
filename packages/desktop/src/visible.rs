@@ -54,9 +54,22 @@ pub fn visible(text: impl Into<SharedString>) -> SharedString {
     visible.into()
 }
 
+/// What a program said, as git, which can be several lines: as one.
+pub fn visible_message(text: impl ToString) -> SharedString {
+    let text = text.to_string();
+    let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    visible(lines.collect::<Vec<_>>().join(" "))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::visible;
+    use super::{visible, visible_message};
+
+    #[test]
+    fn the_lines_of_a_message_become_one() {
+        let message = "fatal: no such place\r\n\nCheck\u{202e} it\n";
+        assert_eq!(&*visible_message(message), "fatal: no such place Check\\u{202e} it");
+    }
 
     #[test]
     fn what_doesnt_show_is_escaped() {

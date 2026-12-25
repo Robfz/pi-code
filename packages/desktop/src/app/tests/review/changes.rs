@@ -189,7 +189,10 @@ fn a_fetch_brings_new_branches_or_says_why_it_cannot(cx: &mut TestAppContext) {
         cx.update(|window, cx| {
             window.render_frame(cx);
             let error = window.try_find("error").and_then(|error| error.label().map(str::to_owned));
-            error.is_some_and(|error| error.starts_with("Couldn't fetch: git fetch origin failed"))
+            error.is_some_and(|error| {
+                assert!(!error.contains("\\u{"), "its line breaks are spaces: {error}");
+                error.starts_with("Couldn't fetch: git fetch origin failed")
+            })
         })
     };
     wait(cx, failed);

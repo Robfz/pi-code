@@ -72,12 +72,10 @@ impl Changes {
     fn render_uncommitted(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let look = Look::of(cx);
         Switch::new("include-uncommitted")
-            .small()
+            .xsmall()
             .label("Include uncommitted")
             .checked(self.mode(cx).uncommitted)
             .flex_none()
-            .text_size(MICRO)
-            .line_height(MICRO_LINE)
             .text_color(look.muted)
             .on_change(cx.listener(|this, checked: &bool, _, cx| {
                 this.set_mode(|mode| mode.uncommitted = *checked, cx);
@@ -88,11 +86,11 @@ impl Changes {
         let is_fetching = self.fetch.is_some();
         Button::new("fetch-origin")
             .ghost()
-            .small()
+            .xsmall()
+            .h(px(24.))
             .flex_none()
             .icon(IconName::RefreshCw)
             .label("Fetch")
-            .text_size(MICRO)
             .text_color(Look::of(cx).muted)
             .loading(is_fetching)
             .disabled(is_fetching)

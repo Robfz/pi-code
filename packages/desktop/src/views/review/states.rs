@@ -8,7 +8,7 @@ use pi_code_client::api::ApiError;
 
 use crate::views::error_text;
 use crate::views::look::{Look, META, MICRO, STEP, STEP_LINE};
-use crate::visible::visible;
+use crate::visible::visible_message;
 
 /// Three bars. They don't move, as that would draw the window for as long as it takes.
 pub fn loading(cx: &App) -> AnyElement {
@@ -98,7 +98,7 @@ pub fn load_error(
     cx: &App,
 ) -> AnyElement {
     // It can quote git, GitHub and names of files.
-    let text = visible(format!("Couldn't load {what}: {error}"));
+    let text = visible_message(format!("Couldn't load {what}: {error}"));
     v_flex()
         .w_full()
         .items_start()
