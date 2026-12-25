@@ -33,6 +33,6 @@ pub fn render(row: &RowContext, steps: &[Step], cx: &App) -> AnyElement {
     // Those of an open group are under their own rows.
     let urls = conversation.filter(|_| !row.is_open()).and_then(|c| Some(&c.session.as_ref()?.live.curator));
     let urls = calls.filter_map(|step| urls?.get(&*step.key).map(|url| SharedString::from(url.clone())));
-    let reviews = urls.filter_map(|url| tool::review(row, &url)).collect::<Vec<_>>();
+    let reviews = urls.map(|url| tool::review(row, &url, cx)).collect::<Vec<_>>();
     v_flex().w_full().child(row.line(line)).children(reviews).into_any_element()
 }

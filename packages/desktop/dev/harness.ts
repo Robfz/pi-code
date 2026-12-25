@@ -11,7 +11,8 @@
  * `dev/dialogs.jsonl`: four dialogs at once, notices, widgets and statuses; `dev/run-states.jsonl`:
  * a pending retry until an abort, then a compaction until an abort; `dev/session.jsonl`: context
  * usage, subagent cost, then a fork and a clone; `dev/composer.jsonl`: slash commands, a run that is
- * steered, queued on and stopped, new sessions). Speed 0, the default, replays instantly, 1 as
+ * steered, queued on and stopped, new sessions; `dev/web-tools.jsonl`: web and MCP tools, every kind
+ * of extension message, then a search that waits for its curator until a message is steered). Speed 0, the default, replays instantly, 1 as
  * recorded, N N× faster.
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";

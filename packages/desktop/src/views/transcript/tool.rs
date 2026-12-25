@@ -5,7 +5,7 @@ use gpui_kit::*;
 use pi_code_client::turns::Step;
 
 use super::RowContext;
-use crate::tools::{self, web_access::review_button};
+use crate::tools::{self, web_access};
 use crate::views::look::LABEL_COLUMN;
 use crate::views::tool_line::tool_line;
 
@@ -25,7 +25,7 @@ pub fn render(row: &RowContext, step: &Step, window: &mut Window, cx: &mut App) 
     let under = if row.is_open() {
         Some(div().pb_2().child(renderer.body(&call, &row.body, window, cx)))
     } else {
-        call.curator_url.as_ref().and_then(|url| review(row, url))
+        call.curator_url.as_ref().map(|url| review(row, url, cx))
     };
     match under {
         Some(under) => v_flex().w_full().child(line).child(under).into_any_element(),
@@ -34,7 +34,6 @@ pub fn render(row: &RowContext, step: &Step, window: &mut Window, cx: &mut App) 
 }
 
 /// The button of a closed row whose call waits for the user.
-pub fn review(row: &RowContext, url: &SharedString) -> Option<Div> {
-    let button = review_button(row.body.id(url), url)?;
-    Some(div().flex().py_1().pl(LABEL_COLUMN).child(button))
+pub fn review(row: &RowContext, url: &SharedString, cx: &App) -> Div {
+    div().py_1().pl(LABEL_COLUMN).child(web_access::review(row.body.id(url), url, cx))
 }

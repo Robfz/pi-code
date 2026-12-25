@@ -301,9 +301,10 @@ fn call_version(call: &ToolCall, is_open: bool) -> u64 {
         return hash(call.curator_url.is_some());
     }
     let payload = call.result.as_ref().or(call.partial.as_ref());
+    let waits = call.curator_url.is_some();
     let args = call.args_text.as_ref().map(|text| text.len());
     // The payload is replaced, never changed.
-    hash((call.status.is_active(), args, payload.map(Arc::as_ptr)))
+    hash((call.status.is_active(), waits, args, payload.map(Arc::as_ptr)))
 }
 
 fn user_row(key: impl Into<SharedString>, content: Content, pending: bool) -> Row {
