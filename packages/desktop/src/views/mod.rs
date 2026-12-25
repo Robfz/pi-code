@@ -10,20 +10,22 @@ mod header;
 mod linkify;
 mod live_status;
 mod model_picker;
+mod project_picker;
 mod session_dialogs;
+mod session_list;
 mod session_menu;
 mod sidebar;
 mod status;
 mod transcript;
+
+use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::*;
 
 pub use dock::Dock;
 pub use extension_ui::{Notices, window_title};
 pub use header::Header;
 pub use sidebar::Sidebar;
 pub use transcript::Transcript;
-
-use gpui_kit::component::{ActiveTheme as _, v_flex};
-use gpui_kit::{App, Div, Styled as _};
 
 /// A question to the user, in the dock.
 fn card(cx: &App) -> Div {
@@ -39,8 +41,20 @@ fn card(cx: &App) -> Div {
         .shadow_lg()
 }
 
+/// Why something the user asked for didn't work, announced to assistive technology.
+fn error_text(error: SharedString, cx: &App) -> impl IntoElement + Styled + use<> {
+    div()
+        .id("error")
+        .test_support()
+        .role(Role::Alert)
+        .aria_label(error.clone())
+        .flex_none()
+        .text_color(cx.theme().danger)
+        .child(error)
+}
+
 /// The last two segments of a path.
-fn folder(cwd: &str) -> String {
+pub fn folder(cwd: &str) -> String {
     let segments: Vec<&str> = cwd.rsplit('/').filter(|s| !s.is_empty()).take(2).collect();
     segments.into_iter().rev().collect::<Vec<_>>().join("/")
 }

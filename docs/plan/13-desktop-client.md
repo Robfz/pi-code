@@ -16,6 +16,8 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 - `conversation.rs`: the open conversation's session, rows and list. The list is told exactly which rows changed; never reset it on an event.
 - `session_actions.rs`: what the session menu, its dialogs and the model picker do to a session, with errors as notifications. A fork's text reaches the composer as the store's `ReplaceDraft` event.
 - `views/`: `sidebar`, `header`, `transcript`, `dock` (the panels under the transcript, over the `status` line), each an entity. `app.rs` only composes them.
+- `overview.rs`: the sidebar's rows, their order, titles and statuses, without UI. `views/session_list.rs` lists them and opens and closes conversations; `views/project_picker.rs` starts them.
+- `notifications.rs`: which change notifies, its wording and the badge's count, without UI. `notifier.rs` applies it; `macos.rs` has what gpui lacks.
 - Look: the web client's layout and colours with gpui-kit's controls.
 
 ## Working on it
@@ -23,6 +25,7 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 - `cargo test`, `cargo clippy --all-targets`, `cargo fmt` in `packages/desktop`; Rust comes from mise. Build with `--release`.
 - Test against the e2e harness (fake pi), never the real server: it has live sessions. `node dev/harness.ts [<fixture>[@<speed>] …]` starts one with a conversation per fixture and prints its URL and agent ids; `tests/harness/mod.rs` does it from Rust, for `tests/api.rs` and `src/app/tests.rs` (the window, headless). Don't run `e2e/global-setup.ts` for this: it rebuilds `packages/web/dist`.
 - UI checks: build with `--features gpui-kit/driver,gpui-kit/driver-in-release` into another `CARGO_TARGET_DIR`, run with `GPUI_KIT_DRIVER=stdin`, and send `click 150 50`, `scroll 750 500 0 900`, `screenshot /tmp/x.png`, `quit`. Look at the screenshots.
+- Notifications need a bundle: `dev/bundle.sh` makes `target/Pi Code.app`. The plain binary, or an app under `/tmp`, runs without them. The Dock badge works in the plain binary; in the app it needs the notification permission, asked for at the first notification.
 - gpui-kit is pinned at 1.1.0; its source is in `~/.cargo/registry/src`.
 
 ## Phase 1 — usable daily
@@ -49,11 +52,11 @@ In order. D1 and D2 come first and alone; D3–D6 are independent of each other.
 ### D4 — Model and thinking pickers, session menu (done)
 - Source: `model-picker.tsx`, `session-menu-items.ts`, `session-actions.ts`, `context-meter.tsx`.
 
-### D5 — New and past sessions
+### D5 — New and past sessions (done)
 - Session list with search, project picker, new conversation, resume, close.
 - Source: `features/catalog/`.
 
-### D6 — Notifications
+### D6 — Notifications (done)
 - Native notification and Dock badge on finished, failed and input, not for the conversation in front; clicking opens it.
 
 Then one review of the whole phase, and a PR.

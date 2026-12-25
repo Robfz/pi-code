@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use futures_lite::future::block_on;
 use gpui_kit::Window;
-use gpui_kit::component::Theme;
 use gpui_kit::component::notification::NotificationDelivery;
+use gpui_kit::component::{Theme, WindowExt as _};
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use pi_code_client::protocol::{Entry, EntryBody, Message};
 
@@ -155,7 +155,7 @@ fn compacting(cx: &mut TestAppContext) {
     });
     wait_until(cx, |cx| shows(cx, "Compact"));
     assert!(dialog_is_open(cx));
-    assert!(cx.shown_system_notifications().is_empty());
+    assert!(cx.update(|window, cx| window.notifications(cx).is_empty()));
     cx.simulate_keystrokes("escape");
     wait_until(cx, |cx| !dialog_is_open(cx));
 

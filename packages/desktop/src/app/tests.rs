@@ -17,6 +17,7 @@ mod harness;
 
 mod dialogs;
 mod session;
+mod sessions;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 
