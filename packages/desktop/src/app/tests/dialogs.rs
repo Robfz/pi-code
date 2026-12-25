@@ -164,8 +164,12 @@ fn a_project_is_trusted_and_an_exited_agent_restarted(cx: &mut TestAppContext) {
     let (store, cx) = open_window(&harness, cx);
     select(&store, cx, &agent.id);
     draw_until(cx, |window, _| window.try_find("trust-prompt").is_some());
-    // Only its buttons answer.
-    press(cx, "escape");
+    // Only its buttons answer, not keys typed as it appears.
+    press(cx, "escape enter space");
+    let pressed = Instant::now();
+    run_until(&store, cx, |_| pressed.elapsed() > Duration::from_millis(500));
+    let status = store.read_with(cx, |store, _| store.session().unwrap().agent.status.clone());
+    assert_eq!(status, "awaiting_trust");
     cx.update(|window, cx| window.click("trust", cx));
 
     // The harness has no fixture for the folder, so pi exits.
@@ -180,7 +184,8 @@ fn a_project_is_trusted_and_an_exited_agent_restarted(cx: &mut TestAppContext) {
     click(cx, "restart");
     // Real pi would have saved the decision: the fake one is asked about again.
     draw_until(cx, |window, _| window.try_find("trust-prompt").is_some());
-    click(cx, "decline");
+    // The keyboard reaches "Don't trust" first.
+    press(cx, "tab enter");
     run_until(&store, cx, |store| store.session().is_some_and(|s| s.agent.status == "ready"));
     draw_until(cx, |window, _| window.try_find("exited").is_none() && window.try_find("starting").is_none());
 }

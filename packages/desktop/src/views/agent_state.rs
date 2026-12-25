@@ -18,7 +18,9 @@ pub struct AgentState {
     busy: Option<String>,
     /// The agent whose trust prompt took the focus.
     prompted: Option<String>,
-    decline: FocusHandle,
+    /// The prompt's own focus, not a button's: a key typed as it appears must not answer it, since pi
+    /// remembers the answer.
+    prompt: FocusHandle,
 }
 
 impl AgentState {
@@ -33,13 +35,13 @@ impl AgentState {
             cx.notify();
         })
         .detach();
-        Self { store, busy: None, prompted: None, decline: cx.focus_handle() }
+        Self { store, busy: None, prompted: None, prompt: cx.focus_handle() }
     }
 
     /// Focuses the trust prompt, if there is one. A modal dialog keeps the focus.
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         if self.prompted.is_some() && !window.has_active_dialog(cx) {
-            self.decline.focus(window, cx);
+            self.prompt.focus(window, cx);
         }
     }
 
@@ -73,6 +75,7 @@ impl AgentState {
         };
         card(cx)
             .id("trust-prompt")
+            .track_focus(&self.prompt)
             .role(Role::Dialog)
             .aria_label("Trust this project?")
             .test_support()
@@ -107,7 +110,6 @@ impl AgentState {
                         Button::new("decline")
                             .outline()
                             .label("Don't trust")
-                            .track_focus(&self.decline)
                             .disabled(busy)
                             .on_click(answer(false)),
                     )
