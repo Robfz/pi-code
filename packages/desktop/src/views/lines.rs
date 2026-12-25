@@ -209,10 +209,25 @@ impl Lines {
         }
     }
 
-    /// Marks the lines that were picked in `before`: these are the same with more around them.
-    #[allow(dead_code, reason = "for the context of a change")]
-    pub fn keep_picked(&self, before: &Self) {
+    /// Goes on from `before`, whose lines are all in this one: those picked stay marked, and what had
+    /// colours keeps them until these lines have their own, so that nothing flashes.
+    pub fn go_on_from(&self, before: &Self) {
         self.picked.set(before.picked.get());
+        let mut rest = 0..self.len();
+        let mut lines = before.lines.iter().enumerate().filter_map(|(ix, range)| {
+            let own = rest.find(|own| self.numbers(*own) == before.numbers(ix))?;
+            Some((range, self.lines[own].start))
+        });
+        let mut line = lines.next();
+        let mut colors = Colors::new();
+        for (part, color) in before.colors.borrow().iter() {
+            while line.as_ref().is_some_and(|(range, _)| range.end < part.end) {
+                line = lines.next();
+            }
+            let Some((range, start)) = &line else { break };
+            colors.push((start + part.start - range.start..start + part.end - range.start, *color));
+        }
+        self.colors.replace(colors);
     }
 
     /// The text of a line.
@@ -1034,5 +1049,24 @@ impl Element for LinesView {
             let (right, top) = (bounds.left() + layout.sign, bounds.top() + layout.rows[*ix].top);
             picking::paint_button(right, top, layout.line_height, &look, window, cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{black, white};
+
+    use crate::views::diff::from_patch;
+
+    #[test]
+    fn lines_with_more_around_them_keep_their_colours() {
+        let before = from_patch("@@ -3,2 +3,2 @@\n-three\n+3\n four\n").lines("a.rs");
+        let after = from_patch("@@ -2,4 +2,4 @@\n two\n-three\n+3\n four\n five\n").lines("a.rs");
+        before.colors.replace(vec![(0..5, black()), (6..7, white()), (8..10, black()), (10..12, white())]);
+        after.go_on_from(&before);
+        let colors = after.colors.borrow();
+        let parts: Vec<_> = colors.iter().map(|(part, _)| &after.text[part.clone()]).collect();
+        assert_eq!(parts, ["three", "3", "fo", "ur"]);
+        assert_eq!(colors[2], (10 + 2..10 + 4, black()));
     }
 }

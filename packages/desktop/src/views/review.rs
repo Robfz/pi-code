@@ -173,7 +173,7 @@ impl ReviewPane {
         let ix = match self.tabs.iter().position(|open| open.tab == tab) {
             Some(ix) => ix,
             None => {
-                let Some(open) = self.make(agent, tab, cx) else { return };
+                let Some(open) = self.make(agent, tab, window, cx) else { return };
                 self.tabs.push(open);
                 self.tabs.len() - 1
             }
@@ -184,10 +184,10 @@ impl ReviewPane {
     }
 
     /// None for a pull request that is being opened.
-    fn make(&self, agent: &str, tab: Tab, cx: &mut Context<Self>) -> Option<OpenTab> {
+    fn make(&self, agent: &str, tab: Tab, window: &mut Window, cx: &mut Context<Self>) -> Option<OpenTab> {
         let (store, agent) = (self.store.clone(), agent.to_owned());
         Some(match tab {
-            Tab::Changes => OpenTab::new(tab, cx.new(|cx| Changes::new(store, agent, cx))),
+            Tab::Changes => OpenTab::new(tab, cx.new(|cx| Changes::new(store, agent, window, cx))),
             Tab::Files => OpenTab::new(tab, cx.new(|cx| Files::new(store, agent, cx))),
             Tab::Pr(number) => {
                 store.read(cx).open_prs().iter().find(|pr| pr.number == number)?;

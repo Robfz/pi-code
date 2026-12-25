@@ -2,6 +2,7 @@
 //! point at the lines with.
 
 mod changes;
+mod expansion;
 mod files;
 mod lines;
 mod panels;

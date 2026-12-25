@@ -29,13 +29,18 @@ impl DiffText {
 
 /// The change that `patch` makes to a file.
 pub fn from_patch(patch: &str) -> DiffText {
+    from_lines(patch_lines(patch))
+}
+
+/// The change that the lines of a patch make to a file.
+pub fn from_lines<'a>(lines: impl Iterator<Item = PatchLine<'a>>) -> DiffText {
     let mut text = String::new();
     let mut diff = Diff::default();
     // The numbers of the next line, unless the hunk doesn't say.
     let mut next = Some((1, 1));
     // The lines removed and added since the last one that stays.
     let mut run = Run::default();
-    for line in patch_lines(patch) {
+    for line in lines {
         let (change, line) = match line {
             PatchLine::Hunk { starts, scope } => {
                 run.compare(&mut diff);
