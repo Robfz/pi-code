@@ -58,6 +58,9 @@ fn matches_the_typescript_reducers() {
                 "branch": session.active_branch().iter().map(|e| &e.id).collect::<Vec<_>>(),
                 "sessionName": session.agent.session_name,
                 "isStreaming": session.agent.is_streaming,
+                "stats": session.stats,
+                "gitStatus": session.git_status,
+                "subagentSpend": session.subagent_spend(),
                 "thinkingLevel": session.state.as_ref().and_then(|s| s.thinking_level.as_ref()),
             });
             let (actual, expected) = (normalize(actual), normalize(step.after));

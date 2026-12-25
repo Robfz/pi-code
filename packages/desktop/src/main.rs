@@ -6,7 +6,9 @@ extern crate gpui_kit as gpui;
 
 mod app;
 mod conversation;
+mod format;
 mod rows;
+mod session_actions;
 mod store;
 mod views;
 
@@ -19,7 +21,7 @@ fn main() {
     let url = option("--url").unwrap_or_else(|| "http://localhost:4180".into());
     let agent = option("--agent");
 
-    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+    gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {

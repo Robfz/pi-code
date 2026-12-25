@@ -15,7 +15,8 @@ use serde_json::{Map, Value, json};
 
 use crate::live::Queue;
 use crate::protocol::{
-    AgentInfo, CompactionResult, DirSuggestion, Model, ProjectSummary, SessionSummary, Snapshot,
+    AgentInfo, CompactionResult, DirSuggestion, ForkMessage, ForkResult, Model, ProjectSummary, SessionStats,
+    SessionSummary, Snapshot,
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -370,6 +371,37 @@ impl Api {
 
     pub fn set_session_name(&self, agent: &str, name: &str) -> Pending<()> {
         self.rpc(agent, json!({ "type": "set_session_name", "name": name }), ignore_body)
+    }
+
+    pub fn session_stats(&self, agent: &str) -> Pending<SessionStats> {
+        self.rpc(agent, json!({ "type": "get_session_stats" }), data)
+    }
+
+    /// The user messages `fork` takes, oldest first.
+    pub fn fork_messages(&self, agent: &str) -> Pending<Vec<ForkMessage>> {
+        #[derive(Deserialize)]
+        struct Messages {
+            messages: Vec<ForkMessage>,
+        }
+        self.rpc(agent, json!({ "type": "get_fork_messages" }), |response| {
+            data::<Messages>(response).map(|data| data.messages)
+        })
+    }
+
+    /// Moves the agent to a new session that ends before the user message `entry`.
+    pub fn fork(&self, agent: &str, entry: &str) -> Pending<ForkResult> {
+        self.rpc(agent, json!({ "type": "fork", "entryId": entry }), data)
+    }
+
+    /// Moves the agent to a copy of its session. Resolves to whether an extension cancelled it.
+    pub fn clone_session(&self, agent: &str) -> Pending<bool> {
+        #[derive(Deserialize)]
+        struct Cloned {
+            cancelled: bool,
+        }
+        self.rpc(agent, json!({ "type": "clone" }), |response| {
+            data::<Cloned>(response).map(|data| data.cancelled)
+        })
     }
 
     /// Starts a shell command and returns its id: the key of its output in `LiveState::bash`.

@@ -1,7 +1,11 @@
 //! The window's areas, each an entity that observes the store.
 
+mod context_meter;
 mod dock;
 mod header;
+mod model_picker;
+mod session_dialogs;
+mod session_menu;
 mod sidebar;
 mod status;
 mod transcript;

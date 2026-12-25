@@ -2,6 +2,7 @@
  * Prints, for each recorded fixture, its server events and the state the TypeScript reducers reach
  * after every one, as JSON. `tests/oracle.rs` runs this and replays them.
  */
+import { registerHooks } from "node:module";
 import {
   activeBranch,
   applyServerEventToCaches,
@@ -13,10 +14,23 @@ import {
   fixtureToServerEvents,
   loadFixture,
 } from "../../protocol/src/testing/fixture-events.ts";
-import type { ServerEvent } from "../../protocol/src/types.ts";
+import type { LiveState, ServerEvent } from "../../protocol/src/types.ts";
 
-const summary = (caches: SessionCaches, live: unknown) => ({
+// The web client imports its own modules as `@/…`, which its bundler resolves.
+registerHooks({
+  resolve: (specifier, context, next) => {
+    const path = specifier.startsWith("@/") && `../../web/src/${specifier.slice(2)}.ts`;
+    return next(path ? new URL(path, import.meta.url).href : specifier, context);
+  },
+});
+const { selectSubagentSpend } = await import("../../web/src/store/selectors.ts");
+
+const summary = (caches: SessionCaches, live: LiveState) => ({
   live,
+  stats: caches.stats,
+  gitStatus: caches.gitStatus ?? null,
+  subagentSpend:
+    selectSubagentSpend({ ...caches, live } as Parameters<typeof selectSubagentSpend>[0]) ?? null,
   leafId: caches.transcript.leafId,
   entries: caches.transcript.entries.length,
   branch: activeBranch(caches.transcript).map((e) => e.id),
@@ -54,9 +68,31 @@ const start = pi({
   type: "message_start",
   message: { role: "assistant", content: [], timestamp: 5 },
 });
+const spawned = (...costs: number[]) => ({
+  content: [],
+  details: { mode: "parallel", results: [...costs.map((cost) => ({ usage: { cost } })), {}] },
+});
+const stats = (contextUsage?: object) => ({
+  type: "stats",
+  stats: {
+    sessionFile: "/s.jsonl",
+    sessionId: "s",
+    userMessages: 1,
+    assistantMessages: 2,
+    toolCalls: 3,
+    toolResults: 3,
+    totalMessages: 6,
+    tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4, total: 10 },
+    cost: 0.25,
+    ...(contextUsage && { contextUsage }),
+  },
+});
 const update = (e: object, at?: number) =>
   pi({ type: "message_update", assistantMessageEvent: e }, at);
-/** Paths the recordings don't reach: retries, resets, exits, curators, tree moves, odd deltas. */
+/**
+ * Paths the recordings don't reach: retries, resets, exits, curators, tree moves, odd deltas, git
+ * status, context usage, subagent costs.
+ */
 const synthetic = [
   pi({ type: "agent_start" }),
   pi({ type: "message_start", message: user }),
@@ -144,6 +180,55 @@ const synthetic = [
     },
   }),
   pi({ type: "tool_execution_start", toolCallId: "t2", toolName: "x", args: null }),
+  stats(),
+  stats({ tokens: 500, contextWindow: 1000, percent: 50 }),
+  stats({ tokens: null, contextWindow: 1000, percent: null }),
+  { type: "git_status", status: { branch: "main", dirty: true } },
+  { type: "git_status", status: { branch: null, dirty: false } },
+  { type: "git_status", status: null },
+  pi({ type: "tool_execution_start", toolCallId: "t3", toolName: "spawn", args: {} }),
+  pi({
+    type: "tool_execution_update",
+    toolCallId: "t3",
+    toolName: "spawn",
+    args: {},
+    partialResult: spawned(0.1),
+  }),
+  pi({
+    type: "tool_execution_end",
+    toolCallId: "t3",
+    toolName: "spawn",
+    result: spawned(0.1, 0.2),
+    isError: false,
+  }),
+  {
+    type: "entries_appended",
+    leafId: "r",
+    entries: [
+      {
+        type: "message",
+        id: "r",
+        parentId: null,
+        timestamp: "",
+        message: {
+          role: "toolResult",
+          toolCallId: "t3",
+          toolName: "spawn",
+          isError: false,
+          ...spawned(0.1, 0.2),
+        },
+      },
+    ],
+  },
+  pi({ type: "tool_execution_start", toolCallId: "t4", toolName: "spawn", args: {} }),
+  pi({
+    type: "tool_execution_end",
+    toolCallId: "t4",
+    toolName: "spawn",
+    result: spawned(0.3),
+    isError: false,
+  }),
+  { type: "transcript_reset", transcript: { entries: [], leafId: null }, state: {} },
   { type: "something_new", payload: 1 },
   { type: "live_reset" },
 ];
