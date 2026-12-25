@@ -121,6 +121,18 @@ impl MarkdownView {
     pub fn state(&self) -> &Entity<TextViewState> {
         &self.drawn.state
     }
+
+    /// The text drawn, in the size of the text around it. For whoever holds the view: `markdown` finds those
+    /// of the conversation.
+    pub fn view(&self) -> Markdown {
+        Markdown {
+            key: SharedString::default(),
+            text: SharedString::default(),
+            held: Some(self.drawn.clone()),
+            references: self.drawn.references.clone(),
+            scrolls: false,
+        }
+    }
 }
 
 impl Drawn {

@@ -19,7 +19,7 @@ use crate::views::{
     Dock, HEADER_HEIGHT, Header, JumpToEnd, Notices, ProjectPicker, ReviewPane, SIDEBAR_WIDTH,
     SearchSessions, Sidebar, Transcript, error_text, show_error, window_title,
 };
-use crate::visible::visible;
+use crate::visible::visible_lines;
 
 #[cfg(test)]
 mod tests;
@@ -91,8 +91,7 @@ impl PiCode {
         let review = store.read(cx).review.clone();
         cx.subscribe_in(&review, window, |_, _, OpenFailed(error), window, cx| {
             // It can quote git and GitHub.
-            let lines: Vec<_> = error.lines().map(|line| visible(line.to_owned())).collect();
-            show_error(lines.join("\n"), window, cx);
+            show_error(visible_lines(error), window, cx);
         })
         .detach();
         cx.observe(&review, |_, _, cx| cx.notify()).detach();

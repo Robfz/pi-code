@@ -54,9 +54,20 @@ pub fn visible(text: impl Into<SharedString>) -> SharedString {
     visible.into()
 }
 
+/// A text of several lines, such as what git says of a failure: each as `visible` has it.
+pub fn visible_lines(text: &str) -> SharedString {
+    let lines: Vec<_> = text.lines().map(|line| visible(line.to_owned())).collect();
+    lines.join("\n").into()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::visible;
+    use super::{visible, visible_lines};
+
+    #[test]
+    fn lines_stay_lines() {
+        assert_eq!(&*visible_lines("fatal: a\u{202e}b\r\n\ttry again\n"), "fatal: a\\u{202e}b\n try again");
+    }
 
     #[test]
     fn what_doesnt_show_is_escaped() {
