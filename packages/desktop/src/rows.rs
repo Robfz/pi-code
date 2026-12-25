@@ -25,7 +25,7 @@ use crate::tools::{self, Part, PartView, ToolCall};
 /// Between turns, and under a user message.
 const TURN_GAP: Pixels = px(24.);
 /// Around cards.
-const CARD_GAP: Pixels = px(12.);
+const FILES_GAP: Pixels = px(12.);
 /// Beside a step line.
 const STEP_GAP: Pixels = px(4.);
 
@@ -101,7 +101,6 @@ enum Shape {
     MoreOfUser,
     Line,
     Text,
-    Card,
     Files,
     /// Anything else that isn't a line.
     Block,
@@ -112,7 +111,7 @@ fn gap(before: Option<Shape>, shape: Shape) -> Pixels {
     match (before, shape) {
         (_, Shape::MoreOfUser) => px(0.),
         (None | Some(Shape::User | Shape::MoreOfUser), _) | (_, Shape::User) => TURN_GAP,
-        (_, Shape::Files) | (Some(Shape::Card), Shape::Text) | (Some(Shape::Text), Shape::Card) => CARD_GAP,
+        (_, Shape::Files) => FILES_GAP,
         (Some(Shape::Line), Shape::Line) => px(0.),
         _ => STEP_GAP,
     }
@@ -295,22 +294,16 @@ impl Projection<'_> {
             StepKind::Tool(_) => {
                 let call = (self.call)(step);
                 let renderer = tools::renderer(&call.name);
-                if renderer.is_card(&call) {
-                    row.version = 1;
-                    Shape::Card
-                } else {
-                    if call.has_body() {
-                        let running = call.status.is_active() && renderer.opens_while_running();
-                        row = row.open((self.is_open)(&step.key, running));
-                    }
-                    let is_open = row.open == Some(true);
-                    row.version = call_version(&call, is_open && !renderer.has_parts());
-                    if is_open && renderer.has_parts() {
-                        let is_open = |part: &str| (self.is_open)(&format!("{}:{part}", step.key), false);
-                        parts = self.parts.of(step, &call, || renderer.parts(&call, &is_open));
-                    }
-                    Shape::Line
+                if call.has_body() {
+                    row = row.open((self.is_open)(&step.key, false));
                 }
+                let is_open = row.open == Some(true);
+                row.version = call_version(&call, is_open && !renderer.has_parts());
+                if is_open && renderer.has_parts() {
+                    let is_open = |part: &str| (self.is_open)(&format!("{}:{part}", step.key), false);
+                    parts = self.parts.of(step, &call, || renderer.parts(&call, &is_open));
+                }
+                Shape::Line
             }
             StepKind::Stop(_) => Shape::Block,
             StepKind::Entry(entry) => {

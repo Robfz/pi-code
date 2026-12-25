@@ -159,7 +159,7 @@ pub enum Tone {
 pub trait ToolRenderer: Sync {
     fn label(&self, call: &ToolCall) -> ToolLabel;
 
-    /// What the open row shows under its line. For a card (`is_card`), the whole row.
+    /// What the open row shows under its line. A row is closed until the reader opens it.
     fn body(&self, call: &ToolCall, body: &Body, window: &mut Window, cx: &mut App) -> AnyElement {
         generic::body(call, body, window, cx)
     }
@@ -180,17 +180,6 @@ pub trait ToolRenderer: Sync {
     /// are parsed ahead, so that the row has its height when it comes into sight.
     fn markdown(&self, _call: &ToolCall, _body: &Body, _cx: &App) -> Vec<NamedText> {
         Vec::new()
-    }
-
-    /// Whether the row is open while the call runs, until the reader closes it.
-    fn opens_while_running(&self) -> bool {
-        false
-    }
-
-    /// Whether the call shows as a card of its own, such as a finished edit's diff, instead of a line
-    /// over a body.
-    fn is_card(&self, _call: &ToolCall) -> bool {
-        false
     }
 }
 

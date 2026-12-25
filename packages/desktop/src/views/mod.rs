@@ -42,7 +42,7 @@ pub use jump_to_end::JumpToEnd;
 pub use project_picker::ProjectPicker;
 pub use scroll_box::ScrollBox;
 pub use sidebar::{SIDEBAR_WIDTH, SearchSessions, Sidebar};
-pub use step_line::{StepLine, hoverable, working_dots};
+pub use step_line::{StepLine, working_dots};
 pub use transcript::Transcript;
 
 const COLUMN: Pixels = px(736.);

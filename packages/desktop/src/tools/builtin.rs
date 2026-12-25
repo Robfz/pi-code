@@ -58,7 +58,7 @@ impl ToolRenderer for Read {
         let code = look.mono(div()).py_3().text_color(look.subtle).child(ScrollBox::new(
             body.id("scroll"),
             MAX_CODE,
-            lines.view(body.id("code"), None),
+            lines.view(body.id("code")),
         ));
         body_card(cx)
             .p_0()
@@ -107,10 +107,6 @@ impl ToolRenderer for Bash {
             .meta(exit_code)
     }
 
-    fn opens_while_running(&self) -> bool {
-        true
-    }
-
     /// One surface: the command, its output, and how it ended.
     fn body(&self, call: &ToolCall, body: &Body, _: &mut Window, cx: &mut App) -> AnyElement {
         let is_live = call.result.is_none();
@@ -124,7 +120,7 @@ impl ToolRenderer for Bash {
         let command = body.keep("command", cx, |_| {
             Lines::prompted("$", call.arg("command").unwrap_or_default().trim_end())
         });
-        let command = div().text_color(look.foreground).child(command.view(body.id("command"), None));
+        let command = div().text_color(look.foreground).child(command.view(body.id("command")));
         let is_error = call.has_failed() && outcome.is_none();
         let waiting = if is_live { "Waiting for output…" } else { "No output" };
         let output = self::output(body, "output", output, terminal_text, is_live, is_error, cx)

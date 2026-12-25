@@ -23,10 +23,6 @@ impl ToolRenderer for Generic {
         let hint = hints.find_map(|value| value.as_str().filter(|text| !text.trim().is_empty()));
         ToolLabel::new(IconName::Wrench, verb).target(hint.map(|hint| Target::Text(truncate(hint, 80))))
     }
-
-    fn opens_while_running(&self) -> bool {
-        true
-    }
 }
 
 pub fn body(call: &ToolCall, body: &Body, window: &mut Window, cx: &mut App) -> AnyElement {

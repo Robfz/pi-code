@@ -56,7 +56,7 @@ pub fn output(
         return None;
     }
     let look = Look::of(cx);
-    let output = lines.view(body.id(name), None);
+    let output = lines.view(body.id(name));
     let output = ScrollBox::new(body.id(&format!("{name}-box")), MAX_OUTPUT, output).follow_end(grows);
     let color = if is_error { look.error_text } else { look.subtle };
     Some(look.mono(div()).text_color(color).child(output).into_any_element())

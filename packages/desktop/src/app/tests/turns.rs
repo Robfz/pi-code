@@ -395,7 +395,7 @@ fn a_group_grows_as_the_reader_left_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_command_is_open_while_it_runs(cx: &mut TestAppContext) {
+fn a_command_is_a_line_until_it_is_opened(cx: &mut TestAppContext) {
     let mut live = Live::start(&commands(1), cx);
     let is_open = |live: &mut Live, name: &str| {
         let ix = live.place_of(name);
@@ -408,20 +408,15 @@ fn a_command_is_open_while_it_runs(cx: &mut TestAppContext) {
         let ix = live.place_of("b1");
         f32::from(live.list().bounds_for_item(ix).unwrap().size.height)
     };
+    assert_eq!((is_open(&mut live, "b1"), height(&mut live)), (Some(false), 36.), "also while it runs");
+    live.click("b1");
     let empty = height(&mut live);
     live.pi(json!({ "type": "tool_execution_update", "toolCallId": "b1", "toolName": "bash",
         "partialResult": { "content": [text("one\ntwo\nthree\nfour")] } }));
     assert_eq!(height(&mut live), empty + 3. * 20., "its output shows as it comes, instead of a word");
-    assert_eq!(is_open(&mut live, "b1"), Some(true));
+    // It stays as the reader left it.
     live.commit(result("b1", "bash", "one\ntwo"));
-    assert_eq!(is_open(&mut live, "b1"), Some(false));
-    assert_eq!(height(&mut live), 36.);
-
-    // Closed by hand, another stays closed.
-    live.commit(answer(6000, json!([call("b2", "bash", json!({ "command": "make" }))])));
-    live.click("b2");
-    live.run_tool("b2", "bash");
-    assert_eq!(is_open(&mut live, "b2"), Some(false));
+    assert_eq!(is_open(&mut live, "b1"), Some(true));
 }
 
 #[gpui::test]
@@ -430,6 +425,7 @@ fn output_that_comes_faster_than_it_is_drawn_is_the_latest(cx: &mut TestAppConte
     live.pi(json!({ "type": "agent_start" }));
     live.commit(answer(5000, json!([call("b1", "bash", json!({ "command": "make" }))])));
     live.run_tool("b1", "bash");
+    live.click("b1");
     let mut versions = std::collections::HashSet::new();
     for ix in 0..50 {
         live.apply(json!({ "type": "pi", "receivedAt": 2000, "event": { "type": "tool_execution_update",

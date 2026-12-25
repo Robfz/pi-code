@@ -259,7 +259,7 @@ fn opened(body: &Body, what: Attached, content: &Content, cx: &mut App) -> AnyEl
             find(file, ix, cx)
         }
     };
-    let text = ScrollBox::new(body.id(&format!("{name}-box")), MAX_BODY, lines.view(body.id(&kept), None));
+    let text = ScrollBox::new(body.id(&format!("{name}-box")), MAX_BODY, lines.view(body.id(&kept)));
     // The numbers of a file have an inset of their own.
     let card = if let Attached::File(_) = what { card } else { card.px_3() };
     look.mono(card).py_2().text_color(look.subtle).child(text).into_any_element()

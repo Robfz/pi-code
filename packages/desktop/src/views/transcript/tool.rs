@@ -1,4 +1,4 @@
-//! A tool call: its line over its body, or the card its renderer draws instead.
+//! A tool call: its line, over its body while it is open.
 
 use gpui_kit::component::v_flex;
 use gpui_kit::*;
@@ -15,9 +15,6 @@ pub fn render(row: &RowContext, step: &Step, window: &mut Window, cx: &mut App) 
         return div().into_any_element();
     };
     let renderer = tools::renderer(&call.name);
-    if renderer.is_card(&call) {
-        return renderer.body(&call, &row.body, window, cx);
-    }
     if call.status.is_active() {
         row.ticks.set(true);
     }

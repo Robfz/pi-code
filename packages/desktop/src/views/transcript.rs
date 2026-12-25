@@ -100,11 +100,10 @@ impl Transcript {
                 let Some(call) = conversation.and_then(|conversation| conversation.call(step)) else {
                     return Vec::new();
                 };
-                let renderer = tools::renderer(&call.name);
-                if !is_open && !renderer.is_card(&call) {
+                if !is_open {
                     return Vec::new();
                 }
-                renderer.markdown(&call, &body, cx)
+                tools::renderer(&call.name).markdown(&call, &body, cx)
             }
             StepKind::Entry(entry) => {
                 entry_view(entry).map(|view| entries::markdown(view, is_open, &body, cx)).unwrap_or_default()

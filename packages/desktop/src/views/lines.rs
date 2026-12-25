@@ -88,7 +88,6 @@ pub struct Lines {
 
 struct Colored {
     theme: Arc<HighlightTheme>,
-    shown: usize,
     _task: Task<()>,
 }
 
@@ -154,11 +153,9 @@ impl Lines {
         &self.text
     }
 
-    /// The lines, or as many of the first ones, in the font and colour of the text around them. `id` is
-    /// unique in the transcript.
-    pub fn view(self: &Rc<Self>, id: SharedString, shown: Option<usize>) -> LinesView {
-        let shown = shown.map_or(self.len(), |shown| shown.min(self.len()));
-        LinesView { id, lines: self.clone(), shown }
+    /// The lines in the font and colour of the text around them. `id` is unique in the transcript.
+    pub fn view(self: &Rc<Self>, id: SharedString) -> LinesView {
+        LinesView { id, lines: self.clone() }
     }
 
     pub fn diff_marks(&self) -> Option<&Diff> {
@@ -168,19 +165,19 @@ impl Lines {
         }
     }
 
-    /// The first `shown` lines as code to parse: a file whole, a diff by hunk and side.
-    fn sources(&self, shown: usize) -> Vec<Source> {
+    /// The lines as code to parse: a file whole, a diff by hunk and side.
+    fn sources(&self) -> Vec<Source> {
         let line = |ix: usize| (&self.text[self.lines[ix].clone()], self.lines[ix].start);
         let Some(diff) = self.diff_marks() else {
             let mut source = Source::default();
-            (0..shown).map(line).for_each(|(text, at)| source.push(text, Some(at)));
+            (0..self.len()).map(line).for_each(|(text, at)| source.push(text, Some(at)));
             return vec![source];
         };
-        let ends = diff.hunks.iter().skip(1).copied().chain([shown]);
+        let ends = diff.hunks.iter().skip(1).copied().chain([self.len()]);
         let mut sources = Vec::new();
-        for (start, end) in diff.hunks.iter().copied().zip(ends).take_while(|(start, _)| *start < shown) {
+        for (start, end) in diff.hunks.iter().copied().zip(ends) {
             let (mut old, mut new) = (Source::default(), Source::default());
-            for (ix, mark) in diff.marks.iter().enumerate().take(end.min(shown)).skip(start) {
+            for (ix, mark) in diff.marks.iter().enumerate().take(end).skip(start) {
                 let (text, at) = line(ix);
                 match mark.change {
                     None => {
@@ -196,16 +193,16 @@ impl Lines {
         sources
     }
 
-    /// Finds the colours of the first `shown` lines, unless they are known in this theme, and draws
-    /// `view` again with them.
-    fn color(&self, shown: usize, view: EntityId, cx: &mut App) {
+    /// Finds the colours of the lines, unless they are known in this theme, and draws `view` again with
+    /// them.
+    fn color(&self, view: EntityId, cx: &mut App) {
         let Some(language) = &self.language else { return };
         let theme = Look::syntax(cx);
-        let is_known = |colored: &Colored| Arc::ptr_eq(&colored.theme, &theme) && colored.shown >= shown;
+        let is_known = |colored: &Colored| Arc::ptr_eq(&colored.theme, &theme);
         if self.colored.borrow().as_ref().is_some_and(is_known) {
             return;
         }
-        let (language, sources) = (language.clone(), self.sources(shown));
+        let (language, sources) = (language.clone(), self.sources());
         let highlighted = cx.background_executor().spawn({
             let theme = theme.clone();
             async move { syntax::highlight(&language, &sources, &theme) }
@@ -215,7 +212,7 @@ impl Lines {
             colors.replace(highlighted.await);
             cx.update(|cx| cx.notify(view));
         });
-        self.colored.replace(Some(Colored { theme, shown, _task: task }));
+        self.colored.replace(Some(Colored { theme, _task: task }));
     }
 
     /// The colours within `range`.
@@ -227,15 +224,14 @@ impl Lines {
         }
     }
 
-    /// Where the first `shown` lines go in `width`.
-    fn layout(&self, width: Pixels, shown: usize, font: &TextFont, window: &Window) -> Rc<Layout> {
-        let key = (width, shown, font.size, font.line_height);
+    /// Where the lines go in `width`.
+    fn layout(&self, width: Pixels, font: &TextFont, window: &Window) -> Rc<Layout> {
+        let key = (width, font.size, font.line_height);
         if let Some(layout) = self.layout.borrow().as_ref().filter(|layout| layout.key == key) {
             return layout.clone();
         }
         // The first lines go where they went in the same width and font.
-        let is_same = |of: LayoutKey| (of.0, of.2, of.3) == (key.0, key.2, key.3);
-        let known = self.known.take().filter(|(count, layout)| is_same(layout.key) && *count <= shown);
+        let known = self.known.take().filter(|(_, layout)| layout.key == key);
         let layout = Rc::new(Layout::new(self, key, known, font, window));
         self.layout.replace(Some(layout.clone()));
         layout
@@ -323,7 +319,7 @@ struct RowPlace {
     top: Pixels,
 }
 
-type LayoutKey = (Pixels, usize, Pixels, Pixels);
+type LayoutKey = (Pixels, Pixels, Pixels);
 
 /// Where everything goes, from the top left.
 struct Layout {
@@ -352,7 +348,7 @@ impl Layout {
         font: &TextFont,
         window: &Window,
     ) -> Self {
-        let (width, shown, _, line_height) = key;
+        let (width, _, line_height) = key;
         let text_system = window.text_system();
         let font_id = text_system.resolve_font(&font.font);
         let advance = |c| text_system.advance(font_id, font.size, c).map_or(font.size, |size| size.width);
@@ -390,7 +386,7 @@ impl Layout {
         let mut strips = std::iter::from_fn(|| strips.next().map(|(ix, (line, _))| (ix, *line))).peekable();
         let mut layout = Self {
             key,
-            rows: Vec::with_capacity(shown),
+            rows: Vec::with_capacity(lines.len()),
             strips: Vec::new(),
             height: px(0.),
             line_height,
@@ -406,7 +402,7 @@ impl Layout {
             layout.height = layout.rows.last().map_or(px(0.), |row| row.top + line_height);
             first = count;
         }
-        for (line, range) in lines.lines.iter().enumerate().take(shown).skip(first) {
+        for (line, range) in lines.lines.iter().enumerate().skip(first) {
             #[cfg(test)]
             crate::views::renders::count(&crate::views::renders::WRAPPED);
             while let Some((ix, _)) = strips.next_if(|(_, before)| *before == line) {
@@ -422,9 +418,7 @@ impl Layout {
             }
             layout.push_row(line, start..text.len(), hang);
         }
-        if shown == lines.len() {
-            strips.for_each(|(ix, _)| layout.push_strip(ix));
-        }
+        strips.for_each(|(ix, _)| layout.push_strip(ix));
         layout
     }
 
@@ -455,15 +449,14 @@ impl Layout {
 struct Drawn {
     lines: Rc<Lines>,
     layout: Rc<Layout>,
-    shown: usize,
     /// The rows in sight, and their text laid out.
     rows: Vec<(usize, TextLayout)>,
 }
 
 impl Drawn {
-    /// The end of the text shown.
+    /// The end of the text.
     fn end(&self) -> usize {
-        self.shown.checked_sub(1).map_or(0, |last| self.lines.lines[last].end)
+        self.lines.text.len()
     }
 
     /// The place in the text closest to a point, from the top left.
@@ -553,7 +546,6 @@ impl Selection {
 pub struct LinesView {
     id: SharedString,
     lines: Rc<Lines>,
-    shown: usize,
 }
 
 pub struct Prepared {
@@ -766,7 +758,7 @@ impl Element for LinesView {
         window: &mut Window,
         _: &mut App,
     ) -> (LayoutId, ()) {
-        let (lines, shown, font) = (self.lines.clone(), self.shown, Self::font(window));
+        let (lines, font) = (self.lines.clone(), Self::font(window));
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         let id = window.request_measured_layout(style, move |known, available, window, _| {
@@ -775,8 +767,8 @@ impl Element for LinesView {
                 AvailableSpace::MinContent | AvailableSpace::MaxContent => None,
             });
             match width {
-                Some(width) => size(width, lines.layout(width, shown, &font, window).height),
-                None => size(px(0.), font.line_height * shown as f32),
+                Some(width) => size(width, lines.layout(width, &font, window).height),
+                None => size(px(0.), font.line_height * lines.len() as f32),
             }
         });
         (id, ())
@@ -791,8 +783,8 @@ impl Element for LinesView {
         window: &mut Window,
         cx: &mut App,
     ) -> Prepared {
-        self.lines.color(self.shown, window.current_view(), cx);
-        let layout = self.lines.layout(bounds.size.width, self.shown, &Self::font(window), window);
+        self.lines.color(window.current_view(), cx);
+        let layout = self.lines.layout(bounds.size.width, &Self::font(window), window);
         let mask = window.content_mask().bounds;
         let (top, bottom) = (mask.top() - bounds.top(), mask.bottom() - bounds.top());
         let nowrap = TextStyleRefinement { white_space: Some(WhiteSpace::Nowrap), ..Default::default() };
@@ -870,7 +862,6 @@ impl Element for LinesView {
         selection.read(cx).drawn.replace(Some(Drawn {
             lines: self.lines.clone(),
             layout: layout.clone(),
-            shown: self.shown,
             rows: prepared.rows.iter().map(|(ix, _, _, text)| (*ix, text.clone())).collect(),
         }));
         handle.register(registration, window, cx);

@@ -192,7 +192,7 @@ impl<D: Fn(&Body, &mut Window, &mut App) -> AnyElement> PartView for Drawn<D> {
 
 /// Text of any length in the font around it, of which only what is in sight is laid out.
 fn plain(name: &str, text: &SharedString, body: &Body, cx: &mut App) -> LinesView {
-    body.keep(name, cx, |_| Lines::plain(text.clone())).view(body.id(name), None)
+    body.keep(name, cx, |_| Lines::plain(text.clone())).view(body.id(name))
 }
 
 fn small<E: Styled>(element: E) -> E {

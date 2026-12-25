@@ -5,7 +5,6 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use pi_code_client::patch::{PatchLine, patch_lines};
-use pi_code_client::turns::FileCounts;
 
 use crate::tools::plural;
 use crate::views::lines::{Change, Diff, Lines, Mark};
@@ -13,11 +12,10 @@ use crate::views::lines::{Change, Diff, Lines, Mark};
 /// Longer lines aren't compared, in bytes.
 const MAX_COMPARED: usize = 1000;
 
-/// The change that `patch` makes to the file at `path`, and how much it is.
-pub fn from_patch(patch: &str, path: &str) -> (Rc<Lines>, FileCounts) {
+/// The change that `patch` makes to the file at `path`.
+pub fn from_patch(patch: &str, path: &str) -> Rc<Lines> {
     let mut text = String::new();
     let mut diff = Diff::default();
-    let mut counts = FileCounts::default();
     // The numbers of the next line, unless the hunk doesn't say.
     let mut next = Some((1, 1));
     // The lines removed and added since the last one that stays.
@@ -54,25 +52,23 @@ pub fn from_patch(patch: &str, path: &str) -> (Rc<Lines>, FileCounts) {
             Some(Change::Added) => run.added.push((diff.marks.len(), line)),
             Some(Change::Removed) => run.removed.push((diff.marks.len(), line)),
         }
-        counts.additions += usize::from(change == Some(Change::Added));
-        counts.deletions += usize::from(change == Some(Change::Removed));
         diff.marks.push(Mark { numbers, change, emphasis: None });
         text.push_str(line.trim_end_matches('\r'));
         text.push('\n');
     }
     run.compare(&mut diff);
     text.pop();
-    (Lines::diff(text, diff, path).into(), counts)
+    Lines::diff(text, diff, path).into()
 }
 
 /// A file written whole: every line is new.
-pub fn from_content(content: &str, path: &str) -> (Rc<Lines>, FileCounts) {
+pub fn from_content(content: &str, path: &str) -> Rc<Lines> {
     let text = content.lines().collect::<Vec<_>>().join("\n");
-    let additions = text.split('\n').count();
+    let count = text.split('\n').count();
     let mark =
         |number| Mark { numbers: [None, Some(number)], change: Some(Change::Added), ..Default::default() };
-    let diff = Diff { marks: (1..=additions).map(mark).collect(), hunks: vec![0], strips: Vec::new() };
-    (Lines::diff(text, diff, path).into(), FileCounts { additions, deletions: 0 })
+    let diff = Diff { marks: (1..=count).map(mark).collect(), hunks: vec![0], strips: Vec::new() };
+    Lines::diff(text, diff, path).into()
 }
 
 /// Lines removed and added in the same place, with where they are in the diff.
@@ -137,8 +133,7 @@ mod tests {
 
     #[test]
     fn a_patch_becomes_its_lines_and_what_is_beside_them() {
-        let (lines, counts) = from_patch(PATCH, "a.ts");
-        assert_eq!(counts, FileCounts { additions: 3, deletions: 2 });
+        let lines = from_patch(PATCH, "a.ts");
         assert_eq!(&**lines.text(), "one\nlet two = 2;\nlet two = 3;\nmore\n  ten(1);\n  ten(2);\nlast");
         let numbers: Vec<_> = diff(&lines).marks.iter().map(|mark| mark.numbers).collect();
         let expected = [
@@ -162,7 +157,7 @@ mod tests {
 
     #[test]
     fn what_changed_of_a_line_is_marked_where_as_many_were_added_as_removed() {
-        let (lines, _) = from_patch(PATCH, "a.ts");
+        let lines = from_patch(PATCH, "a.ts");
         let parts: Vec<_> = diff(&lines).marks.iter().map(|mark| mark.emphasis.clone()).collect();
         assert_eq!(parts, [None, None, None, None, Some(6..7), Some(6..7), None]);
         assert_eq!(changed_part("let a = é;", "let a = è1;"), Some([8..10, 8..11]));
@@ -174,13 +169,13 @@ mod tests {
 
     #[test]
     fn that_only_line_breaks_changed_is_said() {
-        let strips = |patch: &str| from_patch(patch, "a").0.diff_marks().unwrap().strips.clone();
+        let strips = |patch: &str| from_patch(patch, "a").diff_marks().unwrap().strips.clone();
         let patch = "@@ -3,3 +3,3 @@\n-a\r\n-b\r\n+a\n+b\n c\n";
         assert_eq!(
             strips(patch),
             [(0, "2 unchanged lines".into()), (0, "Line breaks changed · CRLF → LF".into()),]
         );
-        assert_eq!(&**from_patch(patch, "a").0.text(), "a\nb\na\nb\nc");
+        assert_eq!(&**from_patch(patch, "a").text(), "a\nb\na\nb\nc");
         assert_eq!(
             strips("@@ -1,2 +1,2 @@\n c\n-a\n+a\r\n"),
             [(1, "Line breaks changed · LF → CRLF".into())]
@@ -191,19 +186,19 @@ mod tests {
 
     #[test]
     fn a_hunk_that_starts_the_file_has_no_strip() {
-        let (lines, _) = from_patch("@@ -1 +1 @@\n-a\n+b\n", "a");
+        let lines = from_patch("@@ -1 +1 @@\n-a\n+b\n", "a");
         assert_eq!(diff(&lines).strips, []);
-        let (lines, _) = from_patch("@@ -0,0 +1,2 @@\n+a\n+b\n", "a");
+        let lines = from_patch("@@ -0,0 +1,2 @@\n+a\n+b\n", "a");
         assert_eq!((lines.len(), diff(&lines).strips.len()), (2, 0));
-        let (lines, _) = from_patch("@@ nonsense\n+a\n", "a");
+        let lines = from_patch("@@ nonsense\n+a\n", "a");
         assert_eq!(diff(&lines).marks[0].numbers, [None, None]);
-        assert_eq!(from_patch("Binary files differ\n", "a").0.len(), 0);
+        assert_eq!(from_patch("Binary files differ\n", "a").len(), 0);
     }
 
     #[test]
     fn a_file_written_is_all_new() {
-        let (lines, counts) = from_content("a\r\n\nb\n", "a.txt");
-        assert_eq!((&**lines.text(), counts.additions, counts.deletions), ("a\n\nb", 3, 0));
+        let lines = from_content("a\r\n\nb\n", "a.txt");
+        assert_eq!(&**lines.text(), "a\n\nb");
         assert_eq!(diff(&lines).marks[2].numbers, [None, Some(3)]);
     }
 }

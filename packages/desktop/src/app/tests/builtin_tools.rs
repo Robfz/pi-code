@@ -85,31 +85,26 @@ fn patch(changes: usize) -> String {
 }
 
 #[gpui::test]
-fn a_long_change_shows_its_first_lines_until_it_is_opened(cx: &mut TestAppContext) {
+fn a_change_is_a_line_until_it_is_opened_whole(cx: &mut TestAppContext) {
     let empty = edit("Binary files differ\n".to_owned());
     let (_harness, store, cx) = open_calls(vec![edit(patch(6)), edit(patch(750)), empty], cx);
     let height = |cx: &mut VisualTestContext, ix| f32::from(bounds(&store, cx, ix).size.height);
-    // The space above, the header, the lines, the space below: 12 lines show whole.
-    let short = height(cx, FIRST_CALL);
-    assert_eq!(short, 4. + 36. + 12. * 20. + 12.);
-    let preview = height(cx, FIRST_CALL + 1);
-    assert_eq!(preview, 4. + 36. + 8. * 20. + 36.);
+    for ix in 0..3 {
+        assert_eq!(height(cx, FIRST_CALL + ix), 36.);
+    }
+    assert!(shows(cx, "Edited a.ts +750 −750"));
 
-    assert_eq!(height(cx, FIRST_CALL + 2), 4. + 36. + 12.);
-
-    assert!(shows(cx, "Show full diff"));
     LINES.set(0);
-    cx.update(|window, cx| {
-        window.click("c1:full", cx);
-        window.render_frame(cx);
-    });
-    assert_eq!(height(cx, FIRST_CALL + 1), 4. + 36. + 1500. * 20. + 36.);
+    toggle(&store, cx, FIRST_CALL + 1);
+    // The line, the space in the card and below it, and the lines.
+    let open = 36. + 24. + 8. + 1500. * 20.;
+    assert_eq!(height(cx, FIRST_CALL + 1), open);
     // Only the lines in sight are drawn, however many there are.
     assert!(LINES.get() < 200, "{}", LINES.get());
     // Its colours don't change its height.
     cx.run_until_parked();
     draw(cx);
-    assert_eq!(height(cx, FIRST_CALL + 1), 4. + 36. + 1500. * 20. + 36.);
+    assert_eq!(height(cx, FIRST_CALL + 1), open);
 }
 
 #[gpui::test]
@@ -117,23 +112,25 @@ fn a_change_is_copied_without_its_numbers_and_signs(cx: &mut TestAppContext) {
     let change = "@@ -4,3 +4,3 @@ fn\n one\n-\ttwo\n+\ttwo, and three\n four\n".to_owned();
     let written = call("write", json!({ "path": "b.txt", "content": "alpha beta\ngamma\n" }), "ok");
     let (_harness, store, cx) = open_calls(vec![edit(change), written], cx);
-    let from = at(&store, cx, FIRST_CALL, 4., 74.);
-    let to = at(&store, cx, FIRST_CALL, 680., 74. + 3. * 20.);
+    toggle(&store, cx, FIRST_CALL);
+    toggle(&store, cx, FIRST_CALL + 1);
+    let from = at(&store, cx, FIRST_CALL, 4., 82.);
+    let to = at(&store, cx, FIRST_CALL, 680., 82. + 3. * 20.);
     assert_eq!(drag(cx, from, to), "one\n\ttwo\n\ttwo, and three\nfour");
-    // Over two cards.
-    let to = at(&store, cx, FIRST_CALL + 1, 680., 50.);
+    // Over the line between them, which isn't text.
+    let to = at(&store, cx, FIRST_CALL + 1, 680., 58.);
     assert_eq!(drag(cx, from, to), "one\n\ttwo\n\ttwo, and three\nfour\nalpha beta");
     press(cx, "cmd-c");
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some("one\n\ttwo\n\ttwo, and three\nfour\nalpha beta"));
     // Upwards.
-    let from = at(&store, cx, FIRST_CALL + 1, 680., 70.);
-    let to = at(&store, cx, FIRST_CALL + 1, 4., 50.);
+    let from = at(&store, cx, FIRST_CALL + 1, 680., 78.);
+    let to = at(&store, cx, FIRST_CALL + 1, 4., 58.);
     assert_eq!(drag(cx, from, to), "alpha beta\ngamma");
 
     // Words, the second after a tab.
     for (word, expected) in
-        [(at(&store, cx, FIRST_CALL + 1, 50., 50.), "alpha"), (at(&store, cx, FIRST_CALL, 112., 98.), "two")]
+        [(at(&store, cx, FIRST_CALL + 1, 50., 58.), "alpha"), (at(&store, cx, FIRST_CALL, 112., 106.), "two")]
     {
         for click_count in [1, 2] {
             mouse(cx, word, MouseEvent::Down { click_count });
@@ -270,10 +267,11 @@ fn a_command_is_one_surface(cx: &mut TestAppContext) {
 fn a_long_line_wraps_and_is_copied_as_one(cx: &mut TestAppContext) {
     let words = "\tsome words of a long line, é".repeat(20);
     let (_harness, store, cx) = open_calls(vec![edit(format!("@@ -1 +1,2 @@\n one\n+{words}\n"))], cx);
+    toggle(&store, cx, FIRST_CALL);
     let height = f32::from(bounds(&store, cx, FIRST_CALL).size.height);
-    let rows = (height - 4. - 36. - 12.) / 20.;
+    let rows = (height - 36. - 24. - 8.) / 20.;
     assert!(rows.fract() == 0. && rows > 6., "{rows}");
-    let (from, to) = (at(&store, cx, FIRST_CALL, 4., 46.), at(&store, cx, FIRST_CALL, 680., height - 16.));
+    let (from, to) = (at(&store, cx, FIRST_CALL, 4., 58.), at(&store, cx, FIRST_CALL, 680., height - 24.));
     assert_eq!(drag(cx, from, to), format!("one\n{words}"));
 }
 
@@ -325,6 +323,8 @@ fn the_end_of_a_running_commands_output_is_in_sight(cx: &mut TestAppContext) {
     });
     draw(cx);
     assert!(shows(cx, "Running seq 100"));
+    assert_eq!(f32::from(bounds(&store, cx, 1).size.height), 24. + 36., "a line, also while it runs");
+    toggle(&store, cx, 1);
     // 24px below the message.
     let (from, to) = (at(&store, cx, 1, 17., 74.), at(&store, cx, 1, 680., 410.));
     let shown = drag(cx, from, to);

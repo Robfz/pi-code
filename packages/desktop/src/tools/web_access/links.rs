@@ -22,7 +22,7 @@ use crate::web_url::WebUrl;
 pub fn link(id: SharedString, url: &str, text: &SharedString, cx: &App) -> AnyElement {
     let Some(WebUrl { url, .. }) = WebUrl::parse(url) else {
         // As it is when it is copied, with what doesn't show in it told.
-        return div().w_full().child(Rc::new(Lines::plain(text.clone())).view(id, None)).into_any_element();
+        return div().w_full().child(Rc::new(Lines::plain(text.clone())).view(id)).into_any_element();
     };
     let shown = visible(text.clone());
     div()

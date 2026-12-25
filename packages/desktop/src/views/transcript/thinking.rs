@@ -39,7 +39,7 @@ pub fn render(row: &RowContext, thinking: &Thinking, cx: &mut App) -> AnyElement
         let text = row
             .body
             .keep_grown("text", cx, |before, _| Lines::grown(before, thinking.text.trim().to_owned()));
-        Some(under.pr_10().pb_2().text_color(look.muted).child(text.view(row.body.id("text"), None)))
+        Some(under.pr_10().pb_2().text_color(look.muted).child(text.view(row.body.id("text"))))
     } else {
         let latest = thinking.text.lines().rev().map(str::trim).find(|line| !line.is_empty());
         let latest = latest.filter(|_| thinking.live).map(|line| line.to_owned());
