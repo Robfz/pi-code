@@ -13,6 +13,8 @@ use crate::tools::{Body, Target, Tone, ToolCall, renderer};
 
 /// Narrower, a window has no room for directories.
 const WIDE: Pixels = px(1024.);
+/// The longest text that a line never cuts, in bytes.
+const SHORT: usize = 16;
 
 /// The call's line, in the body or as the head of a row. While the call runs, it shows the working dots,
 /// and the row has to be drawn every second: that of a running call is.
@@ -91,7 +93,9 @@ impl Parts {
     fn render(self, color: Option<Hsla>, is_wide: bool, look: &Look) -> Div {
         let main = div().text_color(color.unwrap_or(if self.is_code { look.muted } else { look.subtle }));
         let main = if self.is_code { look.mono(main) } else { main };
-        let main = if self.is_path { main.flex_none() } else { main.min_w_0().truncate() }.child(self.main);
+        // A name or a count stays whole beside a long error.
+        let is_whole = self.is_path || !self.is_code && self.main.len() <= SHORT;
+        let main = if is_whole { main.flex_none() } else { main.min_w_0().truncate() }.child(self.main);
         let dir = self.dir.filter(|_| is_wide || !self.is_path);
         let dir = dir.map(|dir| div().min_w_0().truncate().text_color(look.faint).child(dir));
         let Some(dir) = dir else { return main };

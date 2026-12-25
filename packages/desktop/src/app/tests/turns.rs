@@ -13,20 +13,20 @@ use crate::views::renders::{ROWS, TICKS};
 mod web_tools;
 
 /// A conversation whose events the test makes up.
-struct Live<'a> {
+pub struct Live<'a> {
     store: Entity<Store>,
-    cx: &'a mut VisualTestContext,
+    pub cx: &'a mut VisualTestContext,
     entries: usize,
     _harness: Harness,
 }
 
 const LINES: &str = "A line of the answer.\n\n";
 
-fn text(text: &str) -> Value {
+pub fn text(text: &str) -> Value {
     json!({ "type": "text", "text": text })
 }
 
-fn call(id: &str, name: &str, args: Value) -> Value {
+pub fn call(id: &str, name: &str, args: Value) -> Value {
     json!({ "type": "toolCall", "id": id, "name": name, "arguments": args })
 }
 
@@ -34,11 +34,11 @@ fn read(id: &str) -> Value {
     call(id, "read", json!({ "path": format!("src/{id}.ts") }))
 }
 
-fn user(text: &str) -> Value {
+pub fn user(text: &str) -> Value {
     json!({ "role": "user", "content": text, "timestamp": 1000 })
 }
 
-fn answer(timestamp: u32, content: Value) -> Value {
+pub fn answer(timestamp: u32, content: Value) -> Value {
     json!({ "role": "assistant", "content": content, "stopReason": "stop", "timestamp": timestamp })
 }
 
@@ -47,7 +47,7 @@ fn result(id: &str, name: &str, text: &str) -> Value {
 }
 
 impl<'a> Live<'a> {
-    fn start(messages: &[Value], cx: &'a mut TestAppContext) -> Self {
+    pub fn start(messages: &[Value], cx: &'a mut TestAppContext) -> Self {
         let recording = Recording::messages(messages);
         let harness = Harness::start(&[recording.path()]);
         let (store, cx) = open_window(&harness, cx);
@@ -77,11 +77,11 @@ impl<'a> Live<'a> {
         self.settle();
     }
 
-    fn pi(&mut self, event: Value) {
+    pub fn pi(&mut self, event: Value) {
         self.event(json!({ "type": "pi", "event": event, "receivedAt": 2000 }));
     }
 
-    fn commit(&mut self, message: Value) {
+    pub fn commit(&mut self, message: Value) {
         let parent = self.entries.checked_sub(1).map(|ix| format!("m{ix}"));
         let id = format!("m{}", self.entries);
         self.entries += 1;
@@ -93,16 +93,16 @@ impl<'a> Live<'a> {
         self.pi(json!({ "type": "tool_execution_start", "toolCallId": id, "toolName": name, "args": {} }));
     }
 
-    fn conversation<T>(&mut self, read: impl FnOnce(&Conversation) -> T) -> T {
+    pub fn conversation<T>(&mut self, read: impl FnOnce(&Conversation) -> T) -> T {
         self.store.read_with(self.cx, |store, _| read(store.conversation.as_ref().unwrap()))
     }
 
-    fn list(&mut self) -> ListState {
+    pub fn list(&mut self) -> ListState {
         self.conversation(|conversation| conversation.list.clone())
     }
 
     /// The rows in short, those of a group indented.
-    fn shown(&mut self) -> Vec<String> {
+    pub fn shown(&mut self) -> Vec<String> {
         self.conversation(|conversation| {
             let name = |row: &Row| {
                 let name = match &row.kind {
@@ -110,6 +110,7 @@ impl<'a> Live<'a> {
                     RowKind::User { .. } | RowKind::MoreOfUser { .. } => "user",
                     RowKind::Worked { .. } => "worked",
                     RowKind::Group(_) => "group",
+                    RowKind::Part { .. } => &*row.key,
                     RowKind::Files(_) => "files",
                     RowKind::Footer { .. } => "footer",
                     RowKind::Bash { .. } => "bash",
@@ -129,19 +130,19 @@ impl<'a> Live<'a> {
         })
     }
 
-    fn place_of(&mut self, name: &str) -> usize {
+    pub fn place_of(&mut self, name: &str) -> usize {
         self.shown().iter().position(|shown| shown.trim() == name).expect("the row is shown")
     }
 
     /// Where the row's top is in the window.
-    fn top_of(&mut self, name: &str) -> f32 {
+    pub fn top_of(&mut self, name: &str) -> f32 {
         let ix = self.place_of(name);
         let bounds = self.list().bounds_for_item(ix).expect("the row is in sight");
         bounds.top().into()
     }
 
     /// Clicks the line of a row.
-    fn click(&mut self, name: &str) {
+    pub fn click(&mut self, name: &str) {
         let ix = self.place_of(name);
         let row = self.list().bounds_for_item(ix).expect("the row is in sight");
         let gap = self.conversation(|conversation| conversation.row(ix).unwrap().gap);
@@ -151,7 +152,7 @@ impl<'a> Live<'a> {
     }
 
     /// Scrolls so that the row at `ix` begins `offset` above the top.
-    fn read_from(&mut self, ix: usize, offset: f32) {
+    pub fn read_from(&mut self, ix: usize, offset: f32) {
         self.list().scroll_to(ListOffset { item_ix: ix, offset_in_item: px(offset) });
         self.store.update(self.cx, |_, cx| cx.notify());
         self.settle();

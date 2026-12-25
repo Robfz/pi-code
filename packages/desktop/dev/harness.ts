@@ -12,12 +12,14 @@
  * a pending retry until an abort, then a compaction until an abort; `dev/session.jsonl`: context
  * usage, subagent cost, then a fork and a clone; `dev/composer.jsonl`: slash commands, a run that is
  * steered, queued on and stopped, new sessions; `dev/web-tools.jsonl`: web and MCP tools, every kind
- * of extension message, then a search that waits for its curator until a message is steered). Speed 0, the default, replays instantly, 1 as
- * recorded, N N× faster.
+ * of extension message, then a search that waits for its curator until a message is steered;
+ * `dev/spawn-<mode>.jsonl`: finished and failed calls of the `spawn` tool, then one that runs for some
+ * ten seconds). In a recording, `"@1200"` is the time 1.2 s after the harness started, for what is shown
+ * as time passed. Speed 0, the default, replays instantly, 1 as recorded, N N× faster.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { App, type Project } from "../../../e2e/harness/app.ts";
@@ -74,6 +76,15 @@ function recordedPrompt(fixture: string): string | null {
 /** A project whose conversation replays the recording at `fixture`. */
 function recordedProject(app: App, server: Server, fixture: string, speed: number): Project {
   const project = app.project({ kind: "history" });
+  const recording = readFileSync(fixture, "utf8");
+  if (/"@\d+"/.test(recording)) {
+    const now = Date.now();
+    fixture = join(root, `${basename(project.cwd)}.jsonl`);
+    writeFileSync(
+      fixture,
+      recording.replace(/"@(\d+)"/g, (_, ms) => String(now + Number(ms))),
+    );
+  }
   const control: Control = { fixture, speed };
   writeFileSync(controlFile(server.controlDir, project.cwd), JSON.stringify(control));
   return project;

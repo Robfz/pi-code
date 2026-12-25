@@ -6,6 +6,7 @@ mod files;
 mod footer;
 mod group;
 mod live_status;
+mod part;
 mod stop;
 mod thinking;
 mod tool;
@@ -89,6 +90,7 @@ impl Transcript {
         let step = match &row.kind {
             RowKind::Step(step) => step,
             RowKind::User { content, .. } => return named(user_message::markdown(content, &body, cx)),
+            RowKind::Part { view, .. } => return named(view.markdown().into_iter().collect()),
             _ => return Vec::new(),
         };
         let texts = match &step.kind {
@@ -204,6 +206,9 @@ impl Transcript {
                     .map(|view| entries::render(&context, view, window, cx))
                     .unwrap_or_else(|| div().into_any_element()),
             },
+            RowKind::Part { view, is_first, is_last } => {
+                part::render(&context, &**view, *is_first, *is_last, window, cx)
+            }
             RowKind::Files(stats) => files::render(stats, cx),
             RowKind::Footer { stats, shows_duration } => footer::render(&context, stats, *shows_duration, cx),
             RowKind::Bash { bash, running } => entries::bash(&context, bash, *running, cx),

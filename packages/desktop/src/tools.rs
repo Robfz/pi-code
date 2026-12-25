@@ -162,6 +162,18 @@ pub trait ToolRenderer: Sync {
         generic::body(call, body, window, cx)
     }
 
+    /// Whether the open row's body is `parts`, instead of `body` in the row itself.
+    fn has_parts(&self) -> bool {
+        false
+    }
+
+    /// The body as rows of its own, for one that can be many screens long and grows while it is read:
+    /// only what is in sight of it is drawn, and that stays in place. `is_open` says whether a part is,
+    /// by its name; closed unless the reader opened it (`Body::set_row_open`).
+    fn parts(&self, _call: &ToolCall, _is_open: &dyn Fn(&str) -> bool) -> Vec<Part> {
+        Vec::new()
+    }
+
     /// The Markdown that `body` shows with `Body::markdown`, each text under the same name. Long ones
     /// are parsed ahead, so that the row has its height when it comes into sight.
     fn markdown(&self, _call: &ToolCall, _body: &Body, _cx: &App) -> Vec<NamedText> {
@@ -176,6 +188,30 @@ pub trait ToolRenderer: Sync {
     /// Whether the call shows as a card of its own, such as a finished edit's diff, instead of a line
     /// over a body.
     fn is_card(&self, _call: &ToolCall) -> bool {
+        false
+    }
+}
+
+/// A part of a call's body that is a row of its own, in the card that all of them share.
+pub struct Part {
+    /// Unique in the body. The part stays the same row for as long as it has it.
+    pub name: String,
+    /// Changes whenever the part may have another height.
+    pub version: u64,
+    pub view: Rc<dyn PartView>,
+}
+
+/// What a part shows. The `Body` it is drawn with is the part's own.
+pub trait PartView {
+    fn render(&self, body: &Body, window: &mut Window, cx: &mut App) -> AnyElement;
+
+    /// As `ToolRenderer::markdown`.
+    fn markdown(&self) -> Option<NamedText> {
+        None
+    }
+
+    /// Whether it shows something going on, and has to be drawn every second.
+    fn ticks(&self) -> bool {
         false
     }
 }
