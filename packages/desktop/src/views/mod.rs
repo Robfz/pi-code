@@ -1,15 +1,39 @@
 //! The window's areas, each an entity that observes the store.
 
+mod agent_state;
+mod clock;
+mod dialogs;
 mod dock;
+mod extension_ui;
 mod header;
+mod linkify;
+mod live_status;
 mod sidebar;
 mod status;
 mod transcript;
 
 pub use dock::Dock;
+pub use extension_ui::{Notices, window_title};
 pub use header::Header;
 pub use sidebar::Sidebar;
 pub use transcript::Transcript;
+
+use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::{App, Div, Styled as _};
+
+/// A question to the user, in the dock.
+fn card(cx: &App) -> Div {
+    let theme = cx.theme();
+    v_flex()
+        .w_full()
+        .p_4()
+        .rounded(theme.radius_lg)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.popover)
+        .text_color(theme.popover_foreground)
+        .shadow_lg()
+}
 
 /// The last two segments of a path.
 fn folder(cwd: &str) -> String {

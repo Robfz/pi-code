@@ -4,6 +4,7 @@
 
 extern crate gpui_kit as gpui;
 
+mod ansi;
 mod app;
 mod conversation;
 mod rows;
@@ -19,8 +20,9 @@ fn main() {
     let url = option("--url").unwrap_or_else(|| "http://localhost:4180".into());
     let agent = option("--agent");
 
-    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
+    gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
+        gpui_kit::component::Theme::global_mut(cx).notification.placement = Anchor::TopCenter;
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();

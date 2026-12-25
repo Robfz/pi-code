@@ -1,0 +1,61 @@
+//! ANSI escapes in the texts of extensions.
+
+const ESC: char = '\u{1b}';
+const BEL: char = '\u{7}';
+
+/// Removes ANSI escape sequences: CSI (colours, cursor moves), OSC (links, titles) and lone
+/// two-character ones. A sequence cut short stays, as in the web client's `stripAnsi`.
+pub fn strip_ansi(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(ESC) {
+        plain.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let length = sequence_length(&rest[1..]).map_or_else(
+            || {
+                plain.push(ESC);
+                1
+            },
+            |length| 1 + length,
+        );
+        rest = &rest[length..];
+    }
+    plain + rest
+}
+
+/// The length of the escape sequence whose ESC precedes `text`, if it is complete.
+fn sequence_length(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let csi = || {
+        let parameters = bytes[1..].iter().take_while(|b| (b'0'..=b'?').contains(b)).count();
+        let intermediates = bytes[1 + parameters..].iter().take_while(|b| (b' '..=b'/').contains(b)).count();
+        let end = 1 + parameters + intermediates;
+        bytes.get(end).filter(|b| (b'@'..=b'~').contains(b)).map(|_| end + 1)
+    };
+    let osc = || {
+        let end = text.find([ESC, BEL])?;
+        if text[end..].starts_with(BEL) {
+            return Some(end + 1);
+        }
+        text[end + 1..].starts_with('\\').then_some(end + 2)
+    };
+    match bytes.first()? {
+        b'[' => csi(),
+        b']' => osc(),
+        b'@'..=b'Z' | b'\\'..=b'_' => Some(1),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_ansi;
+
+    #[test]
+    fn strips_escape_sequences() {
+        assert_eq!(strip_ansi("\u{1b}[38;2;138;190;183m🔌 MCP: 2 servers\u{1b}[39m"), "🔌 MCP: 2 servers");
+        assert_eq!(strip_ansi("\u{1b}]8;;https://a.b\u{1b}\\link\u{1b}]8;;\u{7}!"), "link!");
+        assert_eq!(strip_ansi("a\u{1b}Mb\u{1b}[?25l"), "ab");
+        assert_eq!(strip_ansi("cut \u{1b}[38;2"), "cut \u{1b}[38;2");
+    }
+}

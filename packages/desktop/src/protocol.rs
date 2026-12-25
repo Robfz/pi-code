@@ -19,12 +19,23 @@ pub struct AgentInfo {
     pub id: String,
     pub cwd: String,
     pub status: String,
+    /// While `awaiting_trust`.
+    pub trust_prompt: Option<TrustPrompt>,
+    /// Once `exited`, like `stderr_tail`.
+    pub exit_code: Option<i32>,
+    pub stderr_tail: Vec<String>,
     pub session_file: Option<String>,
     pub session_id: Option<String>,
     pub session_name: Option<String>,
     pub is_streaming: bool,
     pub attention: String,
     pub started_at: String,
+}
+
+/// The project whose resources pi asks to trust.
+#[derive(Clone, Debug, Deserialize)]
+pub struct TrustPrompt {
+    pub cwd: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
