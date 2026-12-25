@@ -1,7 +1,8 @@
 //! The window's areas, each an entity that observes the store.
 
 mod agent_state;
-mod clock;
+mod blocks;
+pub mod clock;
 mod composer;
 mod context_meter;
 mod dialogs;
@@ -10,7 +11,8 @@ mod extension_ui;
 mod header;
 mod jump_to_end;
 mod linkify;
-mod live_status;
+pub mod look;
+pub mod markdown;
 mod model_picker;
 mod project_picker;
 mod queue;
@@ -18,12 +20,15 @@ mod session_dialogs;
 mod session_list;
 mod session_menu;
 mod sidebar;
+mod step_line;
+pub mod tool_line;
 mod transcript;
 
 use gpui_kit::component::notification::Notification;
-use gpui_kit::component::{ActiveTheme as _, WindowExt as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::*;
 
+pub use blocks::{body_card, selectable};
 #[cfg(test)]
 pub use dialogs::TYPING_PAUSE;
 pub use dock::Dock;
@@ -32,11 +37,13 @@ pub use header::{HEADER_HEIGHT, Header};
 pub use jump_to_end::JumpToEnd;
 pub use project_picker::ProjectPicker;
 pub use sidebar::{SIDEBAR_WIDTH, SearchSessions, Sidebar};
+pub use step_line::{StepLine, hoverable};
 pub use transcript::Transcript;
 
-/// Centres `content` in the column that the header, the transcript and the dock share.
+/// Centres `content` in the column that the header, the transcript and the dock share. Laid out as
+/// blocks: every row of the transcript is in one, and flex boxes in each other cost the most there.
 fn column(content: impl IntoElement) -> Div {
-    h_flex().w_full().justify_center().px_6().child(div().w_full().max_w(px(688.)).min_w_0().child(content))
+    div().w_full().child(div().w_full().max_w(px(736.)).mx_auto().px_6().child(content))
 }
 
 /// A raised surface of the dock: the composer, or a question to the user.
@@ -90,6 +97,9 @@ pub mod renders {
         pub static HEADER: Cell<usize> = const { Cell::new(0) };
         pub static SIDEBAR: Cell<usize> = const { Cell::new(0) };
         pub static TRANSCRIPT: Cell<usize> = const { Cell::new(0) };
+        pub static ROWS: Cell<usize> = const { Cell::new(0) };
+        /// The seconds that the transcript waited for, to draw rows that count them.
+        pub static TICKS: Cell<usize> = const { Cell::new(0) };
     }
 
     pub fn count(view: &'static std::thread::LocalKey<Cell<usize>>) {

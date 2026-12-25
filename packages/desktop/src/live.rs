@@ -2,6 +2,7 @@
 //! same events as the server's. `tests/oracle.rs` checks every step against the TypeScript reducer.
 
 use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -45,7 +46,6 @@ pub struct Retry {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
-#[expect(clippy::large_enum_variant, reason = "a message has a handful of blocks")]
 pub enum StreamingBlock {
     Text {
         text: String,
@@ -97,12 +97,12 @@ pub enum ToolStatus {
 pub struct ToolRun {
     pub tool_name: String,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-    pub args: Option<Value>,
+    pub args: Option<Arc<Value>>,
     pub status: ToolStatus,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-    pub partial_result: Option<Value>,
+    pub partial_result: Option<Arc<Value>>,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-    pub result: Option<Value>,
+    pub result: Option<Arc<Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -319,7 +319,7 @@ impl LiveState {
                 let measured = at.zip(started_at).map(|(end, start)| end - start);
                 let run = ToolRun {
                     tool_name: tool_name.clone(),
-                    args: Some(prev.and_then(|p| p.args.clone()).unwrap_or(Value::Null)),
+                    args: Some(prev.and_then(|p| p.args.clone()).unwrap_or_default()),
                     status: if *is_error { ToolStatus::Error } else { ToolStatus::Done },
                     partial_result: None,
                     result: result.clone(),
@@ -561,16 +561,16 @@ impl LiveState {
     }
 
     /// Drops what the new entries replace: they are in the transcript now.
-    fn commit_entries(&mut self, entries: &[Entry]) {
+    fn commit_entries(&mut self, entries: &[Arc<Entry>]) {
         let mut results = HashSet::new();
         let mut commands = HashSet::new();
         for entry in entries {
             match &entry.body {
-                EntryBody::Message { message: Message::ToolResult { tool_call_id, .. } } => {
-                    results.insert(tool_call_id.as_str());
+                EntryBody::Message { message: Message::ToolResult(result) } => {
+                    results.insert(&*result.tool_call_id);
                 }
-                EntryBody::Message { message: Message::BashExecution { command, .. } } => {
-                    commands.insert(command.as_str());
+                EntryBody::Message { message: Message::BashExecution(bash) } => {
+                    commands.insert(&*bash.command);
                 }
                 _ => {}
             }

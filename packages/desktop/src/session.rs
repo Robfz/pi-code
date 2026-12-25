@@ -2,15 +2,14 @@
 //! its live state.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use crate::live::LiveState;
 use crate::protocol::{
     AgentInfo, Entry, EntryBody, GitStatus, Message, PiEvent, ServerEvent, SessionState, SessionStats,
-    Snapshot, Transcript, subagent_cost,
+    Snapshot, Transcript,
 };
-
-/// The tool that runs subagents.
-const SPAWN_TOOL: &str = "spawn";
+use crate::tool_result::{SPAWN_TOOL, subagent_cost};
 
 pub struct Session {
     pub agent: AgentInfo,
@@ -40,12 +39,10 @@ impl From<Snapshot> for Session {
 }
 
 /// `spend` plus the cost of the `spawn` results in `entries`.
-fn add_spend(spend: Option<f64>, entries: &[Entry]) -> Option<f64> {
+fn add_spend(spend: Option<f64>, entries: &[Arc<Entry>]) -> Option<f64> {
     entries.iter().fold(spend, |spend, entry| match &entry.body {
-        EntryBody::Message { message: Message::ToolResult { tool_name, details, .. } }
-            if tool_name == SPAWN_TOOL =>
-        {
-            Some(spend.unwrap_or(0.) + details.subagent_cost)
+        EntryBody::Message { message: Message::ToolResult(result) } if result.tool_name == SPAWN_TOOL => {
+            Some(spend.unwrap_or(0.) + result.payload.details().map_or(0., subagent_cost))
         }
         _ => spend,
     })
@@ -71,7 +68,7 @@ impl Session {
         match event {
             ServerEvent::EntriesAppended { entries, leaf_id } => {
                 let known: HashSet<&str> = self.transcript.entries.iter().map(|e| e.id.as_str()).collect();
-                let fresh: Vec<Entry> =
+                let fresh: Vec<Arc<Entry>> =
                     entries.into_iter().filter(|e| !known.contains(e.id.as_str())).collect();
                 applied.transcript = !fresh.is_empty() || leaf_id != self.transcript.leaf_id;
                 self.committed_spend = add_spend(self.committed_spend, &fresh);
@@ -135,8 +132,8 @@ impl Session {
     }
 
     /// Entries from the root to the leaf.
-    pub fn active_branch(&self) -> Vec<&Entry> {
-        let by_id: HashMap<&str, &Entry> =
+    pub fn active_branch(&self) -> Vec<&Arc<Entry>> {
+        let by_id: HashMap<&str, &Arc<Entry>> =
             self.transcript.entries.iter().map(|e| (e.id.as_str(), e)).collect();
         let mut seen = HashSet::new();
         let mut branch = Vec::new();

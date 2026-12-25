@@ -17,6 +17,11 @@ impl Recording {
         Self::write(&[], entries.collect())
     }
 
+    /// A session of messages as pi writes them, with nothing to run.
+    pub fn messages(messages: &[Value]) -> Self {
+        Self::write(&[], messages.iter().enumerate().map(|(ix, message)| wrap(ix, message.clone())).collect())
+    }
+
     /// A run that ends with `answer`, which is also what pi says its last answer was.
     pub fn run(answer: &str) -> Self {
         let message = |ix, role, text| entry(ix, role, text)["message"].clone();
@@ -87,6 +92,11 @@ fn entry(ix: usize, role: &str, text: &str) -> Value {
         _ => json!({ "role": role, "content": [{ "type": "text", "text": text }], "stopReason": "stop" }),
     };
     message["timestamp"] = json!(1_790_000_000_000_u64 + ix as u64);
+    wrap(ix, message)
+}
+
+/// The entry of the message at `ix`, after the one before.
+fn wrap(ix: usize, message: Value) -> Value {
     json!({
         "type": "message", "id": format!("m{ix}"), "parentId": ix.checked_sub(1).map(|ix| format!("m{ix}")),
         "timestamp": "2026-09-21T14:13:21.000Z", "message": message,

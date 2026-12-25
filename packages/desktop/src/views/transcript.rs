@@ -1,58 +1,140 @@
-//! The open conversation's rows.
+//! The open conversation's rows, each kind in its own module.
 
-use gpui_kit::base::SelectableText;
+mod answer;
+mod entries;
+mod files;
+mod footer;
+mod group;
+mod live_status;
+mod stop;
+mod thinking;
+mod tool;
+mod user_message;
+mod worked;
+
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::text::{TextView, TextViewState};
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::text::TextViewState;
 use gpui_kit::*;
-use pi_code_client::live::ToolStatus;
+use pi_code_client::turns::{StepKind, entry_view};
 
-use super::{column, text_tone};
-use crate::rows::RowKind;
+use super::clock::next_second;
+use super::column;
+use super::look::LEAD;
+use super::step_line::StepLine;
+use crate::rows::{Row, RowKind};
 use crate::store::Store;
+use crate::tools::{self, Body, NamedText};
 
 /// `TextView` parses a longer text in the background, and is empty meanwhile: in bytes.
 const LONG: usize = 4096;
 /// Long texts are parsed this many rows ahead of the viewport.
 const AHEAD: usize = 40;
 
-/// Plain text that is selected and copied as it is, along with the texts of the rows around it.
-fn selectable(id: &SharedString, text: &SharedString) -> Div {
-    div().cursor_text().child(SelectableText::new(id.clone(), text.clone()).in_paint_order())
-}
-
 pub struct Transcript {
     store: Entity<Store>,
+    /// Draws the rows again when a second has passed, while one in sight counts them.
+    tick: Option<Task<()>>,
+    /// The rows around the viewport whose long texts are held, with the version they had.
+    prepared: HashMap<SharedString, u64>,
+}
+
+/// What a row is drawn with, besides what it says.
+struct RowContext {
+    key: SharedString,
+    open: Option<bool>,
+    store: Entity<Store>,
+    body: Body,
+    /// Whether the row changes every second.
+    ticks: Cell<bool>,
+}
+
+impl RowContext {
+    /// The row's step line, which opens what is under it when there is something.
+    fn line(&self, line: StepLine) -> StepLine {
+        let Some(is_open) = self.open else { return line };
+        line.toggle(is_open, self.body.set_row_open(!is_open))
+    }
+
+    /// The line of something that goes on.
+    fn working(&self, line: StepLine, cx: &App) -> StepLine {
+        self.ticks.set(true);
+        line.working(self.body.working_since(cx))
+    }
+
+    fn is_open(&self) -> bool {
+        self.open == Some(true)
+    }
 }
 
 impl Transcript {
     pub fn new(store: Entity<Store>, cx: &mut Context<Self>) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
-        Self { store }
+        Self { store, tick: None, prepared: HashMap::new() }
     }
 
-    /// Holds the views of the long texts in the row at `ix`, brought up to them.
-    fn hold_views(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(conversation) = &self.store.read(cx).conversation else { return };
-        let texts = conversation.texts(ix).into_iter().map(|(key, text)| {
-            let view = conversation.view(&key).cloned();
-            (key, text, view)
-        });
-        for (key, text, view) in texts.collect::<Vec<_>>() {
-            let view = match view {
-                Some(view) => {
-                    view.update(cx, |view, cx| view.set_text(&text, cx));
-                    view
+    fn row(&self, ix: usize, cx: &App) -> Option<Rc<Row>> {
+        self.store.read(cx).conversation.as_ref()?.row(ix).cloned()
+    }
+
+    /// The Markdown that the row shows, by the key of its view.
+    fn markdown(&self, row: &Row, cx: &App) -> Vec<NamedText> {
+        let RowKind::Step(step) = &row.kind else { return Vec::new() };
+        let is_open = row.open == Some(true);
+        let body = Body::new(row, self.store.clone());
+        let texts = match &step.kind {
+            StepKind::Text { text, .. } => return vec![(row.key.clone(), text.clone().into())],
+            StepKind::Tool(_) => {
+                let conversation = self.store.read(cx).conversation.as_ref();
+                let Some(call) = conversation.and_then(|conversation| conversation.call(step)) else {
+                    return Vec::new();
+                };
+                let renderer = tools::renderer(&call.name);
+                if !is_open && !renderer.is_card(&call) {
+                    return Vec::new();
                 }
-                None if text.len() > LONG => {
-                    let view = cx.new(|cx| TextViewState::markdown(&text, cx));
-                    // A row out of sight is measured again too, once its text is parsed.
-                    cx.observe(&view, |_, _, cx| cx.notify()).detach();
-                    view
-                }
-                None => continue,
-            };
+                renderer.markdown(&call, &body, cx)
+            }
+            StepKind::Entry(entry) => {
+                entry_view(entry).map(|view| entries::markdown(view, is_open, &body, cx)).unwrap_or_default()
+            }
+            StepKind::Thinking(_) | StepKind::Stop(_) => return Vec::new(),
+        };
+        texts.into_iter().map(|(name, text)| (body.id(&name), text)).collect()
+    }
+
+    /// Holds the views of the long texts in the rows around the viewport that changed or came closer.
+    fn prepare(&mut self, list: &ListState, cx: &mut Context<Self>) {
+        let top = list.logical_scroll_top().item_ix;
+        let mut prepared = HashMap::with_capacity(2 * AHEAD);
+        for ix in top.saturating_sub(AHEAD)..(top + AHEAD).min(list.item_count()) {
+            let Some(row) = self.row(ix, cx) else { continue };
+            if self.prepared.get(&row.key) != Some(&row.version) {
+                self.hold_views(ix, &row, cx);
+            }
+            prepared.insert(row.key.clone(), row.version);
+        }
+        self.prepared = prepared;
+    }
+
+    /// Holds the views of the long texts in the row, brought up to them.
+    fn hold_views(&mut self, ix: usize, row: &Row, cx: &mut Context<Self>) {
+        for (key, text) in self.markdown(row, cx) {
+            let conversation = self.store.read(cx).conversation.as_ref();
+            let held = conversation.and_then(|conversation| conversation.view(&key)).cloned();
+            if let Some(view) = held {
+                view.update(cx, |view, cx| view.set_text(&text, cx));
+                continue;
+            }
+            if text.len() <= LONG {
+                continue;
+            }
+            let view = cx.new(|cx| TextViewState::markdown(&text, cx));
+            // A row out of sight is measured again too, once its text is parsed.
+            cx.observe(&view, |_, _, cx| cx.notify()).detach();
             self.store.update(cx, |store, _| {
                 if let Some(conversation) = &mut store.conversation {
                     conversation.hold_view(ix, key, view);
@@ -61,121 +143,74 @@ impl Transcript {
         }
     }
 
-    fn render_row(&self, ix: usize, cx: &App) -> AnyElement {
-        let Some(conversation) = &self.store.read(cx).conversation else { return div().into_any_element() };
-        let Some(row) = conversation.row(ix) else { return div().into_any_element() };
-        let theme = cx.theme();
-        let muted = theme.muted_foreground;
-        let texts = conversation.texts(ix).into_iter().map(|(key, text)| match conversation.view(&key) {
-            Some(view) => TextView::new(view),
-            None => TextView::markdown(key, text),
+    /// Puts the row that the conversation pinned in its place. What is above it can be new, or never
+    /// have been in sight, so it is laid out here for its height.
+    fn place_pinned(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pin = self.store.update(cx, |store, _| {
+            let conversation = store.conversation.as_mut()?;
+            Some((conversation.take_pin()?, conversation.list.clone()))
         });
-        let toggle = {
-            let (store, key) = (self.store.clone(), row.key.clone());
-            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                let key = key.clone();
-                store.update(cx, |store, cx| store.toggle(ix, key, cx));
-            }
+        let Some(((mut ix, mut above), list)) = pin else { return };
+        let width = AvailableSpace::Definite(list.viewport_bounds().size.width);
+        while above > px(0.) && ix > 0 {
+            ix -= 1;
+            let mut row = self.render_row(ix, window, cx);
+            above -= row.layout_as_root(size(width, AvailableSpace::MinContent), window, cx).height;
+        }
+        list.scroll_to(ListOffset { item_ix: ix, offset_in_item: (-above).max(px(0.)) });
+    }
+
+    fn render_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        #[cfg(test)]
+        super::renders::count(&super::renders::ROWS);
+        let Some(row) = self.row(ix, cx) else { return div().into_any_element() };
+        self.hold_views(ix, &row, cx);
+        let context = RowContext {
+            key: row.key.clone(),
+            open: row.open,
+            store: self.store.clone(),
+            body: Body::new(&row, self.store.clone()),
+            ticks: Cell::new(false),
         };
-        let expanded = conversation.is_expanded(&row.key);
-        let arrow = if expanded { "▾" } else { "▸" };
-        let summary_line = || {
-            h_flex()
-                .id(SharedString::from(format!("{}:toggle", row.key)))
-                .gap_2()
-                .text_sm()
-                .cursor_pointer()
-                .child(div().flex_none().text_color(muted).child(arrow))
-        };
-        let body = match &row.kind {
-            RowKind::User { text, images } => v_flex()
-                .p_3()
-                .rounded_lg()
-                .bg(theme.secondary)
-                .child(selectable(&row.key, text))
-                .when(*images > 0, |el| {
-                    el.child(div().text_xs().text_color(muted).child(format!("{images} image(s), not shown")))
-                })
-                .into_any_element(),
-            RowKind::Text { .. } => div().children(texts).into_any_element(),
-            RowKind::Thinking { text, live } => v_flex()
-                .gap_1()
-                .text_color(muted)
-                .child(summary_line().on_click(toggle).child(if *live { "Thinking…" } else { "Thought" }))
-                .when(expanded, |el| el.child(selectable(&row.key, text).pl_5().text_sm()))
-                .into_any_element(),
-            RowKind::Tool { name, summary, .. } => {
-                let outcome = conversation.outcome(&row.key);
-                let (label, color) = match outcome.as_ref().map(|o| o.status) {
-                    Some(ToolStatus::Running) => ("running", theme.info),
-                    Some(ToolStatus::Done) => ("", muted),
-                    Some(ToolStatus::Error) => ("failed", text_tone(theme.danger, cx)),
-                    None => ("", muted),
-                };
-                let duration = outcome.as_ref().and_then(|o| o.duration_ms).filter(|ms| *ms >= 1000.);
-                v_flex()
-                    .gap_1()
-                    .child(
-                        summary_line()
-                            .on_click(toggle)
-                            .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(name.clone()))
-                            .child(
-                                div()
-                                    .min_w_0()
-                                    .truncate()
-                                    .font_family(theme.mono_font_family.clone())
-                                    .text_color(muted)
-                                    .child(summary.clone()),
-                            )
-                            .child(div().flex_none().text_color(color).child(label))
-                            .children(duration.map(|ms| {
-                                div()
-                                    .flex_none()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(format!("{:.1}s", ms / 1000.))
-                            })),
-                    )
-                    .when(expanded, |el| {
-                        let images = outcome.as_ref().map_or(0, |o| o.images);
-                        el.children(texts).when(images > 0, |el| {
-                            el.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(muted)
-                                    .child(format!("{images} image(s), not shown")),
-                            )
-                        })
-                    })
-                    .into_any_element()
+        let content = match &row.kind {
+            RowKind::User { content, pending } => {
+                user_message::render(&context, content, *pending, window, cx)
             }
-            RowKind::Bash { command, failed, .. } => v_flex()
-                .gap_1()
-                .child(
-                    div()
-                        .text_sm()
-                        .font_family(theme.mono_font_family.clone())
-                        .when(*failed, |el| el.text_color(text_tone(theme.danger, cx)))
-                        .child(format!("$ {command}")),
-                )
-                .children(texts)
-                .into_any_element(),
-            RowKind::Error { text } => selectable(&row.key, text)
-                .text_sm()
-                .text_color(text_tone(theme.danger, cx))
-                .into_any_element(),
-            RowKind::Note { text } => {
-                selectable(&row.key, text).text_xs().text_color(muted).into_any_element()
-            }
+            RowKind::Worked { duration_ms } => worked::render(&context, *duration_ms, cx),
+            RowKind::Group(steps) => group::render(&context, steps, cx),
+            RowKind::Step(step) => match &step.kind {
+                StepKind::Text { text, .. } => answer::render(&context, text, cx),
+                StepKind::Thinking(thinking) => thinking::render(&context, thinking, cx),
+                StepKind::Tool(_) => tool::render(&context, step, window, cx),
+                StepKind::Stop(stop) => stop::render(&context, stop, cx),
+                StepKind::Entry(entry) => entry_view(entry)
+                    .map(|view| entries::render(&context, view, window, cx))
+                    .unwrap_or_else(|| div().into_any_element()),
+            },
+            RowKind::Files(stats) => files::render(stats, cx),
+            RowKind::Footer { stats, shows_duration } => footer::render(&context, stats, *shows_duration, cx),
+            RowKind::Bash { bash, running } => entries::bash(&context, bash, *running, cx),
+            RowKind::LiveStatus => live_status::render(&context, cx),
+            RowKind::RunError(error) => stop::error(&context, error, cx),
         };
-        column(body).py_1p5().into_any_element()
+        if context.ticks.get() && self.tick.is_none() {
+            #[cfg(test)]
+            super::renders::count(&super::renders::TICKS);
+            self.tick = Some(next_second(context.body.working_since(cx), cx));
+        }
+        column(if row.indented { div().pl(LEAD).child(content).into_any_element() } else { content })
+            .pt(row.gap)
+            .into_any_element()
     }
 }
 
 impl Render for Transcript {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         super::renders::count(&super::renders::TRANSCRIPT);
+        // The rows drawn below ask for the next one.
+        self.tick = None;
+        self.place_pinned(window, cx);
         let this = cx.entity();
         let area = div().size_full().on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| {
             let delta = event.delta.pixel_delta(window.line_height()).y;
@@ -188,17 +223,14 @@ impl Render for Transcript {
         self.store.update(cx, |store, _| {
             if let Some(conversation) = &mut store.conversation {
                 conversation.release_far_views();
+                conversation.release_unused();
             }
         });
         let Some(conversation) = &self.store.read(cx).conversation else { return area };
         let list_state = conversation.list.clone();
-        let top = list_state.logical_scroll_top().item_ix;
-        for ix in top.saturating_sub(AHEAD)..(top + AHEAD).min(list_state.item_count()) {
-            self.hold_views(ix, cx);
-        }
-        let rows = list(list_state.clone(), move |ix, _, cx| {
-            this.update(cx, |this, cx| this.hold_views(ix, cx));
-            this.read(cx).render_row(ix, cx)
+        self.prepare(&list_state, cx);
+        let rows = list(list_state.clone(), move |ix, window, cx| {
+            this.update(cx, |this, cx| this.render_row(ix, window, cx))
         });
         area.vertical_scrollbar(&list_state).child(rows.size_full())
     }

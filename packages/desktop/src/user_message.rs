@@ -1,6 +1,8 @@
 //! What a prompt's text holds besides what the user typed: a port of `packages/protocol`'s
 //! `user-message.ts` and of the blocks it reads. Lengths in the blocks are in UTF-16 units.
 
+use std::sync::Arc;
+
 use crate::protocol::{Entry, EntryBody, Message};
 
 const SKILL_CLOSE: &str = "\n</skill>";
@@ -113,11 +115,11 @@ fn split_pr(text: &str) -> Option<(String, &str)> {
 /// What the user typed on `branch`, newest first: prompts without their blocks (an expanded skill as
 /// its command) and bash commands. Leaves out blank prompts, those led by pull request blocks, which
 /// the user didn't type, and repeats of the one before.
-pub fn prompt_history(branch: &[&Entry]) -> Vec<String> {
+pub fn prompt_history(branch: &[&Arc<Entry>]) -> Vec<String> {
     let mut history: Vec<String> = Vec::new();
     for entry in branch.iter().rev() {
         let typed = match &entry.body {
-            EntryBody::Message { message: Message::User { content } } => {
+            EntryBody::Message { message: Message::User { content, .. } } => {
                 let text = content.text();
                 let message = UserMessage::split(&text);
                 let body = message.body.trim();
@@ -127,8 +129,8 @@ pub fn prompt_history(branch: &[&Entry]) -> Vec<String> {
                     None => body.to_owned(),
                 }
             }
-            EntryBody::Message { message: Message::BashExecution { command, exclude_from_context, .. } } => {
-                format!("{}{command}", if *exclude_from_context { "!!" } else { "!" })
+            EntryBody::Message { message: Message::BashExecution(bash) } => {
+                format!("{}{}", if bash.exclude_from_context { "!!" } else { "!" }, bash.command)
             }
             _ => continue,
         };
@@ -190,7 +192,7 @@ mod tests {
     }
 
     fn history(messages: &[Value]) -> Vec<String> {
-        let entries: Vec<Entry> = messages
+        let entries: Vec<Arc<Entry>> = messages
             .iter()
             .map(|message| {
                 serde_json::from_value(json!({ "id": "e", "type": "message", "message": message })).unwrap()

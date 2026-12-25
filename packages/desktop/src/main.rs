@@ -23,6 +23,7 @@ mod rows;
 mod session_actions;
 mod slash;
 mod store;
+mod tools;
 mod views;
 
 use std::path::PathBuf;

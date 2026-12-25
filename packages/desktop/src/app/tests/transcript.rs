@@ -7,11 +7,11 @@ use super::recording::Recording;
 use super::*;
 use crate::views::renders::{HEADER, SIDEBAR, TRANSCRIPT};
 
-/// The text shown of the block in the last row.
+/// What is shown of the last text.
 fn last_text(store: &Entity<Store>, cx: &mut VisualTestContext) -> Option<String> {
     store.read_with(cx, |store, cx| {
         let conversation = store.conversation.as_ref()?;
-        let row = conversation.row(conversation.list.item_count().checked_sub(1)?)?;
+        let row = rows(conversation).rfind(is_text)?;
         Some(conversation.view(&row.key)?.read(cx).rendered_text().as_str().to_owned())
     })
 }
@@ -29,12 +29,9 @@ fn the_end_of_an_answer_that_arrives_with_its_commit_is_shown(cx: &mut TestAppCo
     // The rest is one batch.
     harness.wait_for(id, |s| !s.agent.is_streaming);
     run_until(&store, cx, |store| !is_running(store));
-    let RowKind::Text { text } = store.read_with(cx, |store, _| {
-        let conversation = store.conversation.as_ref().unwrap();
-        conversation.row(conversation.list.item_count() - 1).unwrap().kind.clone()
-    }) else {
-        panic!("not the answer")
-    };
+    let stats = store
+        .read_with(cx, |store, _| store.conversation.as_ref().unwrap().turns().last().unwrap().stats(""));
+    let text = stats.final_text.unwrap();
     let last_words = text.trim_end().rsplit('\n').next().unwrap();
     let shown = last_text(&store, cx).unwrap();
     assert!(shown.trim_end().ends_with(last_words), "{shown}");
@@ -52,7 +49,7 @@ fn long_session() -> Recording {
 }
 
 /// The first row whose top is in sight, and where that is.
-fn row_in_sight(store: &Entity<Store>, cx: &mut VisualTestContext) -> Option<(usize, f32)> {
+pub fn row_in_sight(store: &Entity<Store>, cx: &mut VisualTestContext) -> Option<(usize, f32)> {
     store.read_with(cx, |store, _| {
         let list = &store.conversation.as_ref().unwrap().list;
         let area = list.viewport_bounds();
@@ -71,14 +68,14 @@ fn heights(store: &Entity<Store>, cx: &mut VisualTestContext) -> Vec<Option<f32>
 }
 
 /// Scrolls the transcript up by `distance` with the wheel, or down.
-fn scroll(window: &mut Window, cx: &mut App, distance: f32) {
+pub fn scroll(window: &mut Window, cx: &mut App, distance: f32) {
     let (position, delta) = (point(px(700.), px(300.)), point(px(0.), px(distance)));
     let event = ScrollEvent { position, delta: ScrollDelta::Pixels(delta), ..Default::default() };
     window.dispatch_event(gpui_kit::PlatformInput::Scroll(event), cx);
 }
 
 /// Draws a frame, before anything in the background gets on.
-fn draw(cx: &mut VisualTestContext) {
+pub fn draw(cx: &mut VisualTestContext) {
     cx.update(|window, cx| window.render_frame(cx));
 }
 
@@ -114,7 +111,7 @@ fn what_is_read_stays_in_place_while_long_texts_come_into_sight(cx: &mut TestApp
 }
 
 /// Scrolls the row at `ix` to the top.
-fn jump(store: &Entity<Store>, cx: &mut VisualTestContext, ix: usize) {
+pub fn jump(store: &Entity<Store>, cx: &mut VisualTestContext, ix: usize) {
     store.update(cx, |store, cx| {
         let list = &store.conversation.as_ref().unwrap().list;
         list.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(0.) });
@@ -157,13 +154,14 @@ fn long_texts_are_parsed_ahead_and_released_when_far(cx: &mut TestAppContext) {
         store.read_with(cx, |store, _| {
             let conversation = store.conversation.as_ref().unwrap();
             let is_held = |ix: &usize| conversation.view(&conversation.row(*ix).unwrap().key).is_some();
-            (0..300).filter(is_held).collect::<Vec<_>>()
+            (0..conversation.list.item_count()).filter(is_held).collect::<Vec<_>>()
         })
     };
     jump(&store, cx, 1);
-    assert_eq!(held(cx), [0, 20], "out of sight, on both sides");
-    jump(&store, cx, 299);
-    assert_eq!(held(cx), [299]);
+    // The first has a footer under it.
+    assert_eq!(held(cx), [0, 21], "out of sight, on both sides");
+    jump(&store, cx, 301);
+    assert_eq!(held(cx), [301]);
 }
 
 #[gpui::test]
@@ -200,6 +198,28 @@ fn a_streamed_answer_renders_only_the_transcript(cx: &mut TestAppContext) {
     run_until(&store, cx, |store| attention(store, other) == "finished");
     assert!(SIDEBAR.get() > before.0);
     assert_eq!(TRANSCRIPT.get(), before.1);
+}
+
+#[gpui::test]
+fn the_rows_are_in_the_composers_column(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["tool-storm"]);
+    let id = harness.conversations[0].id();
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, id);
+    send_prompt(&store, cx, id);
+    run_until(&store, cx, |store| !is_running(store) && attention(store, id) != "none");
+    for (width, column) in [(1200., 688.), (800., 472.)] {
+        cx.simulate_resize(size(px(width), px(800.)));
+        draw(cx);
+        let key = store.read_with(cx, |store, _| {
+            let is_work = |row: &&Row| matches!(row.kind, RowKind::Worked { .. });
+            rows(store.conversation.as_ref().unwrap()).find(is_work).unwrap().key.clone()
+        });
+        let (line, input) =
+            cx.update(|window, _| (window.find(key).bounds(), window.find_by_label("Message").bounds()));
+        assert_eq!(line.size.width, px(column));
+        assert!(line.left() < input.left() && line.right() > input.right(), "{line:?} {input:?}");
+    }
 }
 
 const JUMP: &str = "Jump to latest";

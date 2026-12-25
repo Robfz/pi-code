@@ -107,7 +107,7 @@ fn error(session: &Session) -> Option<String> {
 fn answer(session: &Session) -> Option<String> {
     let blocks = &last_assistant(session)?.content.0;
     let texts = blocks.iter().filter_map(|block| match block {
-        Block::Text { text } => Some(text.as_str()),
+        Block::Text { text } => Some(&**text),
         _ => None,
     });
     Some(texts.collect::<Vec<_>>().join(" "))

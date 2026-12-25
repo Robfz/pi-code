@@ -7,10 +7,12 @@ use gpui_kit::base::Root;
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
 use gpui_kit::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use pi_code_client::api::Api;
+use pi_code_client::turns::{Step, StepKind};
 
 use super::PiCode;
+use crate::conversation::Conversation;
 use crate::place::Place;
-use crate::rows::RowKind;
+use crate::rows::{Row, RowKind};
 use crate::store::Store;
 use harness::Harness;
 
@@ -28,6 +30,7 @@ mod selection;
 mod session;
 mod sessions;
 mod transcript;
+mod turns;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -112,6 +115,15 @@ fn draft_text(store: &Entity<Store>, cx: &mut VisualTestContext) -> String {
     })
 }
 
+/// The rows of the open conversation.
+fn rows(conversation: &Conversation) -> impl DoubleEndedIterator<Item = &Row> {
+    (0..conversation.list.item_count()).map(|ix| &**conversation.row(ix).expect("a row per item"))
+}
+
+fn is_text(row: &&Row) -> bool {
+    matches!(&row.kind, RowKind::Step(Step { kind: StepKind::Text { .. }, .. }))
+}
+
 fn is_running(store: &Store) -> bool {
     store.session().is_some_and(|session| session.live.run.active)
 }
@@ -174,10 +186,7 @@ fn a_streamed_block_keeps_its_view_when_committed(cx: &mut TestAppContext) {
 
     let answer = |store: &Store| {
         let conversation = store.conversation.as_ref()?;
-        let mut rows =
-            (0..conversation.list.item_count()).map(|ix| conversation.row(ix).expect("a row per item"));
-        let row = rows.next_back().filter(|row| matches!(row.kind, RowKind::Text { .. }))?;
-        Some(conversation.view(&row.key)?.entity_id())
+        Some(conversation.view(&rows(conversation).rfind(is_text)?.key)?.entity_id())
     };
     run_until(&store, cx, |store| {
         store.session().unwrap().live.streaming.is_some() && answer(store).is_some()
@@ -188,6 +197,6 @@ fn a_streamed_block_keeps_its_view_when_committed(cx: &mut TestAppContext) {
         assert!(store.session().unwrap().live.streaming.is_none());
         assert_eq!(answer(store), streaming);
         let conversation = store.conversation.as_ref().unwrap();
-        assert!(conversation.row(conversation.list.item_count()).is_none(), "an item per row");
+        assert_eq!(rows(conversation).count(), conversation.list.item_count());
     });
 }

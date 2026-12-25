@@ -1,6 +1,7 @@
 //! Going back to a conversation: it is as it was left, and catches up.
 
 use std::fs;
+use std::sync::Arc;
 
 use futures_lite::future::block_on;
 use gpui_kit::{ListOffset, px};
@@ -18,7 +19,7 @@ fn is_up_to_date(store: &Entity<Store>, cx: &mut VisualTestContext, harness: &Ha
     let server = harness.snapshot(&id);
     store.read_with(cx, |store, _| {
         let session = store.session().expect("shown all along");
-        let ids = |entries: &[Entry]| entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>();
+        let ids = |entries: &[Arc<Entry>]| entries.iter().map(|entry| entry.id.clone()).collect::<Vec<_>>();
         !store.is_behind()
             && session.seq == server.seq
             && ids(&session.transcript.entries) == ids(&server.transcript.entries)
@@ -57,17 +58,17 @@ fn a_conversation_left_is_shown_at_once_and_catches_up(cx: &mut TestAppContext) 
     // Where it was read, and what was expanded.
     let key = store.update(cx, |store, cx| {
         let conversation = store.conversation.as_ref().unwrap();
-        let is_tool = |ix: &usize| matches!(conversation.row(*ix).unwrap().kind, RowKind::Tool { .. });
-        let ix = (0..conversation.list.item_count()).find(is_tool).unwrap();
-        let key = conversation.row(ix).unwrap().key.clone();
-        conversation.list.scroll_to(ListOffset { item_ix: ix, offset_in_item: px(3.) });
-        store.toggle(ix, key.clone(), cx);
+        let is_work = |row: &&Row| matches!(row.kind, RowKind::Worked { .. });
+        let key = rows(conversation).find(is_work).unwrap().key.clone();
+        store.set_open(&key, key.clone(), true, cx);
+        let list = &store.conversation.as_ref().unwrap().list;
+        list.scroll_to(ListOffset { item_ix: 4, offset_in_item: px(3.) });
         key
     });
     let place = |store: &Store| {
         let conversation = store.conversation.as_ref().unwrap();
         let top = conversation.list.logical_scroll_top();
-        (top.item_ix, top.offset_in_item, conversation.is_expanded(&key))
+        (top.item_ix, top.offset_in_item, conversation.is_open(&key, false))
     };
     wait(cx, |_| true);
     let left = store.read_with(cx, |store, _| place(store));
@@ -145,11 +146,11 @@ fn a_snapshot_of_the_conversation_just_left_changes_nothing(cx: &mut TestAppCont
     select(&store, cx, first);
     proxy.garble_snapshots(true);
     store.update(cx, |store, cx| store.select(second.to_owned(), cx));
-    // Asked for, and not applied: the app doesn't run meanwhile.
+    // Left before it is asked for, it never is.
     let start = Instant::now();
     while proxy.snapshots() < 2 {
         assert!(start.elapsed() < TIMEOUT, "timed out");
-        thread::sleep(Duration::from_millis(5));
+        thread::sleep(Duration::from_millis(1));
     }
     go_back(&store, cx, first);
     wait(cx, |cx| is_up_to_date(&store, cx, &harness));

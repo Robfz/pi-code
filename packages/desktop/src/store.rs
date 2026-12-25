@@ -177,7 +177,10 @@ impl Store {
     fn leave(&mut self) {
         // The snapshot on its way is of the conversation being left.
         self.client.cancel_snapshot();
-        self.recent.extend(self.conversation.take().filter(|c| c.session.is_some()));
+        if let Some(mut conversation) = self.conversation.take().filter(|c| c.session.is_some()) {
+            conversation.release_kept();
+            self.recent.push(conversation);
+        }
     }
 
     fn reopen(&mut self, ix: usize) {
@@ -205,10 +208,10 @@ impl Store {
         self.refetch();
     }
 
-    /// Expands or collapses the open conversation's row `key`, at `ix`.
-    pub fn toggle(&mut self, ix: usize, key: SharedString, cx: &mut Context<Self>) {
+    /// Opens or closes what is under `key` in the row `row` of the open conversation.
+    pub fn set_open(&mut self, row: &SharedString, key: SharedString, open: bool, cx: &mut Context<Self>) {
         if let Some(conversation) = &mut self.conversation {
-            conversation.toggle(ix, key);
+            conversation.set_open(row, key, open, cx);
             cx.notify();
         }
     }
