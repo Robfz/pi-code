@@ -11,6 +11,7 @@ use super::{Layout, LineSelection, Lines, Side};
 
 thread_local! {
     static DRAWN: RefCell<HashMap<SharedString, Area>> = RefCell::default();
+    static MARKED: RefCell<HashMap<SharedString, Option<LineSelection>>> = RefCell::default();
 }
 
 pub(super) fn drawn(
@@ -19,7 +20,9 @@ pub(super) fn drawn(
     layout: &Rc<Layout>,
     bounds: Bounds<Pixels>,
     sight: Bounds<Pixels>,
+    marked: Option<LineSelection>,
 ) {
+    MARKED.with_borrow_mut(|all| all.insert(id.clone(), marked));
     let area = Area { lines: lines.clone(), layout: layout.clone(), bounds, sight };
     DRAWN.with_borrow_mut(|drawn| drawn.insert(id.clone(), area));
 }
@@ -44,6 +47,11 @@ pub fn text(id: &str, side: Side, line: u32) -> Option<Point<Pixels>> {
 /// The lines picked last.
 pub fn picked(id: &str) -> Option<LineSelection> {
     find(id, |area| area.lines.picked.get())
+}
+
+/// The lines marked in the view with this id.
+pub fn marked(id: &str) -> Option<LineSelection> {
+    MARKED.with_borrow(|marked| marked.get(id).copied().flatten())
 }
 
 fn find<T>(id: &str, read: impl Fn(&Area) -> Option<T>) -> Option<T> {

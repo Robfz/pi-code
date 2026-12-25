@@ -47,6 +47,9 @@ trait TabView: Render + Sized {
         self.reload(window, cx);
     }
 
+    /// Gives the focus to what is typed in, if there is anything. Called when the user picks the tab.
+    fn focus(&mut self, _: &mut Window, _: &mut Context<Self>) {}
+
     /// Whether it is reading what it shows. The tab notifies when that changes, which draws the header too.
     fn is_busy(&self) -> bool;
 }
@@ -61,18 +64,20 @@ struct OpenTab {
     is_stale: bool,
     reload: Action,
     refresh: Action,
+    focus: Action,
     is_busy: Box<dyn Fn(&App) -> bool>,
 }
 
 impl OpenTab {
     fn new<T: TabView>(tab: Tab, view: Entity<T>) -> Self {
-        let [reload, refresh, busy] = [view.clone(), view.clone(), view.clone()];
+        let [reload, refresh, focus, busy] = [view.clone(), view.clone(), view.clone(), view.clone()];
         Self {
             tab,
             view: view.into(),
             is_stale: true,
             reload: Box::new(move |window, cx| reload.update(cx, |tab, cx| tab.reload(window, cx))),
             refresh: Box::new(move |window, cx| refresh.update(cx, |tab, cx| tab.refresh(window, cx))),
+            focus: Box::new(move |window, cx| focus.update(cx, |tab, cx| tab.focus(window, cx))),
             is_busy: Box::new(move |cx| busy.read(cx).is_busy()),
         }
     }
@@ -173,7 +178,7 @@ impl ReviewPane {
         let ix = match self.tabs.iter().position(|open| open.tab == tab) {
             Some(ix) => ix,
             None => {
-                let Some(open) = self.make(agent, tab, cx) else { return };
+                let Some(open) = self.make(agent, tab, window, cx) else { return };
                 self.tabs.push(open);
                 self.tabs.len() - 1
             }
@@ -184,11 +189,11 @@ impl ReviewPane {
     }
 
     /// None for a pull request that is being opened.
-    fn make(&self, agent: &str, tab: Tab, cx: &mut Context<Self>) -> Option<OpenTab> {
+    fn make(&self, agent: &str, tab: Tab, window: &mut Window, cx: &mut Context<Self>) -> Option<OpenTab> {
         let (store, agent) = (self.store.clone(), agent.to_owned());
         Some(match tab {
             Tab::Changes => OpenTab::new(tab, cx.new(|cx| Changes::new(store, agent, cx))),
-            Tab::Files => OpenTab::new(tab, cx.new(|cx| Files::new(store, agent, cx))),
+            Tab::Files => OpenTab::new(tab, cx.new(|cx| Files::new(store, agent, window, cx))),
             Tab::Pr(number) => {
                 store.read(cx).open_prs().iter().find(|pr| pr.number == number)?;
                 OpenTab::new(tab, cx.new(|cx| PrTab::new(store, agent, number, cx)))
@@ -196,9 +201,14 @@ impl ReviewPane {
         })
     }
 
-    fn set_tab(&self, tab: Tab, cx: &mut Context<Self>) {
-        if let Some(agent) = &self.agent {
-            self.review.update(cx, |review, cx| review.set_tab(agent, tab, cx));
+    /// Shows the tab that the user picked, with the focus in it if it is typed in.
+    fn pick_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(agent) = &self.agent else { return };
+        self.review.update(cx, |review, cx| review.set_tab(agent, tab, cx));
+        // The tab is made here if it is shown for the first time.
+        self.sync(window, cx);
+        if let Some(open) = self.tabs.iter().find(|open| open.tab == tab) {
+            (open.focus)(window, cx);
         }
     }
 
@@ -234,7 +244,7 @@ impl ReviewPane {
             .h(TAB)
             .rounded_full()
             .text_size(META)
-            .on_click(cx.listener(move |this, _, _, cx| this.set_tab(tab, cx)));
+            .on_click(cx.listener(move |this, _, window, cx| this.pick_tab(tab, window, cx)));
         let (label, is_off) = match tab {
             Tab::Changes => ("Changes", !self.in_repository(cx)),
             Tab::Files => ("Files", false),
