@@ -10,6 +10,7 @@ pub mod patch;
 pub mod paths;
 pub mod protocol;
 pub mod session;
+pub mod subagents;
 pub mod tool_result;
 pub mod turns;
 pub mod user_message;

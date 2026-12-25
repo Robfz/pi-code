@@ -22,7 +22,9 @@ pub fn render(row: &RowContext, step: &Step, window: &mut Window, cx: &mut App) 
         row.ticks.set(true);
     }
     let line = row.line(tool_line(row.key.clone(), &call, &row.body, window, cx));
-    let under = if row.is_open() {
+    let under = if row.is_open() && renderer.has_parts() {
+        None
+    } else if row.is_open() {
         Some(div().pb_2().child(renderer.body(&call, &row.body, window, cx)))
     } else {
         call.curator_url.as_ref().and_then(|url| review(row, url))

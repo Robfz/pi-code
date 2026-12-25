@@ -38,7 +38,7 @@ pub use header::{HEADER_HEIGHT, Header};
 pub use jump_to_end::JumpToEnd;
 pub use project_picker::ProjectPicker;
 pub use sidebar::{SIDEBAR_WIDTH, SearchSessions, Sidebar};
-pub use step_line::{StepLine, hoverable};
+pub use step_line::{StepLine, hoverable, working_dots};
 pub use transcript::Transcript;
 
 /// Centres `content` in the column that the header, the transcript and the dock share. Laid out as

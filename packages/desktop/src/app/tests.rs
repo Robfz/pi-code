@@ -30,6 +30,7 @@ mod recent;
 mod selection;
 mod session;
 mod sessions;
+mod subagents;
 mod transcript;
 mod turns;
 

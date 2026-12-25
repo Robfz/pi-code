@@ -14,9 +14,10 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use serde::{Deserialize, Deserializer};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::protocol::Content;
+use crate::subagents::Spawned;
 
 /// The tool that runs subagents.
 pub const SPAWN_TOOL: &str = "spawn";
@@ -29,31 +30,8 @@ fn fields(tool: &str) -> &'static [&'static str] {
     match tool {
         "bash" => &["truncation.truncated", "fullOutputPath"],
         "edit" => &["patch"],
-        // `messages` is cut down by `agent_messages`.
-        SPAWN_TOOL => &[
-            "mode",
-            "name",
-            "status",
-            "error",
-            "startedAt",
-            "endedAt",
-            "phases",
-            "agents",
-            "spawned",
-            "logs",
-            "results.agent",
-            "results.agentSource",
-            "results.task",
-            "results.step",
-            "results.exitCode",
-            "results.stopReason",
-            "results.errorMessage",
-            "results.stderr",
-            "results.durationMs",
-            "results.model",
-            "results.usage",
-            "results.messages",
-        ],
+        // The rest is `ToolPayload::spawned`.
+        SPAWN_TOOL => &["results.usage.cost"],
         "web_search" => &[
             "error",
             "phase",
@@ -113,54 +91,14 @@ fn pick(value: &Value, paths: &[&str]) -> Value {
                     rest => rest.strip_prefix('.'),
                 });
                 let under: Vec<&str> = under.collect();
-                match key.as_str() {
-                    _ if under.is_empty() => continue,
-                    "messages" => picked.insert(key.clone(), agent_messages(value)),
-                    _ => picked.insert(key.clone(), pick(value, &under)),
-                };
+                if !under.is_empty() {
+                    picked.insert(key.clone(), pick(value, &under));
+                }
             }
             Value::Object(picked)
         }
         _ => Value::Null,
     }
-}
-
-/// What is shown of a subagent's conversation: its calls, how they went, and its last text. It has all
-/// that the agent read and thought, sent again whole with every update.
-fn agent_messages(messages: &Value) -> Value {
-    fn parts(message: &Value) -> &[Value] {
-        message["content"].as_array().map(Vec::as_slice).unwrap_or_default()
-    }
-    let messages = messages.as_array().map(Vec::as_slice).unwrap_or_default();
-    let is_text =
-        |part: &&Value| part["type"] == "text" && part["text"].as_str().is_some_and(|text| !text.is_empty());
-    let is_last_text = {
-        let answers = messages.iter().filter(|message| message["role"] == "assistant");
-        let last = answers.flat_map(parts).rfind(is_text);
-        move |part: &Value| last.is_some_and(|last| std::ptr::eq(last, part))
-    };
-    let shown = messages.iter().filter_map(|message| match message["role"].as_str()? {
-        "assistant" => {
-            let is_shown = |part: &&Value| part["type"] == "toolCall" || is_last_text(part);
-            let content: Vec<&Value> = parts(message).iter().filter(is_shown).collect();
-            (!content.is_empty()).then(|| json!({ "role": "assistant", "content": content }))
-        }
-        "toolResult" => {
-            let tool = message["toolName"].as_str().unwrap_or_default();
-            let mut result = pick(message, &["role", "toolCallId", "isError"]);
-            // A line says why its call failed, or how much was found.
-            if message["isError"] == true || ["grep", "find", "ls"].contains(&tool) {
-                let texts: Vec<&Value> = parts(message).iter().filter(is_text).collect();
-                result["content"] = json!(texts);
-            }
-            if let Some(details) = details(tool, &message["details"]) {
-                result["details"] = details;
-            }
-            Some(result)
-        }
-        _ => None,
-    });
-    shown.collect()
 }
 
 /// What is kept of the `details` of a tool's result.
@@ -179,11 +117,14 @@ pub(crate) fn custom_details(custom_type: &str, details: &Value) -> Value {
 pub struct ToolPayload {
     pub content: Content,
     details: Option<Value>,
+    /// Of `spawn`, its agents.
+    pub spawned: Option<Spawned>,
 }
 
 impl ToolPayload {
     pub fn new(tool: &str, content: Content, details: &Value) -> Self {
-        Self { content, details: self::details(tool, details) }
+        let spawned = if tool == SPAWN_TOOL { Spawned::read(details) } else { None };
+        Self { content, details: self::details(tool, details), spawned }
     }
 
     /// From the result or partial result of a running call: `{ content, details }`.
@@ -265,39 +206,17 @@ mod tests {
     }
 
     #[test]
-    fn a_subagents_conversation_is_kept_as_its_calls_and_its_last_text() {
-        let text = |text: &str| json!({ "type": "text", "text": text });
-        let call =
-            |id: &str| json!({ "type": "toolCall", "id": id, "name": "read", "arguments": { "path": id } });
-        let result = |id: &str, tool: &str, is_error: bool, details: Value| {
-            json!({ "role": "toolResult", "toolCallId": id, "toolName": tool, "isError": is_error,
-                "content": [text("out"), { "type": "image", "data": "AQID" }], "details": details })
-        };
-        let messages = json!([
-            { "role": "user", "content": [text("The task")] },
-            { "role": "assistant", "usage": {}, "content": [
-                { "type": "thinking", "thinking": "Hm" }, text("Reading."), call("a"), call("b") ] },
-            result("a", "read", false, Value::Null),
-            result("b", "read", true, Value::Null),
-            result("c", "grep", false, Value::Null),
-            result("d", "edit", false, json!({ "patch": "+a", "diff": "+a" })),
-            { "role": "assistant", "content": [text("Done.")] },
-            { "role": "assistant", "content": [text("")] },
-        ]);
-        let details = json!({ "mode": "single", "agentScope": "user",
-            "results": [{ "agent": "scout", "usage": { "cost": 0.5 }, "messages": messages }] });
-        let kept = json!([
-            { "role": "assistant", "content": [call("a"), call("b")] },
-            { "role": "toolResult", "toolCallId": "a", "isError": false },
-            { "role": "toolResult", "toolCallId": "b", "isError": true, "content": [text("out")] },
-            { "role": "toolResult", "toolCallId": "c", "isError": false, "content": [text("out")] },
-            { "role": "toolResult", "toolCallId": "d", "isError": false, "details": { "patch": "+a" } },
-            { "role": "assistant", "content": [text("Done.")] },
-        ]);
-        let payload = payload("spawn", &details);
-        let details = payload.details().unwrap();
-        assert_eq!(details["results"][0]["messages"], kept);
-        assert_eq!((details.get("agentScope"), subagent_cost(details)), (None, 0.5));
+    fn subagents_are_read_and_cost_what_their_results_say() {
+        let results = json!([{ "usage": { "cost": 0.5, "turns": 1 } }, { "usage": { "cost": "1" } }, {}]);
+        let spawn = payload("spawn", &json!({ "mode": "parallel", "results": results }));
+        assert_eq!(spawn.spawned.as_ref().map(Spawned::agent_count), Some(3));
+        assert_eq!(spawn.details().map(subagent_cost), Some(0.5));
+        // Whatever the mode.
+        let unknown = payload("spawn", &json!({ "results": results }));
+        assert!(unknown.spawned.is_none());
+        assert_eq!(unknown.details().map(subagent_cost), Some(0.5));
+        assert_eq!(subagent_cost(&json!({ "results": "x" })), 0.);
+        assert!(payload("other", &json!({ "mode": "parallel", "results": results })).spawned.is_none());
     }
 
     #[test]

@@ -6,6 +6,7 @@ mod files;
 mod footer;
 mod group;
 mod live_status;
+mod part;
 mod stop;
 mod thinking;
 mod tool;
@@ -82,9 +83,15 @@ impl Transcript {
 
     /// The Markdown that the row shows, by the key of its view.
     fn markdown(&self, row: &Row, cx: &App) -> Vec<NamedText> {
-        let RowKind::Step(step) = &row.kind else { return Vec::new() };
-        let is_open = row.open == Some(true);
         let body = Body::new(row, self.store.clone());
+        let step = match &row.kind {
+            RowKind::Step(step) => step,
+            RowKind::Part { view, .. } => {
+                return view.markdown().into_iter().map(|(name, text)| (body.id(&name), text)).collect();
+            }
+            _ => return Vec::new(),
+        };
+        let is_open = row.open == Some(true);
         let texts = match &step.kind {
             StepKind::Text { text, .. } => return vec![(row.key.clone(), text.clone().into())],
             StepKind::Tool(_) => {
@@ -187,6 +194,9 @@ impl Transcript {
                     .map(|view| entries::render(&context, view, window, cx))
                     .unwrap_or_else(|| div().into_any_element()),
             },
+            RowKind::Part { view, is_first, is_last } => {
+                part::render(&context, &**view, *is_first, *is_last, window, cx)
+            }
             RowKind::Files(stats) => files::render(stats, cx),
             RowKind::Footer { stats, shows_duration } => footer::render(&context, stats, *shows_duration, cx),
             RowKind::Bash { bash, running } => entries::bash(&context, bash, *running, cx),

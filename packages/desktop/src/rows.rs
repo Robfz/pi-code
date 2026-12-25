@@ -16,7 +16,7 @@ use pi_code_client::turns::{
     is_live, live_steps,
 };
 
-use crate::tools::{self, ToolCall};
+use crate::tools::{self, Part, PartView, ToolCall};
 
 /// Between turns, and under a user message.
 const TURN_GAP: Pixels = px(24.);
@@ -55,6 +55,12 @@ pub enum RowKind {
     /// Exploration calls and the thinking between them, which follow while it is open.
     Group(Vec<Step>),
     Step(Step),
+    /// A part of the body of the call above it.
+    Part {
+        view: Rc<dyn PartView>,
+        is_first: bool,
+        is_last: bool,
+    },
     /// The files a finished turn changed.
     Files(Rc<TurnStats>),
     Footer {
@@ -197,6 +203,7 @@ impl Projection<'_> {
 
     fn push_step(&self, step: &Step, indented: bool, rows: &mut Rows) {
         let mut row = Row::new(step.key.clone(), RowKind::Step(step.clone()));
+        let mut parts = Vec::new();
         let shape = match &step.kind {
             StepKind::Text { text, .. } => {
                 row = row.version(hash(text.len()));
@@ -224,7 +231,12 @@ impl Projection<'_> {
                         let running = call.status.is_active() && renderer.opens_while_running();
                         row = row.open((self.is_open)(&step.key, running));
                     }
-                    row.version = call_version(&call, row.open == Some(true));
+                    let is_open = row.open == Some(true);
+                    row.version = call_version(&call, is_open && !renderer.has_parts());
+                    if is_open && renderer.has_parts() {
+                        let is_open = |part: &str| (self.is_open)(&format!("{}:{part}", step.key), false);
+                        parts = renderer.parts(&call, &is_open);
+                    }
                     Shape::Line
                 }
             }
@@ -243,6 +255,13 @@ impl Projection<'_> {
         };
         row.indented = indented;
         rows.push(row, shape);
+        let count = parts.len();
+        for (ix, Part { name, version, view }) in parts.into_iter().enumerate() {
+            let (is_first, is_last) = (ix == 0, ix + 1 == count);
+            let kind = RowKind::Part { view, is_first, is_last };
+            let row = Row::new(format!("{}:{name}", step.key), kind);
+            rows.push(row.version(hash((version, is_first, is_last))), Shape::Line);
+        }
     }
 
     /// What follows the turns: `!` commands in flight, what the agent is doing, and why it stopped.
