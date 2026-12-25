@@ -90,6 +90,27 @@ fn models_name_queue_and_bash() {
 }
 
 #[test]
+fn slash_commands_and_new_sessions() {
+    let harness = Harness::start(&["dev/composer.jsonl"]);
+    let (api, id) = (&harness.api, harness.conversations[0].id());
+    let commands = block_on(api.commands(id)).unwrap();
+    let commands: Vec<_> = commands.iter().map(|c| (c.name.as_str(), c.source.as_str())).collect();
+    assert!(commands.contains(&("skill:review", "skill")));
+    assert_eq!(block_on(api.last_assistant_text(id)).unwrap(), None);
+
+    // What the recording has before the new sessions.
+    block_on(api.prompt(id, "Go", &[], None)).unwrap();
+    harness.wait_for(id, |s| s.live.run.active);
+    block_on(api.prompt(id, "Faster", &[], Some(StreamingBehavior::Steer))).unwrap();
+    block_on(api.prompt(id, "Then stop", &[], Some(StreamingBehavior::FollowUp))).unwrap();
+    block_on(api.clear_queue(id)).unwrap();
+    block_on(api.abort(id)).unwrap();
+
+    assert!(block_on(api.clone_session(id)).unwrap(), "cancelled");
+    assert!(!block_on(api.new_session(id)).unwrap(), "not cancelled");
+}
+
+#[test]
 fn compact() {
     let harness = Harness::start(&["compaction"]);
     let (api, conversation) = (&harness.api, &harness.conversations[0]);

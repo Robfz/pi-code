@@ -5353,9 +5353,11 @@ name = "pi-code-desktop"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "base64 0.22.1",
  "block2 0.6.2",
  "futures-lite",
  "gpui-kit",
+ "image",
  "indexmap",
  "jiff 1.1.1",
  "objc2 0.6.5",

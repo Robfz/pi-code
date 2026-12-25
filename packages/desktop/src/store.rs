@@ -12,6 +12,7 @@ use pi_code_client::protocol::{AgentInfo, SessionSummary, StreamFrame};
 use pi_code_client::session::Session;
 
 use crate::conversation::Conversation;
+use crate::drafts::Drafts;
 
 /// Updates are applied at most once per frame.
 const FRAME: Duration = Duration::from_millis(16);
@@ -31,6 +32,8 @@ pub struct Store {
     pub connected: bool,
     /// The conversation on screen.
     pub conversation: Option<Conversation>,
+    /// What is typed in the composer. An entity of its own: typing changes nothing else.
+    pub drafts: Entity<Drafts>,
     client: Client,
     window_active: bool,
 }
@@ -63,6 +66,7 @@ impl Store {
 
         let client = Client::new(api.clone(), sender);
         client.connect(None);
+        let drafts = cx.new(|cx| Drafts::new(api.base(), cx));
         Self {
             api,
             agents: HashMap::new(),
@@ -70,6 +74,7 @@ impl Store {
             branches: HashMap::new(),
             connected: false,
             conversation: None,
+            drafts,
             client,
             window_active: false,
         }
@@ -78,6 +83,15 @@ impl Store {
     /// The open conversation's session, once its snapshot landed.
     pub fn session(&self) -> Option<&Session> {
         self.conversation.as_ref()?.session.as_ref()
+    }
+
+    /// The agent of the open conversation, also before its snapshot landed.
+    pub fn open_agent(&self) -> Option<&AgentInfo> {
+        let conversation = self.conversation.as_ref()?;
+        match &conversation.session {
+            Some(session) => Some(&session.agent),
+            None => self.agents.get(&conversation.agent_id),
+        }
     }
 
     pub fn is_open(&self, agent_id: &str) -> bool {
@@ -151,7 +165,11 @@ impl Store {
                         *frame,
                         StreamFrame::Event { .. } | StreamFrame::Resync { .. } | StreamFrame::Unknown
                     );
+                    let is_baseline = matches!(*frame, StreamFrame::Baseline { .. });
                     transcript_changed |= self.apply_frame(*frame);
+                    if is_baseline {
+                        self.prune_drafts(cx);
+                    }
                 }
                 Update::Lost { generation } if self.client.is_current_stream(generation) => {
                     self.connected = false
@@ -180,6 +198,13 @@ impl Store {
             cx.emit(OverviewChanged);
         }
         cx.notify();
+    }
+
+    /// Drops the drafts of closed conversations. The open one may be newer than the agents listed.
+    fn prune_drafts(&self, cx: &mut Context<Self>) {
+        self.drafts.update(cx, |drafts, _| {
+            drafts.prune(|agent| self.agents.contains_key(agent) || self.is_open(agent));
+        });
     }
 
     /// Returns whether the open conversation's transcript changed.

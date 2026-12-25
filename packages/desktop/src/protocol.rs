@@ -97,6 +97,8 @@ pub struct Model {
     pub name: Option<String>,
     /// Has thinking levels.
     pub reasoning: bool,
+    /// The kinds of content it takes: `text`, `image`.
+    pub input: Vec<String>,
 }
 
 /// A user message a session can be forked from.
@@ -114,6 +116,15 @@ pub struct ForkResult {
     /// The message forked from, which the new session doesn't have.
     #[serde(default)]
     pub text: String,
+}
+
+/// A command pi runs when a prompt starts with it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct SlashCommand {
+    pub name: String,
+    pub description: Option<String>,
+    /// `extension`, `skill` or `prompt` (a template).
+    pub source: String,
 }
 
 /// What a `compact` command did.
@@ -265,6 +276,8 @@ pub enum Message {
         #[serde(default)]
         output: String,
         exit_code: Option<i64>,
+        #[serde(default)]
+        exclude_from_context: bool,
     },
     Custom {
         custom_type: String,

@@ -10,7 +10,8 @@
  * `.jsonl` (`dev/commands.jsonl`: models, thinking levels, name, queue and bash commands;
  * `dev/dialogs.jsonl`: four dialogs at once, notices, widgets and statuses; `dev/run-states.jsonl`:
  * a pending retry until an abort, then a compaction until an abort; `dev/session.jsonl`: context
- * usage, subagent cost, then a fork and a clone). Speed 0, the default, replays instantly, 1 as
+ * usage, subagent cost, then a fork and a clone; `dev/composer.jsonl`: slash commands, a run that is
+ * steered, queued on and stopped, new sessions). Speed 0, the default, replays instantly, 1 as
  * recorded, N N× faster.
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";

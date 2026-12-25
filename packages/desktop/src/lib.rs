@@ -5,3 +5,4 @@ pub mod client;
 pub mod live;
 pub mod protocol;
 pub mod session;
+pub mod user_message;

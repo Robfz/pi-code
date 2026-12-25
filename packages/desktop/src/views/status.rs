@@ -21,7 +21,7 @@ impl Render for StatusLine {
         let store = self.store.read(cx);
         let theme = cx.theme();
         let mut color = theme.muted_foreground;
-        let mut text = String::from("Read-only");
+        let mut text = String::new();
         if let Some(session) = store.session() {
             let queued = session.live.queue.steering.len() + session.live.queue.follow_up.len();
             if queued > 0 {
@@ -32,15 +32,6 @@ impl Render for StatusLine {
             color = theme.warning;
             text = "Connecting…".into();
         }
-        div()
-            .flex_none()
-            .px_6()
-            .py_2()
-            .border_t_1()
-            .border_color(theme.border)
-            .text_xs()
-            .text_color(color)
-            .truncate()
-            .child(text)
+        div().flex_none().h_8().px_3().py_2().text_xs().text_color(color).truncate().child(text)
     }
 }

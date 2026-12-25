@@ -16,8 +16,11 @@ use serde_json::{Map, Value, json};
 use crate::live::Queue;
 use crate::protocol::{
     AgentInfo, CompactionResult, DirSuggestion, ForkMessage, ForkResult, Model, ProjectSummary, SessionStats,
-    SessionSummary, Snapshot,
+    SessionSummary, SlashCommand, Snapshot,
 };
+
+/// The most bytes a pi command may take: images are sent in it.
+pub const RPC_BODY_LIMIT: usize = 25 * 1024 * 1024;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const GET_TIMEOUT: Duration = Duration::from_secs(30);
@@ -169,6 +172,15 @@ fn sessions(response: ureq::Response) -> Result<Vec<SessionSummary>, ApiError> {
     decode::<Body>(response).map(|body| body.sessions)
 }
 
+/// Whether an extension cancelled a command that replaces the session.
+fn cancelled(response: ureq::Response) -> Result<bool, ApiError> {
+    #[derive(Deserialize)]
+    struct Data {
+        cancelled: bool,
+    }
+    data::<Data>(response).map(|data| data.cancelled)
+}
+
 /// pi's response `data`.
 fn data<T: DeserializeOwned>(response: ureq::Response) -> Result<T, ApiError> {
     #[derive(Deserialize)]
@@ -181,6 +193,11 @@ fn data<T: DeserializeOwned>(response: ureq::Response) -> Result<T, ApiError> {
 impl Api {
     pub fn new(base: &str) -> Self {
         Self { base: base.trim_end_matches('/').into() }
+    }
+
+    /// The server's origin.
+    pub fn base(&self) -> &str {
+        &self.base
     }
 
     /// The stream carrying the events of `open`'s agent after its seq, if any.
@@ -397,14 +414,34 @@ impl Api {
         self.rpc(agent, json!({ "type": "fork", "entryId": entry }), data)
     }
 
-    /// Moves the agent to a copy of its session. Resolves to whether an extension cancelled it.
+    /// Starts a new session in the same agent. Resolves to whether an extension cancelled it.
+    pub fn new_session(&self, agent: &str) -> Pending<bool> {
+        self.rpc(agent, json!({ "type": "new_session" }), cancelled)
+    }
+
+    /// Continues in a copy of the session. Resolves to whether an extension cancelled it.
     pub fn clone_session(&self, agent: &str) -> Pending<bool> {
+        self.rpc(agent, json!({ "type": "clone" }), cancelled)
+    }
+
+    pub fn last_assistant_text(&self, agent: &str) -> Pending<Option<String>> {
         #[derive(Deserialize)]
-        struct Cloned {
-            cancelled: bool,
+        struct Data {
+            text: Option<String>,
         }
-        self.rpc(agent, json!({ "type": "clone" }), |response| {
-            data::<Cloned>(response).map(|data| data.cancelled)
+        self.rpc(agent, json!({ "type": "get_last_assistant_text" }), |response| {
+            data::<Data>(response).map(|data| data.text)
+        })
+    }
+
+    /// The slash commands of extensions, skills and prompt templates.
+    pub fn commands(&self, agent: &str) -> Pending<Vec<SlashCommand>> {
+        #[derive(Deserialize)]
+        struct Commands {
+            commands: Vec<SlashCommand>,
+        }
+        self.rpc(agent, json!({ "type": "get_commands" }), |response| {
+            data::<Commands>(response).map(|data| data.commands)
         })
     }
 

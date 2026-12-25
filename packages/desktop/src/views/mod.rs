@@ -2,6 +2,7 @@
 
 mod agent_state;
 mod clock;
+mod composer;
 mod context_meter;
 mod dialogs;
 mod dock;
@@ -11,6 +12,7 @@ mod linkify;
 mod live_status;
 mod model_picker;
 mod project_picker;
+mod queue;
 mod session_dialogs;
 mod session_list;
 mod session_menu;
@@ -18,13 +20,16 @@ mod sidebar;
 mod status;
 mod transcript;
 
-use gpui_kit::component::{ActiveTheme as _, v_flex};
+use gpui_kit::component::notification::Notification;
+use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::*;
 
 pub use dock::Dock;
 pub use extension_ui::{Notices, window_title};
 pub use header::Header;
 pub use sidebar::Sidebar;
+#[cfg(test)]
+pub use transcript::RENDERS;
 pub use transcript::Transcript;
 
 /// A question to the user, in the dock.
@@ -51,6 +56,11 @@ fn error_text(error: SharedString, cx: &App) -> impl IntoElement + Styled + use<
         .flex_none()
         .text_color(cx.theme().danger)
         .child(error)
+}
+
+/// Shows a failure of something the user asked for.
+fn show_error(error: impl ToString, window: &mut Window, cx: &mut App) {
+    window.push_notification(Notification::error(error.to_string()), cx);
 }
 
 /// The last two segments of a path.

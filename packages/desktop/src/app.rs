@@ -62,7 +62,10 @@ impl Render for PiCode {
         let store = self.store.read(cx);
         let main = v_flex().flex_1().min_w_0().h_full();
         let main = if store.session().is_some() {
-            main.child(self.header.clone()).child(self.transcript.clone())
+            // Cached, so typing in the composer doesn't render the transcript.
+            let transcript =
+                self.transcript.clone().cached(StyleRefinement::default().w_full().flex_1().min_h_0());
+            Dock::accept_files(&self.dock, main.child(self.header.clone()).child(transcript), cx)
         } else {
             let hint = if store.conversation.is_some() { "Loading…" } else { "Select a conversation" };
             main.child(h_flex().flex_1().justify_center().text_color(cx.theme().muted_foreground).child(hint))

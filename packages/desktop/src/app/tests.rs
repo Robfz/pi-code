@@ -12,6 +12,7 @@ use crate::rows::RowKind;
 use crate::store::Store;
 use harness::Harness;
 
+mod composer;
 #[path = "../../tests/harness/mod.rs"]
 mod harness;
 

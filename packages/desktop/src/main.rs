@@ -1,12 +1,16 @@
 //! Desktop client for a running Pi Code server.
 //!
-//!   pi-code-desktop [--url http://localhost:4180] [--agent <id>]
+//!   pi-code-desktop [--url http://localhost:4180] [--agent <id>] [--data-dir <folder>]
+//!
+//! The data folder holds what this client remembers, such as unsent drafts.
 
 extern crate gpui_kit as gpui;
 
 mod ansi;
 mod app;
+mod attachments;
 mod conversation;
+mod drafts;
 mod format;
 mod macos;
 mod notifications;
@@ -14,8 +18,11 @@ mod notifier;
 mod overview;
 mod rows;
 mod session_actions;
+mod slash;
 mod store;
 mod views;
+
+use std::path::PathBuf;
 
 use gpui_kit::*;
 use pi_code_client::api::Api;
@@ -25,10 +32,16 @@ fn main() {
     let option = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     let url = option("--url").unwrap_or_else(|| "http://localhost:4180".into());
     let agent = option("--agent");
+    let data_dir = option("--data-dir")
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join("Library/Application Support/Pi Code")));
 
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| {
         gpui_kit::init(cx);
         gpui_kit::component::Theme::global_mut(cx).notification.placement = Anchor::TopCenter;
+        if let Some(folder) = data_dir {
+            cx.set_global(drafts::DataDir(folder));
+        }
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
