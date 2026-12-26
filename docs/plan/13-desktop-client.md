@@ -172,7 +172,42 @@ Limits:
 ### R6 — Together (done)
 - `src/app/tests/review/flows.rs`: from an answer to a file or a pull request, from there into a message, and from that back; a restart, two conversations, a run, a narrow window, a conversation that is closed.
 
+## Phase 4 — navigation
+
+The sidebar, keyboard, palette, tree, worktrees and deletion of `docs/design/05-desktop.md`, `10-keyboard.md`, `06-worktrees.md` and `12-worktree-tabs.md`, which takes precedence over `08-delete-sessions.md`. N1 comes first and alone; N2–N5 are independent of each other; N6 joins them.
+
+Decided for the whole phase:
+
+- What the web has and this client doesn't: the status filters, as Needs you and Active show the same; the page of a folder without a conversation (`/folder`), whose place the start screen takes; the page of all sessions, whose place the palette takes; the base of a new worktree, which is always `origin/main`, else `origin/master`; instructions for the summary of a branch; labels in the tree; one-line rows.
+- × deletes a conversation, and always asks. Close stays in the session menu: it stops pi and keeps the session, which the web can't.
+- ⌘K [ and ] step through the running conversations of the folder, so that they never start pi.
+- The palette is the only search.
+- What a dialog is about is a session file, an agent id or a worktree's path, taken when it is asked for, with the title it had. It never goes by the place of a row. What is confirmed is what the dialog named, whatever the list became since; when that is gone, nothing else is taken in its place.
+- Names of folders, branches, sessions and what git answers are anyone's text: on a line they go through `visible.rs`.
+- The sidebar renders for `OverviewChanged` and for another open conversation, never for a streamed word, and nothing in it moves on its own.
+
+### N1 — Foundation
+- `protocol.rs`, `api.rs`: `SidebarView` in the baseline, the `sidebar` frame, all of `RepoLayout`, the time of entries; `PATCH /api/sidebar`, `POST` and `DELETE /api/worktrees`, `DELETE /api/sessions`, `POST /api/agents/:id/tree/navigate`, `container_folder` with its `main`.
+- `overview.rs`: groups of folders and repositories with their checkouts, pins, Needs you and Active, the numbered running conversations, and the sidebar as a flat list of items: a port of the web's `listing-groups.ts`, `sidebar-model.ts` and `sidebar-list.ts`, compared by the oracle on random overviews.
+- `store.rs`: pins and collapsed groups, changed ahead of the server and put back when it refuses; the conversation that was closed while on screen; the one being deleted.
+- `commands.rs`: the commands with their titles, sections and keys, and `run`, which the shortcuts, palette, menus and buttons share. `keymap.rs`: the leader as a state machine over keystrokes, without UI.
+- The harness: a repository in a layout with worktrees and an origin, a conversation whose tree can be navigated, many sessions.
+
+### N2 — Sidebar
+- The list with its groups, labels and their actions, the collapsed strip with the numbered conversations, the footer.
+
+### N3 — Keyboard and palette
+- The leader and direct keys on the window, the pill, the help, the palette.
+
+### N4 — Tree
+- The Tree tab, `/tree`, the menu's entry, Go here with a summary, Fork from here.
+
+### N5 — Worktrees and deletion
+- The dialogs that create and remove a worktree and delete a conversation, "Conversation closed" with Reopen, the project picker by repository.
+
+### N6 — Together
+- What crosses the parts, in `src/app/tests/navigation.rs`: the focus after each dialog, Escape, a narrow window, lists that change under a dialog.
+
 ## Later phases
 
-4. Navigation: sidebar groups, pins and filters, palette, keyboard (`docs/design/10-keyboard.md`), `/tree`, worktrees, delete.
 5. Finish: themes, settings, outline, signed `.app` with an icon.
