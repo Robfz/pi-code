@@ -1,10 +1,13 @@
 //! Compares with what the TypeScript code makes of the same: every state its reducers reach
-//! (`oracle/generate.ts`), and the references in texts (`oracle/refs.ts`).
+//! (`oracle/generate.ts`), the references in texts (`oracle/refs.ts`), and the lists of conversations
+//! (`oracle/overview.ts`).
 
+use std::collections::HashMap;
 use std::process::Command;
 
 use pi_code_client::live::LiveState;
-use pi_code_client::protocol::{Git, ServerEvent, Snapshot};
+use pi_code_client::overview::{FolderKind, GroupKind, Listed, Opening, Overview, Source, Status};
+use pi_code_client::protocol::{AgentInfo, Git, ServerEvent, SessionSummary, SidebarView, Snapshot};
 use pi_code_client::refs::{CodeRef, Ref, find_refs, format_code_ref, pr_ref_numbers};
 use pi_code_client::session::Session;
 use pi_code_client::turns::{
@@ -252,5 +255,100 @@ fn matches_the_typescript_references() {
     for Written { reference, text } in refs {
         let reference = reference.into();
         assert_eq!(format_code_ref(&reference), text, "{reference:?}");
+    }
+}
+
+#[derive(Deserialize)]
+struct ListCase {
+    source: ListSource,
+    shown: Value,
+}
+
+#[derive(Deserialize)]
+struct ListSource {
+    agents: Vec<AgentInfo>,
+    sessions: Vec<SessionSummary>,
+    branches: HashMap<String, String>,
+    sidebar: SidebarView,
+    opening: Option<String>,
+}
+
+fn status(status: Status) -> &'static str {
+    match status {
+        Status::Input => "input",
+        Status::Working => "working",
+        Status::Failed => "failed",
+        Status::Finished => "finished",
+        Status::Closed => "closed",
+        Status::Idle => "idle",
+    }
+}
+
+/// The overview as `oracle/overview.ts` prints the web client's.
+fn shown(overview: &Overview) -> Value {
+    let kind = |kind: FolderKind| match kind {
+        FolderKind::Plain => "folder",
+        FolderKind::Container => "container",
+        FolderKind::Main => "main",
+        FolderKind::Worktree => "worktree",
+    };
+    let groups = overview.groups.iter().map(|group| {
+        let folders = group.folders.iter().map(|folder| {
+            json!({
+                "cwd": &*folder.cwd, "label": &*folder.label, "kind": kind(folder.kind),
+                "missing": folder.missing, "branch": folder.branch.as_deref(),
+                "canStartIn": folder.can_start_in(),
+                "rows": folder.rows.iter().map(|row| &*row.key).collect::<Vec<_>>(),
+            })
+        });
+        json!({
+            "path": &*group.path, "label": &*group.label,
+            "nests": group.kind == GroupKind::Repository && group.nests_checkouts(),
+            "marks": group.hidden_marks().into_iter().map(status).collect::<Vec<_>>(),
+            "folders": folders.collect::<Vec<_>>(),
+        })
+    });
+    let listed = |rows: &[Listed]| -> Vec<Value> {
+        rows.iter().map(|listed| json!([&*listed.row.key, &*listed.folder])).collect()
+    };
+    let rows = overview.folders().flat_map(|folder| &folder.rows).map(|row| {
+        let meta = row.meta(Some("outside"));
+        json!({
+            "key": &*row.key, "title": &*row.title, "status": status(row.status),
+            "file": row.session_file.as_deref(),
+            "recency": { "prompted": row.recency.prompted, "at": row.recency.at },
+            "openable": row.is_openable(), "lead": meta.lead, "rest": meta.rest,
+        })
+    });
+    let found = overview.folders().map(|folder| kind(overview.folder(&folder.cwd).unwrap().kind));
+    json!({
+        "groups": groups.collect::<Vec<_>>(),
+        "needs": listed(&overview.needs_you),
+        "active": listed(&overview.active),
+        "running": listed(&overview.running),
+        "rows": rows.collect::<Vec<_>>(),
+        "found": found.collect::<Vec<_>>(),
+    })
+}
+
+#[test]
+fn matches_the_typescript_lists_of_conversations() {
+    let cases: Vec<ListCase> = run("oracle/overview.ts");
+    assert!(cases.len() >= 100);
+    for (ix, ListCase { source, shown: expected }) in cases.into_iter().enumerate() {
+        let ListSource { agents, sessions, branches, sidebar, opening } = source;
+        // Only its row is compared: on the web the marks of its group come from the view.
+        let opening = opening.map(|key| Opening { key: Some(key), cwd: "/elsewhere".into() });
+        let overview = Overview::new(Source {
+            agents: &agents.into_iter().map(|agent| (agent.id.clone(), agent)).collect(),
+            sessions: &sessions.into_iter().map(|session| (session.file.clone(), session)).collect(),
+            branches: &branches,
+            sidebar: &sidebar,
+            opening: opening.as_ref(),
+        });
+        let actual = shown(&overview);
+        for (part, expected) in expected.as_object().unwrap() {
+            assert_eq!(&actual[part], expected, "{part} of #{ix}");
+        }
     }
 }

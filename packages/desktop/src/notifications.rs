@@ -3,10 +3,9 @@
 
 use std::collections::HashMap;
 
+use pi_code_client::overview::base_name;
 use pi_code_client::protocol::{AgentInfo, AssistantMessage, Block, EntryBody, Message};
 use pi_code_client::session::Session;
-
-use crate::overview::base_name;
 
 const TITLE_MAX_CHARS: usize = 80;
 const BODY_MAX_CHARS: usize = 140;
@@ -73,8 +72,10 @@ pub fn detail(agent: &AgentInfo, session: &Session) -> Option<String> {
 /// What to say about an agent that needs attention. Without a detail, only the kind.
 pub fn notice(agent: &AgentInfo, detail: Option<String>) -> Notice {
     let name = agent.session_name.as_deref().filter(|name| !name.is_empty());
-    let title = truncate(name.unwrap_or_else(|| base_name(&agent.cwd)), TITLE_MAX_CHARS);
-    let trust = || format!("Trust project {}?", base_name(&agent.cwd));
+    // Neither the root nor an unknown folder has a name.
+    let folder = Some(base_name(&agent.cwd)).filter(|name| *name != "/").unwrap_or_default();
+    let title = truncate(name.unwrap_or(folder), TITLE_MAX_CHARS);
+    let trust = || format!("Trust project {folder}?");
     let detail = detail.or_else(|| (agent.status == "awaiting_trust").then(trust));
     let fallback = match agent.attention.as_str() {
         "input" => "Input needed",

@@ -1,0 +1,94 @@
+//! What is left of a conversation that was closed elsewhere while it was on screen.
+
+use std::fs;
+
+use futures_lite::future::block_on;
+
+use super::proxy::Proxy;
+use super::*;
+use crate::store::Closed;
+
+#[gpui::test]
+fn one_closed_elsewhere_can_be_reopened(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat:2"]);
+    let [first, second] = [0, 1].map(|ix| &harness.conversations[ix]);
+    let (store, cx) = open_listed(harness.api.clone(), cx);
+    select(&store, cx, first.id());
+    block_on(harness.api.close_agent(first.id())).unwrap();
+    run_until(&store, cx, |store| store.closed.is_some());
+    store.read_with(cx, |store, _| {
+        let expected = Closed {
+            agent: first.id().to_owned(),
+            title: "Question 1".into(),
+            cwd: first.cwd.clone(),
+            session_file: Some(first.session_file.clone()),
+        };
+        assert_eq!(store.closed.as_ref(), Some(&expected));
+        assert!(store.conversation.is_none() && store.can_reopen());
+    });
+    store.update(cx, |store, cx| store.reopen(cx));
+    let file = Some(&first.session_file);
+    run_until(&store, cx, |store| store.session().is_some_and(|s| s.agent.session_file.as_ref() == file));
+    assert!(store.read_with(cx, |store, _| store.closed.is_none() && store.opening().is_none()));
+
+    // Another that is opened takes its place.
+    let id = store.read_with(cx, |store, _| open_id(store).unwrap().to_owned());
+    block_on(harness.api.close_agent(&id)).unwrap();
+    run_until(&store, cx, |store| store.closed.is_some());
+    select(&store, cx, second.id());
+    assert!(store.read_with(cx, |store, _| store.closed.is_none()));
+}
+
+#[gpui::test]
+fn one_without_a_session_can_not(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["history", "chat"]);
+    let (store, cx) = open_listed(harness.api.clone(), cx);
+    // Fake pi says a file that isn't there.
+    select(&store, cx, harness.conversations[0].id());
+    block_on(harness.api.close_agent(harness.conversations[0].id())).unwrap();
+    run_until(&store, cx, |store| store.closed.is_some());
+    assert!(!store.read_with(cx, |store, _| store.can_reopen()));
+
+    let chat = &harness.conversations[1];
+    select(&store, cx, chat.id());
+    block_on(harness.api.close_agent(chat.id())).unwrap();
+    run_until(&store, cx, |store| store.closed.is_some() && store.can_reopen());
+    // Its session is deleted meanwhile.
+    fs::remove_file(&chat.session_file).unwrap();
+    run_until(&store, cx, |store| !store.can_reopen());
+}
+
+#[gpui::test]
+fn one_closed_while_the_stream_was_lost_is_noticed(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat:2"]);
+    let proxy = Proxy::new(&harness);
+    let [first, second] = [0, 1].map(|ix| &harness.conversations[ix]);
+    let (store, cx) = open_listed(proxy.api.clone(), cx);
+    // Gone from the next baseline.
+    select(&store, cx, second.id());
+    select(&store, cx, first.id());
+    proxy.hold_streams(true);
+    store.update(cx, |store, cx| store.select(second.id().to_owned(), cx));
+    block_on(harness.api.close_agent(second.id())).unwrap();
+    proxy.hold_streams(false);
+    run_until(&store, cx, |store| store.closed.is_some());
+    assert!(store.read_with(cx, |store, _| store.can_reopen()));
+
+    // Gone before its snapshot was read.
+    let title = |store: &Store| store.closed.as_ref().map(|closed| closed.title.clone());
+    store.update(cx, |store, cx| store.select("unknown".into(), cx));
+    assert!(store.read_with(cx, |store, _| store.closed.is_none()));
+    run_until(&store, cx, |store| title(store) == Some("New conversation".into()));
+    assert!(!store.read_with(cx, |store, _| store.can_reopen()));
+}
+
+#[gpui::test]
+fn one_closed_here_leaves_the_start_screen(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat"]);
+    let id = harness.conversations[0].id();
+    let (store, cx) = open_listed(harness.api.clone(), cx);
+    select(&store, cx, id);
+    drop(store.update(cx, |store, cx| store.close(id, cx)));
+    run_until(&store, cx, |store| store.agents.is_empty() && store.conversation.is_none());
+    assert!(store.read_with(cx, |store, _| store.closed.is_none()));
+}

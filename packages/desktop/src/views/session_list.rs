@@ -1,20 +1,23 @@
 //! Every conversation: those needing the user, the other running agents, then the past ones, with
 //! search. Opening one selects its agent, restarts it when its pi exited, or resumes its session.
 
+use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::list::{List, ListDelegate, ListItem, ListState};
-use gpui_kit::component::{ActiveTheme as _, Icon, IconName, IndexPath, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, IconName, IndexPath, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use pi_code_client::overview::{Listed, Overview, Row, RowAgent, Status};
 
 use super::clock::now_ms;
+use super::conversation_row::{meta_line, status_mark};
+use super::error_text;
 use super::session_dialogs::confirm_close;
-use super::{error_text, show_error, text_tone};
 use crate::format::relative_time;
-use crate::overview::{Overview, Row, RowAgent, Status};
+use crate::session_actions::SessionActions;
 use crate::store::{Connection, OverviewChanged, Store};
 
 const SEARCH_DEBOUNCE: Duration = Duration::from_millis(150);
@@ -31,13 +34,11 @@ impl SessionList {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let rows = Rows {
             store: store.clone(),
-            overview: Overview::default(),
+            sections: Default::default(),
             current: None,
             query: String::new(),
             found: HashSet::new(),
             search_error: None,
-            opening: None,
-            closing: HashSet::new(),
         };
         let list = cx.new(|cx| ListState::new(rows, window, cx).searchable(true));
         cx.subscribe_in(&store, window, |this, _, _: &OverviewChanged, window, cx| {
@@ -89,7 +90,7 @@ impl Render for SessionList {
 /// Rebuilds the rows, keeping the highlight on its conversation. While searching, the first row has it
 /// if no other does, so Enter opens a match.
 fn refresh(list: &mut ListState<Rows>, window: &mut Window, cx: &mut Context<ListState<Rows>>) {
-    let highlighted = list.selected_index().and_then(|ix| Some(list.delegate().row(ix)?.key.clone()));
+    let highlighted = list.selected_index().and_then(|ix| Some(list.delegate().row(ix)?.row.key.clone()));
     list.delegate_mut().rebuild(cx);
     let rows = list.delegate();
     let first = || (0..3).find(|section| !rows.query.is_empty() && !rows.section(*section).1.is_empty());
@@ -102,8 +103,8 @@ fn refresh(list: &mut ListState<Rows>, window: &mut Window, cx: &mut Context<Lis
 
 pub struct Rows {
     store: Entity<Store>,
-    /// The rows shown.
-    overview: Overview,
+    /// The rows shown: those that need the user, the other running ones, and the past ones.
+    sections: [Vec<Listed>; 3],
     /// The open conversation's agent.
     current: Option<SharedString>,
     /// Lowercase; empty when not searching.
@@ -111,97 +112,55 @@ pub struct Rows {
     /// The session files the server found for `query`, or for the previous one until it answers.
     found: HashSet<String>,
     search_error: Option<SharedString>,
-    /// The row being resumed or restarted. No other opens meanwhile.
-    opening: Option<SharedString>,
-    /// The agents being closed.
-    closing: HashSet<String>,
+}
+
+/// The other conversations, the latest first, each with its group's label.
+fn past(overview: &Overview) -> Vec<Listed> {
+    let rows = overview.groups.iter().flat_map(|group| {
+        let needs_you = |row: &Row| matches!(row.status, Status::Input | Status::Failed);
+        let past = group.rows().filter(move |row| !row.is_live() && !needs_you(row));
+        past.map(|row| Listed { row: row.clone(), folder: group.label.clone() })
+    });
+    let mut rows: Vec<_> = rows.collect();
+    rows.sort_by_key(|listed| Reverse(listed.row.recency));
+    rows
 }
 
 impl Rows {
-    fn section(&self, section: usize) -> (&'static str, &[Row]) {
-        match section {
-            0 => ("Needs you", &self.overview.needs_you),
-            1 => ("Active", &self.overview.active),
-            _ => ("Past", &self.overview.past),
-        }
+    fn section(&self, section: usize) -> (&'static str, &[Listed]) {
+        (["Needs you", "Active", "Past"][section], &self.sections[section])
     }
 
-    fn row(&self, ix: IndexPath) -> Option<&Row> {
+    fn row(&self, ix: IndexPath) -> Option<&Listed> {
         self.section(ix.section).1.get(ix.row)
     }
 
     fn position(&self, key: &str) -> Option<IndexPath> {
         (0..3).find_map(|section| {
-            let row = self.section(section).1.iter().position(|row| row.key == key)?;
+            let row = self.section(section).1.iter().position(|listed| &*listed.row.key == key)?;
             Some(IndexPath::new(row).section(section))
         })
     }
 
     fn rebuild(&mut self, cx: &App) {
-        let store = self.store.read(cx);
-        self.overview = Overview::new(&store.agents, &store.sessions, &store.branches);
+        let overview = self.store.read(cx).overview();
+        self.sections = [overview.needs_you.clone(), overview.active.clone(), past(&overview)];
         if !self.query.is_empty() {
             // The server searches the folders and names of listed sessions. A title can also be a first
             // message, and a new conversation isn't listed yet.
-            self.overview.retain(|row| {
-                row.session_file.as_ref().is_some_and(|file| self.found.contains(file))
+            let is_match = |Listed { row, folder }: &Listed| {
+                row.session_file.as_ref().is_some_and(|file| self.found.contains(&**file))
                     || row.title.to_lowercase().contains(&self.query)
-                    || row.place.to_lowercase().contains(&self.query)
-            });
-        }
-    }
-
-    fn open(&mut self, row: Row, window: &mut Window, cx: &mut Context<ListState<Self>>) {
-        if self.opening.is_some() || !row.openable {
-            return;
-        }
-        let api = &self.store.read(cx).api;
-        let request = match (row.agent, row.session_file) {
-            (Some(agent), _) if agent.live => {
-                self.store.update(cx, |store, cx| store.select(agent.id, cx));
-                return;
+                    || row.meta(Some(folder)).rest.to_lowercase().contains(&self.query)
+            };
+            for rows in &mut self.sections {
+                rows.retain(is_match);
             }
-            (Some(agent), _) => api.restart_agent(&agent.id),
-            (None, Some(file)) => api.open_session(&file),
-            (None, None) => return,
-        };
-        self.opening = Some(row.key);
-        cx.spawn_in(window, async move |list, cx| {
-            let result = request.await;
-            list.update_in(cx, |list, window, cx| {
-                let rows = list.delegate_mut();
-                rows.opening = None;
-                match result {
-                    Ok(agent) => rows.store.update(cx, |store, cx| store.select(agent.id, cx)),
-                    Err(error) => show_error(error, window, cx),
-                }
-                cx.notify();
-            })
-        })
-        .detach();
-    }
-
-    fn close(&mut self, agent: String, window: &mut Window, cx: &mut Context<ListState<Self>>) {
-        if !self.closing.insert(agent.clone()) {
-            return;
         }
-        let request = self.store.read(cx).api.close_agent(&agent);
-        cx.spawn_in(window, async move |list, cx| {
-            let result = request.await;
-            list.update_in(cx, |list, window, cx| {
-                list.delegate_mut().closing.remove(&agent);
-                if let Err(error) = result {
-                    show_error(error, window, cx);
-                }
-                cx.notify();
-            })
-        })
-        .detach();
-        cx.notify();
     }
 
     fn render_close(&self, row: &Row, agent: &RowAgent, cx: &Context<ListState<Self>>) -> impl IntoElement {
-        let (id, streaming, title) = (agent.id.clone(), agent.streaming, row.title.clone());
+        let (id, streaming, title) = (agent.id.to_string(), agent.streaming, row.title.clone());
         Button::new(SharedString::from(format!("close:{id}")))
             .ghost()
             .xsmall()
@@ -209,50 +168,16 @@ impl Rows {
             .accessibility_label(format!("Close {title}"))
             .tooltip("Close")
             .tab_stop(false)
-            .loading(self.closing.contains(&id))
+            .loading(self.store.read(cx).is_ending(row))
             .on_click(cx.listener(move |list, _, window, cx| {
                 cx.stop_propagation();
-                let store = list.delegate().store.clone();
-                let (list, agent) = (cx.entity(), id.clone());
-                // Closing takes the list, which is in use here.
-                window.defer(cx, {
-                    let title = title.clone();
-                    move |window, cx| {
-                        confirm_close(
-                            &store,
-                            &agent.clone(),
-                            streaming,
-                            &title,
-                            window,
-                            cx,
-                            move |window, cx| {
-                                list.update(cx, |list, cx| {
-                                    list.delegate_mut().close(agent.clone(), window, cx)
-                                });
-                            },
-                        );
-                    }
+                let actions = SessionActions { store: list.delegate().store.clone(), agent_id: id.clone() };
+                let store = actions.store.clone();
+                confirm_close(&store, &id, streaming, &title, window, cx, move |window, cx| {
+                    actions.close(window, cx).detach();
                 });
             }))
     }
-}
-
-/// The web's status mark: a green check for Finished, a halo around the dots that call for a look,
-/// a hollow ring at rest.
-fn status_mark(status: Status, cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    let dot = |color: Hsla| div().size_2().rounded_full().bg(color);
-    let halo = |color: Hsla| div().p(px(3.)).rounded_full().bg(color.opacity(0.25)).child(dot(color));
-    let mark = match status {
-        Status::Input => halo(theme.warning),
-        Status::Working => halo(theme.info),
-        Status::Failed => dot(theme.danger),
-        Status::Finished => div().child(Icon::new(IconName::Check).xsmall().text_color(theme.success)),
-        Status::Closed | Status::Idle => {
-            div().size_2().rounded_full().border_1().border_color(theme.muted_foreground)
-        }
-    };
-    h_flex().size_4().flex_none().justify_center().child(mark)
 }
 
 impl ListDelegate for Rows {
@@ -267,12 +192,13 @@ impl ListDelegate for Rows {
     }
 
     fn item_accessibility_label(&self, ix: IndexPath, _: &App) -> Option<SharedString> {
-        let row = self.row(ix)?;
-        Some(format!("{}, {}, {}", row.title, row.place, row.status.label()).into())
+        let Listed { row, folder } = self.row(ix)?;
+        let place = row.meta(Some(folder)).rest;
+        Some(format!("{}, {place}, {}", row.title, row.status.label()).into())
     }
 
     fn is_item_disabled(&self, ix: IndexPath, _: &App) -> bool {
-        self.row(ix).is_none_or(|row| !row.openable)
+        self.row(ix).is_none_or(|listed| !listed.row.is_openable())
     }
 
     fn perform_search(
@@ -330,15 +256,9 @@ impl ListDelegate for Rows {
         _: &mut Window,
         cx: &mut Context<ListState<Self>>,
     ) -> Option<ListItem> {
-        let row = self.row(ix)?;
+        let Listed { row, folder } = self.row(ix)?;
         let theme = cx.theme();
-        let current = self.current.as_ref() == Some(&row.key);
-        let status = if self.opening.as_ref() == Some(&row.key) { Status::Working } else { row.status };
-        let lead = match status {
-            Status::Input => Some(("Waiting for you", text_tone(theme.warning, cx))),
-            Status::Failed => Some(("Failed", text_tone(theme.danger, cx))),
-            _ => None,
-        };
+        let current = self.current.as_deref() == Some(&*row.key);
         let close = row.agent.as_ref().map(|agent| {
             // Takes the time's place on the current and the hovered row.
             div()
@@ -352,33 +272,35 @@ impl ListDelegate for Rows {
             .when(close.is_some() && current, |el| el.invisible())
             .when(close.is_some() && !current, |el| el.group_hover(ROW, |style| style.invisible()))
             .child(relative_time(row.recency.at, now_ms()));
-        let place = h_flex()
-            .flex_1()
-            .min_w_0()
-            .children(lead.map(|(text, color)| div().flex_none().text_color(color).child(text)))
-            .when(lead.is_some(), |el| el.child(div().flex_none().child(" · ")))
-            .child(div().min_w_0().truncate().child(row.place.clone()));
-        let item = h_flex().items_start().gap_2().child(div().pt_0p5().child(status_mark(status, cx))).child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(div().text_sm().font_weight(FontWeight::MEDIUM).truncate().child(row.title.clone()))
-                .child(
-                    h_flex()
-                        .relative()
-                        .h_5()
-                        .gap_2()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(place)
-                        .child(time)
-                        .children(close),
-                ),
-        );
+        let place = meta_line(row.meta(Some(folder)), row.status, cx).flex_1();
+        let item =
+            h_flex().items_start().gap_2().child(div().pt_0p5().child(status_mark(row.status, cx))).child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .truncate()
+                            .child(SharedString::from(row.title.clone())),
+                    )
+                    .child(
+                        h_flex()
+                            .relative()
+                            .h_5()
+                            .gap_2()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(place)
+                            .child(time)
+                            .children(close),
+                    ),
+            );
         Some(
-            ListItem::new(row.key.clone())
+            ListItem::new(SharedString::from(row.key.clone()))
                 .group(ROW)
-                .disabled(!row.openable)
+                .disabled(!row.is_openable())
                 .px_2()
                 .py_1p5()
                 .rounded(theme.radius)
@@ -401,11 +323,11 @@ impl ListDelegate for Rows {
 
     fn confirm(&mut self, _: bool, window: &mut Window, cx: &mut Context<ListState<Self>>) {
         cx.defer_in(window, |list, window, cx| {
-            let row = list.selected_index().and_then(|ix| list.delegate().row(ix)).cloned();
+            let row = list.selected_index().and_then(|ix| Some(list.delegate().row(ix)?.row.clone()));
             // The open conversation has its own tint.
             list.set_selected_index(None, window, cx);
             if let Some(row) = row {
-                list.delegate_mut().open(row, window, cx);
+                list.delegate().store.clone().update(cx, |store, cx| store.open_row(&row, cx));
             }
             cx.notify();
         });

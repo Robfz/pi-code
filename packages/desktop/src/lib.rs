@@ -1,11 +1,12 @@
-//! Client for the Pi Code server: wire types, the live-state reducer, the transport and the transcript's
-//! turns.
+//! Client for the Pi Code server: wire types, the live-state reducer, the transport, the transcript's turns
+//! and the lists of conversations.
 
 pub mod api;
 pub mod client;
 mod json;
 pub mod live;
 pub mod log;
+pub mod overview;
 pub mod patch;
 pub mod paths;
 pub mod protocol;

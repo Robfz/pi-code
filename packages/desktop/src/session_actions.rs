@@ -115,24 +115,15 @@ impl SessionActions {
         })
     }
 
-    /// Starts a conversation in the folder `cwd` and shows it.
-    pub fn start_conversation(&self, cwd: &str, window: &Window, cx: &App) -> Task<bool> {
-        let request = self.api(cx).open_agent(cwd);
-        let store = self.store.clone();
-        attempt(request, window, cx, move |agent, _, cx| {
-            store.update(cx, |store, cx| store.select(agent.id, cx));
-            true
-        })
-    }
-
     /// Restarts pi, which has exited.
     pub fn restart(&self, window: &Window, cx: &App) -> Task<bool> {
         attempt(self.api(cx).restart_agent(&self.agent_id), window, cx, |_, _, _| true)
     }
 
     /// Stops pi and closes the conversation. Its session stays in the catalog.
-    pub fn close(&self, window: &Window, cx: &App) -> Task<bool> {
-        attempt(self.api(cx).close_agent(&self.agent_id), window, cx, |(), _, _| true)
+    pub fn close(&self, window: &Window, cx: &mut App) -> Task<bool> {
+        let request = self.store.update(cx, |store, cx| store.close(&self.agent_id, cx));
+        attempt(request, window, cx, |(), _, _| true)
     }
 
     pub fn stop_run(&self, window: &Window, cx: &App) -> Task<bool> {

@@ -1,11 +1,15 @@
 //! The window against a real server with fake pi.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use gpui_kit::base::{Root, TextSelection};
 use gpui_kit::test::{TestQueryExt as _, TestWindowExt as _};
-use gpui_kit::{AppContext as _, Bounds, Entity, Pixels, Point, TestAppContext, VisualTestContext};
+use gpui_kit::{
+    AppContext as _, Bounds, Entity, EventEmitter, Pixels, Point, TestAppContext, VisualTestContext,
+};
 use pi_code_client::api::Api;
 use pi_code_client::turns::{Step, StepKind};
 
@@ -13,7 +17,7 @@ use super::PiCode;
 use crate::conversation::Conversation;
 use crate::place::Place;
 use crate::rows::{Row, RowKind};
-use crate::store::Store;
+use crate::store::{Connection, Store};
 use harness::Harness;
 use proxy::Proxy;
 
@@ -23,7 +27,9 @@ mod proxy;
 mod recording;
 
 mod builtin_tools;
+mod closed;
 mod composer;
+mod delete;
 mod dialogs;
 mod flows;
 mod images;
@@ -36,9 +42,11 @@ mod review_opening;
 mod selection;
 mod session;
 mod sessions;
+mod sidebar;
 mod subagents;
 mod transcript;
 mod turns;
+mod worktrees;
 
 /// Only to not hang: the machines of CI are several times slower than a developer's.
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -161,6 +169,31 @@ fn select(store: &Entity<Store>, cx: &mut VisualTestContext, id: &str) {
 
 fn send_prompt(store: &Entity<Store>, cx: &mut VisualTestContext, id: &str) {
     drop(store.read_with(cx, |store, _| store.api.prompt(id, "Go", &[], None)));
+}
+
+/// The agent on screen.
+fn open_id(store: &Store) -> Option<&str> {
+    store.conversation.as_ref().map(|conversation| conversation.agent_id.as_str())
+}
+
+/// Opens the window once the server's lists are there.
+fn open_listed(api: Api, cx: &mut TestAppContext) -> (Entity<Store>, &mut VisualTestContext) {
+    let (store, cx) = open_window_on(api, cx);
+    run_until(&store, cx, |store| store.connection == Connection::Live);
+    (store, cx)
+}
+
+/// How often the store told of what the event `E` is about, from here on.
+fn count_events<E: 'static>(store: &Entity<Store>, cx: &mut VisualTestContext) -> Rc<Cell<usize>>
+where
+    Store: EventEmitter<E>,
+{
+    let count = Rc::new(Cell::new(0));
+    let counted = count.clone();
+    cx.update(|_, cx| {
+        cx.subscribe(store, move |_, _: &E, _| counted.set(counted.get() + 1)).detach();
+    });
+    count
 }
 
 fn attention<'a>(store: &'a Store, id: &str) -> &'a str {

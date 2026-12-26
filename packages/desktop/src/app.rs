@@ -13,7 +13,7 @@ use crate::conversation::{Conversation, Question};
 use crate::notifier::Notifier;
 use crate::place::Place;
 use crate::review::OpenFailed;
-use crate::store::Store;
+use crate::store::{Failed, Store};
 use crate::views::panels::{Panels, is_narrow};
 use crate::views::{
     Dock, HEADER_HEIGHT, Header, JumpToEnd, Notices, ProjectPicker, ReviewPane, SIDEBAR_WIDTH,
@@ -95,6 +95,10 @@ impl PiCode {
         })
         .detach();
         cx.observe(&review, |_, _, cx| cx.notify()).detach();
+        cx.subscribe_in(&store, window, |_, _, Failed(error), window, cx| {
+            show_error(visible_lines(error), window, cx);
+        })
+        .detach();
         cx.observe_window_bounds(window, |this, window, cx| this.show_question(window, cx)).detach();
         let mut notices = Notices::default();
         let mut title = String::new();

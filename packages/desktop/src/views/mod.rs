@@ -5,6 +5,7 @@ mod blocks;
 pub mod clock;
 mod composer;
 mod context_meter;
+mod conversation_row;
 mod dialogs;
 pub mod diff;
 mod dock;
@@ -97,12 +98,6 @@ pub fn error_text(error: SharedString, cx: &App) -> impl IntoElement + Styled + 
 /// Shows a failure of something the user asked for.
 pub fn show_error(error: impl ToString, window: &mut Window, cx: &mut App) {
     window.push_notification(Notification::error(error.to_string()), cx);
-}
-
-/// The last two segments of a path.
-pub fn folder(cwd: &str) -> String {
-    let segments: Vec<&str> = cwd.rsplit('/').filter(|s| !s.is_empty()).take(2).collect();
-    segments.into_iter().rev().collect::<Vec<_>>().join("/")
 }
 
 /// How often each of these views was rendered in this test.

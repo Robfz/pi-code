@@ -7,11 +7,17 @@ on:
       - packages/desktop/**
       - packages/protocol/**
       - packages/server/**
-      # What the oracle runs of the web client (oracle/generate.ts).
+      # What the oracle runs of the web client (oracle/generate.ts, oracle/overview.ts).
       - packages/web/src/components/diff/parse-patch.ts
+      - packages/web/src/features/catalog/inbox-filter.ts
+      - packages/web/src/features/catalog/listing-groups.ts
       - packages/web/src/features/conversation/transcript/entry-view.ts
       - packages/web/src/features/conversation/transcript/grouping.ts
       - packages/web/src/features/conversation/transcript/live-steps.ts
+      - packages/web/src/features/sidebar/sidebar-list.ts
+      - packages/web/src/features/sidebar/sidebar-model.ts
+      - packages/web/src/lib/agent-status.ts
+      - packages/web/src/lib/agents.ts
       - packages/web/src/lib/content.ts
       - packages/web/src/lib/paths.ts
       - packages/web/src/lib/record.ts

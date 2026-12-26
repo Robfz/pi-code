@@ -17,7 +17,6 @@ mod format;
 mod macos;
 mod notifications;
 mod notifier;
-mod overview;
 mod place;
 mod review;
 mod rows;

@@ -1,13 +1,20 @@
 //! What the server says: agents, sessions, branches, the connection and the open conversation.
 //! Views hold the store, observe it, and send requests through `api` from their own tasks; the
-//! results come back as stream events.
+//! results come back as stream events. `store/navigation.rs` has what the lists of conversations do.
 
+#[allow(dead_code, reason = "the views have yet to use some of it")]
+mod navigation;
+mod sidebar;
+
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::time::Duration;
 
 use gpui_kit::*;
 use pi_code_client::api::Api;
 use pi_code_client::client::{Client, Update};
+use pi_code_client::overview::{Opening, Overview, conversation_title};
 use pi_code_client::protocol::{
     AgentInfo, Git, PiEvent, PrAttachment, PrAttachments, ServerEvent, SessionSummary, StreamFrame,
 };
@@ -16,6 +23,9 @@ use pi_code_client::session::{Applied, Session};
 use crate::conversation::Conversation;
 use crate::drafts::Drafts;
 use crate::review::Review;
+use navigation::Ending;
+pub use navigation::{Closed, DeleteTarget, Failed};
+use sidebar::SidebarState;
 
 /// Updates are applied at most this often: each draws the window, and text that streams at 30 frames
 /// a second reads no worse than at 60.
@@ -33,12 +43,18 @@ pub enum Connection {
     Reconnecting,
 }
 
-/// The agents, sessions, branches or connection changed: what the list of conversations shows. The
-/// open conversation has the store's notifications to itself, as they come with every streamed word.
+/// The lists of conversations show something else: other agents, sessions, branches, pins or collapsed groups,
+/// another state of the connection, or something that began or ended: opening, closing, deleting, removing a
+/// worktree. The open conversation has the store's notifications to itself, as they come with every streamed
+/// word.
 pub struct OverviewChanged;
 
 /// Another conversation is open, or none.
 pub struct Switched;
+
+/// The open conversation has other entries, or is at another one: something was committed, or it went to another
+/// branch or session. Not told of a streamed word.
+pub struct TranscriptChanged;
 
 /// The open conversation has other pull requests: some were opened, closed or read again, or it is another
 /// conversation or session.
@@ -52,6 +68,8 @@ pub struct ReviewStale {
 
 impl EventEmitter<OverviewChanged> for Store {}
 impl EventEmitter<Switched> for Store {}
+impl EventEmitter<TranscriptChanged> for Store {}
+impl EventEmitter<Failed> for Store {}
 impl EventEmitter<PrsChanged> for Store {}
 impl EventEmitter<ReviewStale> for Store {}
 
@@ -75,6 +93,10 @@ pub struct Store {
     pub connection: Connection,
     /// The conversation on screen.
     pub conversation: Option<Conversation>,
+    /// The one that was there when it was closed elsewhere, until another is opened.
+    pub closed: Option<Closed>,
+    /// Whether the sidebar shows its lists, or only a strip.
+    pub sidebar_open: bool,
     /// Those left last, the latest at the end. Their events aren't followed: the server replays them
     /// from the session's `seq` when one is opened again.
     recent: Vec<Conversation>,
@@ -86,6 +108,17 @@ pub struct Store {
     pub review: Entity<Review>,
     client: Client,
     window_active: bool,
+    sidebar: SidebarState,
+    /// Made when it is first asked for after a change.
+    overview: RefCell<Option<Rc<Overview>>>,
+    opening: Option<Opening>,
+    /// How many times a conversation was opened: what was asked for before doesn't open over it.
+    selections: u64,
+    /// The conversation whose groups were opened when it was, with its folder and repository.
+    expanded: Option<(String, String, Option<String>)>,
+    endings: Vec<Ending>,
+    next_ending: u64,
+    removing: Option<String>,
 }
 
 /// Whether the update ends a message whose entry comes with the next one: the server sends both at once.
@@ -94,13 +127,6 @@ fn awaits_entry(update: &Update) -> bool {
     let Update::Frame { frame, .. } = update else { return false };
     let StreamFrame::Event { event: ServerEvent::Pi { event, .. }, .. } = &**frame else { return false };
     matches!(event, PiEvent::MessageEnd { .. })
-}
-
-/// The first line of the conversation's name, else of its session's name or first message.
-pub fn conversation_title(name: Option<&str>, session: Option<&SessionSummary>) -> SharedString {
-    let title = name.or_else(|| session.and_then(|s| s.name.as_deref().or(s.first_message.as_deref())));
-    let line = title.and_then(|title| title.lines().next()).filter(|line| !line.is_empty());
-    line.unwrap_or("New conversation").to_owned().into()
 }
 
 impl Store {
@@ -143,6 +169,16 @@ impl Store {
             review,
             client,
             window_active: false,
+            closed: None,
+            sidebar_open: true,
+            sidebar: SidebarState::default(),
+            overview: RefCell::default(),
+            opening: None,
+            selections: 0,
+            expanded: None,
+            endings: Vec::new(),
+            next_ending: 0,
+            removing: None,
         }
     }
 
@@ -237,6 +273,7 @@ impl Store {
     /// Opens the agent's conversation, as it was left if that wasn't long ago, and marks it seen.
     pub fn select(&mut self, agent_id: String, cx: &mut Context<Self>) {
         self.restoring = None;
+        self.selections += 1;
         if !self.is_open(&agent_id) {
             self.show(agent_id, cx);
             self.ack();
@@ -253,16 +290,24 @@ impl Store {
         self.restoring.is_some()
     }
 
+    /// Shows the sidebar's lists, or only its strip.
+    pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        self.sidebar_open = !self.sidebar_open;
+        cx.notify();
+    }
+
     fn show(&mut self, agent_id: String, cx: &mut Context<Self>) {
+        self.closed = None;
         self.leave();
         if let Some(ix) = self.recent.iter().position(|c| c.agent_id == agent_id) {
-            self.reopen(ix);
+            self.bring_back(ix);
         } else {
             self.open(agent_id, cx);
         }
         let excess = self.recent.len().saturating_sub(RECENT);
         self.recent.drain(..excess);
         self.tell_of_open(cx);
+        self.expand_open(cx);
         cx.notify();
     }
 
@@ -276,7 +321,7 @@ impl Store {
         }
     }
 
-    fn reopen(&mut self, ix: usize) {
+    fn bring_back(&mut self, ix: usize) {
         let mut conversation = self.recent.remove(ix);
         conversation.behind = true;
         let superseded = conversation.refetching;
@@ -320,7 +365,7 @@ impl Store {
 
     pub fn title(&self, agent: &AgentInfo) -> SharedString {
         let session = agent.session_file.as_ref().and_then(|file| self.sessions.get(file));
-        conversation_title(agent.session_name.as_deref(), session)
+        conversation_title(agent.session_name.as_deref(), session).to_owned().into()
     }
 
     /// Clears the attention of the conversation on screen. A failure is ignored: the next occasion
@@ -401,7 +446,7 @@ impl Store {
                     stale = Some(conversation.agent_id.clone());
                 }
                 Update::Gone { request } if self.client.is_current_request(request) => {
-                    self.conversation = None;
+                    self.lose_conversation();
                     conversation_changed = true;
                 }
                 Update::Unreadable { request, error } if self.client.is_current_request(request) => {
@@ -422,11 +467,15 @@ impl Store {
             cx.notify();
         }
         self.tell_of_open(cx);
+        self.expand_open(cx);
+        if transcript_changed {
+            cx.emit(TranscriptChanged);
+        }
         if let Some(agent) = stale {
             cx.emit(ReviewStale { agent });
         }
         if overview_changed || self.connection != connection {
-            cx.emit(OverviewChanged);
+            self.overview_changed(cx);
         }
     }
 
@@ -468,17 +517,18 @@ impl Store {
     /// Returns what changed in the open conversation.
     fn apply_frame(&mut self, frame: StreamFrame) -> Applied {
         match frame {
-            StreamFrame::Baseline { agents, sessions, branches, prs, sidebar: _ } => {
+            StreamFrame::Baseline { agents, sessions, branches, prs, sidebar } => {
                 self.agents = agents.into_iter().map(|a| (a.id.clone(), a)).collect();
                 self.set_sessions(sessions);
                 self.branches = branches;
                 self.prs = prs;
+                self.sidebar.set(sidebar);
                 self.recent.retain(|c| self.agents.contains_key(&c.agent_id));
                 // Another `startedAt` means the agent was restarted, with a new event log.
                 let hydrated = self.conversation.as_ref().filter(|c| !c.refetching);
                 if let Some(session) = hydrated.and_then(|c| c.session.as_ref()) {
                     match self.agents.get(&session.agent.id) {
-                        None => self.conversation = None,
+                        None => self.lose_conversation(),
                         Some(agent) if agent.started_at != session.agent.started_at => self.refetch(),
                         Some(_) => {}
                     }
@@ -515,11 +565,11 @@ impl Store {
                 self.agents.insert(agent.id.clone(), agent);
             }
             StreamFrame::AgentClosed { agent_id } => {
+                if self.is_open(&agent_id) {
+                    self.lose_conversation();
+                }
                 self.agents.remove(&agent_id);
                 self.recent.retain(|c| c.agent_id != agent_id);
-                if self.is_open(&agent_id) {
-                    self.conversation = None;
-                }
             }
             StreamFrame::Catalog { sessions } => self.set_sessions(sessions),
             StreamFrame::Branch { cwd, branch: Some(branch) } => {
@@ -528,7 +578,7 @@ impl Store {
             StreamFrame::Branch { cwd, branch: None } => {
                 self.branches.remove(&cwd);
             }
-            StreamFrame::Sidebar { .. } => {}
+            StreamFrame::Sidebar { sidebar } => self.sidebar.set(sidebar),
             StreamFrame::Prs { prs } => self.prs = prs,
             StreamFrame::Unknown => {}
         }

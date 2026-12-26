@@ -26,6 +26,7 @@ struct Log {
     holds_streams: AtomicBool,
     requests: Mutex<Vec<String>>,
     holds: Mutex<Option<&'static str>>,
+    holds_answers: Mutex<Option<&'static str>>,
     fails: Mutex<Option<&'static str>>,
     unchanged: AtomicUsize,
 }
@@ -96,6 +97,12 @@ impl Proxy {
     /// one set.
     pub fn hold(&self, text: Option<&'static str>) {
         *self.log.holds.lock().unwrap() = text;
+    }
+
+    /// Lets the server have the requests with this text in them, as `requests` has them, and keeps its answers
+    /// for as long as it is the one set.
+    pub fn hold_answers(&self, text: Option<&'static str>) {
+        *self.log.holds_answers.lock().unwrap() = text;
     }
 
     /// Answers the requests with this text in them, as `requests` has them, that git failed, for as long as it
@@ -182,6 +189,9 @@ fn pass_on(mut client: TcpStream, address: &str, server: &str, log: &Log) {
         let mut answer = BufReader::new(server_side);
         let is_unchanged = |start: &[u8]| start.starts_with(b"HTTP/1.1 304");
         log.unchanged.fetch_add(answer.fill_buf().is_ok_and(is_unchanged).into(), Ordering::Relaxed);
+        while log.holds_answers.lock().unwrap().is_some_and(|text| whole.contains(text)) {
+            thread::sleep(Duration::from_millis(1));
+        }
         let _ = io::copy(&mut answer, &mut client);
     }
     let _ = client.shutdown(Shutdown::Both);

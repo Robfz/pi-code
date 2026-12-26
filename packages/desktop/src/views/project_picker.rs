@@ -14,12 +14,12 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::api::Api;
+use pi_code_client::overview::{Recency, base_name, checkout_name};
 use pi_code_client::protocol::{AgentInfo, DirSuggestion, ProjectSummary};
 
 use super::clock::now_ms;
 use super::error_text;
 use crate::format::relative_time;
-use crate::overview::{Recency, base_name, checkout_name};
 use crate::store::Store;
 
 const COMPLETION_DEBOUNCE: Duration = Duration::from_millis(250);
@@ -59,7 +59,7 @@ impl ProjectPicker {
             .on_click(move |_, window, cx| Self::open(store.clone(), window, cx))
     }
 
-    fn open(store: Entity<Store>, window: &mut Window, cx: &mut App) {
+    pub fn open(store: Entity<Store>, window: &mut Window, cx: &mut App) {
         let picker = cx.new(|cx| Self::new(store, window, cx));
         let focus = Cell::new(true);
         let id = window.open_dialog(cx, {
@@ -239,7 +239,7 @@ impl ProjectPicker {
                 let missing = project.layout.as_ref().is_some_and(|layout| layout.missing);
                 let label: SharedString = match &project.layout {
                     Some(layout) if layout.role != "container" => {
-                        format!("{}/{}", base_name(&layout.repo), checkout_name(layout, &project.cwd))
+                        format!("{}/{}", base_name(&layout.repo), checkout_name(&layout.repo, &project.cwd))
                     }
                     _ => base_name(&project.cwd).to_owned(),
                 }

@@ -51,10 +51,9 @@ fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
         move |_: &ClickEvent, window: &mut Window, cx: &mut App| run(&actions, window, cx).detach()
     };
     let start = {
-        let actions = SessionActions { store: store.clone(), agent_id: agent.id.clone() };
-        let cwd = agent.cwd.clone();
-        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-            actions.start_conversation(&cwd, window, cx).detach();
+        let (store, cwd) = (store.clone(), agent.cwd.clone());
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            store.update(cx, |store, cx| store.start_in(&cwd, cx));
         }
     };
     let review = {
