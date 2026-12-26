@@ -250,7 +250,7 @@ impl Store {
             && !self.is_ended(Some(&closed.agent), closed.session_file.as_deref())
     }
 
-    /// Resumes the session of the conversation that was closed.
+    /// Resumes the session of the conversation that was closed, with what was written there.
     pub fn reopen(&mut self, cx: &mut Context<Self>) {
         if self.opening.is_some() || !self.can_reopen() {
             return;
@@ -267,12 +267,17 @@ impl Store {
         request: Pending<AgentInfo>,
         cx: &mut Context<Self>,
     ) -> Pending<()> {
+        let resumes = |closed: &&Closed| opening.key.is_some() && opening.key == closed.session_file;
+        self.reopening = self.closed.as_ref().filter(resumes).map(|closed| closed.agent.clone());
         self.opening = Some(opening);
         self.overview_changed(cx);
         cx.notify();
         let selections = self.selections;
         self.settle(request, cx, move |this, result, cx| {
             this.opening = None;
+            if let (Some(closed), Ok(agent)) = (this.reopening.take(), result) {
+                this.drafts.update(cx, |drafts, cx| drafts.hand_over(&closed, &agent.id, cx));
+            }
             this.overview_changed(cx);
             cx.notify();
             this.show_new(result, selections, cx);

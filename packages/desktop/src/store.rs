@@ -111,6 +111,8 @@ pub struct Store {
     /// Made when it is first asked for after a change.
     overview: RefCell<Option<Rc<Overview>>>,
     opening: Option<Opening>,
+    /// The agent that was closed, while its session is resumed: its draft goes to the new one.
+    reopening: Option<String>,
     /// How many times a conversation was opened: what was asked for before doesn't open over it.
     selections: u64,
     /// The conversation whose groups were opened when it was, with its folder and repository.
@@ -173,6 +175,7 @@ impl Store {
             sidebar: SidebarState::default(),
             overview: RefCell::default(),
             opening: None,
+            reopening: None,
             selections: 0,
             expanded: None,
             endings: Vec::new(),
@@ -501,10 +504,16 @@ impl Store {
         }
     }
 
-    /// Drops the drafts and reviews of closed conversations. The open one may be newer than the agents
-    /// listed.
+    /// Drops the drafts and reviews of closed conversations, but for one that can be reopened from the screen or
+    /// is being. The open one may be newer than the agents listed.
     fn prune(&self, cx: &mut Context<Self>) {
-        let keep = |agent: &str| self.agents.contains_key(agent) || self.is_open(agent);
+        let closed = self.closed.as_ref().map(|closed| &closed.agent);
+        let kept = [closed, self.reopening.as_ref()];
+        let keep = |agent: &str| {
+            self.agents.contains_key(agent)
+                || self.is_open(agent)
+                || kept.iter().flatten().any(|kept| *kept == agent)
+        };
         self.drafts.update(cx, |drafts, _| drafts.prune(keep));
         self.review.update(cx, |review, _| review.prune(keep));
     }

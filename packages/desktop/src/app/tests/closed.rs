@@ -3,6 +3,7 @@
 use std::fs;
 
 use futures_lite::future::block_on;
+use pi_code_client::protocol::AgentInfo;
 
 use super::proxy::Proxy;
 use super::sessions::{click, has_dialog};
@@ -128,4 +129,48 @@ fn it_says_so_and_offers_what_there_is(cx: &mut TestAppContext) {
     press(cx, "escape");
     select(&store, cx, second.id());
     wait(cx, |cx| !is_shown(cx));
+}
+
+#[gpui::test]
+fn what_was_written_is_there_once_it_is_reopened(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat:2"]);
+    let proxy = Proxy::new(&harness);
+    let [first, second] = [0, 1].map(|ix| &harness.conversations[ix]);
+    let (store, cx) = open_listed(proxy.api.clone(), cx);
+    select(&store, cx, second.id());
+    type_text(cx, "unsent");
+    // A new list of agents, without it.
+    select(&store, cx, first.id());
+    proxy.hold_streams(true);
+    store.update(cx, |store, cx| store.select(second.id().to_owned(), cx));
+    block_on(harness.api.close_agent(second.id())).unwrap();
+    proxy.hold_streams(false);
+    run_until(&store, cx, |store| store.closed.is_some());
+    // One that can't be reopened is as it was.
+    proxy.fail(Some("POST /api/agents {"));
+    store.update(cx, |store, cx| store.reopen(cx));
+    run_until(&store, cx, |store| store.opening().is_none());
+    proxy.fail(None);
+    click(cx, "Reopen");
+    let is_second = |agent: &AgentInfo| agent.session_file.as_ref() == Some(&second.session_file);
+    run_until(&store, cx, |store| store.session().is_some_and(|s| is_second(&s.agent) && s.is_ready()));
+    assert_eq!(draft_text(&store, cx), "unsent");
+    type_text(cx, "!");
+    assert_eq!(draft_text(&store, cx), "unsent!");
+
+    // Also when the user is elsewhere by then, with another list in between.
+    let id = store.read_with(cx, |store, _| open_id(store).unwrap().to_owned());
+    block_on(harness.api.close_agent(&id)).unwrap();
+    run_until(&store, cx, |store| store.closed.is_some());
+    proxy.hold(Some("POST /api/agents {"));
+    store.update(cx, |store, cx| store.reopen(cx));
+    select(&store, cx, first.id());
+    run_until(&store, cx, |store| !store.is_behind());
+    proxy.hold(None);
+    let reopened = |store: &Store| store.agents.values().find(|agent| is_second(agent)).map(|a| a.id.clone());
+    run_until(&store, cx, |store| store.opening().is_none() && reopened(store).is_some());
+    assert_eq!(draft_text(&store, cx), "");
+    let id = store.read_with(cx, |store, _| reopened(store).unwrap());
+    select(&store, cx, &id);
+    assert_eq!(draft_text(&store, cx), "unsent!");
 }
