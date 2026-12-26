@@ -54,21 +54,19 @@ pub fn visible(text: impl Into<SharedString>) -> SharedString {
     visible.into()
 }
 
-/// What a program said, as git, which can be several lines: as one.
-pub fn visible_message(text: impl ToString) -> SharedString {
-    let text = text.to_string();
-    let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
-    visible(lines.collect::<Vec<_>>().join(" "))
+/// A text of several lines, such as what git says of a failure: each as `visible` has it.
+pub fn visible_lines(text: &str) -> SharedString {
+    let lines: Vec<_> = text.lines().map(|line| visible(line.to_owned())).collect();
+    lines.join("\n").into()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{visible, visible_message};
+    use super::{visible, visible_lines};
 
     #[test]
-    fn the_lines_of_a_message_become_one() {
-        let message = "fatal: no such place\r\n\nCheck\u{202e} it\n";
-        assert_eq!(&*visible_message(message), "fatal: no such place Check\\u{202e} it");
+    fn lines_stay_lines() {
+        assert_eq!(&*visible_lines("fatal: a\u{202e}b\r\n\ttry again\n"), "fatal: a\\u{202e}b\n try again");
     }
 
     #[test]

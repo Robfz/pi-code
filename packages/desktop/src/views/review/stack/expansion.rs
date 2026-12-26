@@ -14,7 +14,7 @@ use super::context::{self, Direction, Expanded, Gap, STEP, Shown};
 use super::{FileKey, FileStack};
 use crate::views::look::Look;
 use crate::views::show_error;
-use crate::visible::{visible, visible_message};
+use crate::visible::{visible, visible_lines};
 
 /// The file on disk isn't the one that the diff shown is of: it changed since, so the diff is to be read
 /// again.
@@ -156,7 +156,7 @@ impl FileStack {
                 show_error(visible(format!("The diff of {path} doesn't fit the file.")), window, cx);
             }
             Err(error) => {
-                show_error(visible_message(format!("Couldn't show more of {path}: {error}")), window, cx);
+                show_error(visible_lines(&format!("Couldn't show more of {path}: {error}")), window, cx);
             }
         }
     }

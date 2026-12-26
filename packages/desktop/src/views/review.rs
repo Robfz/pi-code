@@ -14,8 +14,10 @@ pub mod references;
 pub mod stack;
 mod states;
 
+use std::rc::Rc;
+
 use gpui_kit::assets::IconName;
-use gpui_kit::base::{Tab as TabButton, Tabs};
+use gpui_kit::base::{Scrollbar, ScrollbarAxis, Tab as TabButton, Tabs};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tooltip::Tooltip;
@@ -32,7 +34,7 @@ use super::panels::is_narrow;
 use super::{HEADER_HEIGHT, show_error};
 use crate::review::{DiffFontChanged, Part, Review, ReviewChanged, Tab};
 use crate::store::{PrsChanged, ReviewStale, Store, Switched};
-use crate::visible::visible;
+use crate::visible::{visible, visible_lines};
 
 const TAB: Pixels = px(32.);
 
@@ -89,9 +91,11 @@ pub struct ReviewPane {
     /// The conversation whose tabs these are.
     agent: Option<String>,
     tabs: Vec<OpenTab>,
-    /// The tab last scrolled to in the header.
-    revealed: Option<Tab>,
+    /// The tab last scrolled to in the header, and its place there.
+    revealed: Option<(Tab, usize)>,
     strip: ScrollHandle,
+    /// The pull requests being closed, by agent and number.
+    closing: Vec<(String, u32)>,
 }
 
 impl ReviewPane {
@@ -118,8 +122,15 @@ impl ReviewPane {
         })
         .detach();
         cx.subscribe(&review, |_, _, _: &DiffFontChanged, cx| cx.notify()).detach();
-        let mut this =
-            Self { store, review, agent: None, tabs: Vec::new(), revealed: None, strip: ScrollHandle::new() };
+        let mut this = Self {
+            store,
+            review,
+            agent: None,
+            tabs: Vec::new(),
+            revealed: None,
+            strip: ScrollHandle::new(),
+            closing: Vec::new(),
+        };
         this.sync(window, cx);
         this
     }
@@ -148,6 +159,7 @@ impl ReviewPane {
         let agent = store.conversation.as_ref().map(|conversation| conversation.agent_id.clone());
         if self.agent != agent {
             self.tabs.clear();
+            self.revealed = None;
             self.agent = agent;
         }
         let is_open = |number| store.open_prs().iter().any(|pr| pr.number == number);
@@ -164,13 +176,12 @@ impl ReviewPane {
         if tab != Tab::Changes && self.in_repository(cx) {
             self.read_if_stale(&agent, Tab::Changes, window, cx);
         }
-        if self.revealed != Some(tab) {
-            self.revealed = Some(tab);
-            let tabs = self.review.read(cx).of(&agent).tabs(self.store.read(cx).open_prs());
-            if let Some(ix) = tabs.iter().position(|other| *other == tab) {
-                self.strip.scroll_to_item(ix);
-            }
+        let tabs = self.review.read(cx).of(&agent).tabs(self.store.read(cx).open_prs());
+        let place = tabs.iter().position(|other| *other == tab).map(|ix| (tab, ix));
+        if let Some((_, ix)) = place.filter(|_| self.revealed != place) {
+            self.strip.scroll_to_item(ix);
         }
+        self.revealed = place;
     }
 
     /// Has a tab read what it shows, unless that is up to date. Makes it if it isn't there yet.
@@ -213,17 +224,24 @@ impl ReviewPane {
     }
 
     /// Closes a pull request, whose tab goes once it is.
-    fn close_pr(&self, number: u32, window: &mut Window, cx: &mut Context<Self>) {
+    fn close_pr(&mut self, number: u32, window: &mut Window, cx: &mut Context<Self>) {
         let Some(agent) = self.agent.clone() else { return };
+        self.closing.push((agent.clone(), number));
+        cx.notify();
         let request = self.store.read(cx).api.close_pr(&agent, number);
         cx.spawn_in(window, async move |this, cx| {
             let result = request.await;
-            let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(()) => {
-                    this.review.update(cx, |review, cx| review.leave_tab(&agent, Tab::Pr(number), cx));
-                }
-                Err(error) => {
-                    show_error(visible(format!("Couldn't close #{number}: {error}")), window, cx);
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.closing.retain(|closing| *closing != (agent.clone(), number));
+                cx.notify();
+                match result {
+                    Ok(()) => {
+                        this.review.update(cx, |review, cx| review.leave_tab(&agent, Tab::Pr(number), cx));
+                    }
+                    Err(error) => {
+                        let failure = visible_lines(&format!("Couldn't close #{number}: {error}"));
+                        show_error(failure, window, cx);
+                    }
                 }
             });
         })
@@ -244,6 +262,9 @@ impl ReviewPane {
             .h(TAB)
             .rounded_full()
             .text_size(META)
+            .border_1()
+            .border_color(transparent_black())
+            .focus_visible(|tab| tab.border_color(cx.theme().ring))
             .on_click(cx.listener(move |this, _, window, cx| this.pick_tab(tab, window, cx)));
         let (label, is_off) = match tab {
             Tab::Changes => ("Changes", !self.in_repository(cx)),
@@ -276,6 +297,10 @@ impl ReviewPane {
         let look = Look::of(cx);
         let pr = self.store.read(cx).open_prs().iter().find(|pr| pr.number == number);
         let title = pr.map(|pr: &PrAttachment| visible(pr.title.clone()));
+        let is_closing = self
+            .closing
+            .iter()
+            .any(|(agent, closing)| self.agent.as_ref() == Some(agent) && *closing == number);
         let button = button
             .accessibility_label(format!("#{number}"))
             .pl_3()
@@ -294,6 +319,7 @@ impl ReviewPane {
             .rounded(px(12.))
             .icon(IconName::X)
             .accessibility_label(format!("Close #{number}"))
+            .disabled(is_closing)
             .on_click(cx.listener(move |this, _, window, cx| this.close_pr(number, window, cx)));
         pill.flex().items_center().pr_1p5().child(button).child(close).into_any_element()
     }
@@ -336,6 +362,9 @@ impl ReviewPane {
             .overflow_x_scroll()
             .track_scroll(&self.strip)
             .children(tabs);
+        // A tab that the arrow keys lead to comes into sight.
+        let strip =
+            Scrollbar::bind_scroll_parent(strip, Rc::new(self.strip.clone()), ScrollbarAxis::Horizontal);
         let refresh = Button::new("refresh-review")
             .ghost()
             .small()
@@ -380,7 +409,8 @@ impl Render for ReviewPane {
         let view = self.tabs.iter().find(|tab| tab.tab == shown).map(|tab| tab.view.clone());
         let body = match view {
             Some(view) => view.into_any_element(),
-            // A pull request that is being opened, or a conversation whose snapshot is.
+            None if matches!(shown, Tab::Pr(_)) => pr::opening(cx),
+            // The conversation's snapshot is on its way.
             None => states::loading(cx),
         };
         v_flex()

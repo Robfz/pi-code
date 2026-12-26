@@ -17,7 +17,7 @@ use super::stack::{FileStack, Outdated};
 use super::states::{EmptyState, load_error, loading, not_a_repository};
 use crate::review::{DiffMode, Part, Review, ReviewChanged};
 use crate::store::Store;
-use crate::visible::{visible, visible_message};
+use crate::visible::{visible, visible_lines};
 
 enum State {
     Loading,
@@ -234,7 +234,7 @@ impl Changes {
                     Ok(()) => this.refresh(window, cx),
                     // It can quote git and the URL of the origin.
                     Err(error) => {
-                        this.fetch_error = Some(visible_message(format!("Couldn't fetch: {error}")))
+                        this.fetch_error = Some(visible_lines(&format!("Couldn't fetch: {error}")))
                     }
                 }
                 cx.notify();
