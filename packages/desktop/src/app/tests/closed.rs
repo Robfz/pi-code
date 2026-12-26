@@ -5,6 +5,7 @@ use std::fs;
 use futures_lite::future::block_on;
 
 use super::proxy::Proxy;
+use super::sessions::{click, has_dialog};
 use super::*;
 use crate::store::Closed;
 
@@ -91,4 +92,40 @@ fn one_closed_here_leaves_the_start_screen(cx: &mut TestAppContext) {
     drop(store.update(cx, |store, cx| store.close(id, cx)));
     run_until(&store, cx, |store| store.agents.is_empty() && store.conversation.is_none());
     assert!(store.read_with(cx, |store, _| store.closed.is_none()));
+}
+
+#[gpui::test]
+fn it_says_so_and_offers_what_there_is(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat:2"]);
+    let proxy = Proxy::new(&harness);
+    let [first, second] = [0, 1].map(|ix| &harness.conversations[ix]);
+    let (store, cx) = open_listed(proxy.api.clone(), cx);
+    let is_shown = |cx: &mut VisualTestContext| shows(cx, "Conversation closed");
+    select(&store, cx, first.id());
+    assert!(!is_shown(cx));
+    block_on(harness.api.close_agent(first.id())).unwrap();
+    wait(cx, |cx| is_shown(cx) && shows(cx, "Reopen"));
+
+    // Asked twice, it is resumed once.
+    proxy.hold(Some("POST /api/agents {"));
+    click(cx, "Reopen");
+    click(cx, "Reopen");
+    proxy.hold(None);
+    run_until(&store, cx, |store| store.session().is_some());
+    wait(cx, |cx| !is_shown(cx));
+    assert_eq!(proxy.requests("POST /api/agents {").len(), 1);
+
+    // Its session is deleted while it is there.
+    let id = store.read_with(cx, |store, _| open_id(store).unwrap().to_owned());
+    block_on(harness.api.close_agent(&id)).unwrap();
+    wait(cx, |cx| is_shown(cx) && shows(cx, "Reopen"));
+    block_on(harness.api.delete_session(&first.session_file)).unwrap();
+    wait(cx, |cx| is_shown(cx) && !shows(cx, "Reopen"));
+
+    // The last one: the sidebar has the same button.
+    click(cx, "New conversation");
+    wait(cx, has_dialog);
+    press(cx, "escape");
+    select(&store, cx, second.id());
+    wait(cx, |cx| !is_shown(cx));
 }

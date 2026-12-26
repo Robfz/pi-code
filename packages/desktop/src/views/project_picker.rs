@@ -302,6 +302,7 @@ impl ProjectPicker {
                     let time = relative_time(recency.at, now_ms());
                     let state = if missing { "missing · " } else { "" };
                     row(icon, name.clone(), path.clone(), cx)
+                        .when(missing, leaves_focus)
                         .when(place == Place::Worktree, |row| {
                             row.ml_2().pl_3().border_l_1().border_color(cx.theme().border)
                         })
@@ -326,7 +327,7 @@ impl ProjectPicker {
                             let (path, name) = (path.clone(), name.clone());
                             worktree_dialogs::open_new_over(dialog, path, name, &store, window, cx);
                         });
-                    h_flex()
+                    leaves_focus(h_flex())
                         .flex_1()
                         .min_w_0()
                         .gap_2()
@@ -357,6 +358,11 @@ fn row(icon: IconName, name: SharedString, path: SharedString, cx: &App) -> Div 
         .gap_2()
         .child(Icon::new(icon).small().text_color(theme.muted_foreground))
         .child(v_flex().flex_1().min_w_0().child(div().truncate().child(name)).child(path))
+}
+
+/// A row that can't be picked. A click on it leaves the focus in the search.
+fn leaves_focus(row: Div) -> Div {
+    row.on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }
 
 fn detail(text: impl Into<SharedString>, cx: &App) -> Div {

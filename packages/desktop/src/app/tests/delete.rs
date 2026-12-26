@@ -219,7 +219,7 @@ pub fn confirm(cx: &mut VisualTestContext, title: &str) {
 }
 
 /// Clicks the button that confirms what is on top.
-fn click_confirm(cx: &mut VisualTestContext) {
+pub fn click_confirm(cx: &mut VisualTestContext) {
     let button = confirms(cx).last().expect("a question waits").bounds().center();
     cx.simulate_click(button, Default::default());
 }

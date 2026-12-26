@@ -67,11 +67,13 @@ pub fn name_in_title(name: &str) -> String {
     }
 }
 
+type Confirmed = Box<dyn FnOnce(&mut Window, &mut App)>;
+
 /// The buttons of a question.
 struct Answer {
     confirm: &'static str,
     /// None once it was confirmed.
-    confirmed: Option<Box<dyn FnOnce(&mut Window, &mut App)>>,
+    confirmed: Option<Confirmed>,
     dialog: Option<DialogId>,
     /// Has the focus while it waits.
     focus: FocusHandle,
@@ -81,12 +83,7 @@ struct Answer {
 }
 
 impl Answer {
-    fn new(
-        confirm: &'static str,
-        confirmed: Box<dyn FnOnce(&mut Window, &mut App)>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    fn new(confirm: &'static str, confirmed: Confirmed, window: &Window, cx: &mut Context<Self>) -> Self {
         Self {
             confirm,
             confirmed: Some(confirmed),

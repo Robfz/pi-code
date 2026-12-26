@@ -38,6 +38,7 @@ mod live_output;
 mod messages;
 mod navigation;
 mod palette;
+mod picker;
 mod place;
 mod recent;
 mod review;
