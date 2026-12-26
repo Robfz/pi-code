@@ -25,6 +25,8 @@ use crate::views::{
 #[cfg(test)]
 mod tests;
 
+actions!(app, [Quit]);
+
 pub struct PiCode {
     store: Entity<Store>,
     sidebar: Entity<Sidebar>,
@@ -50,6 +52,10 @@ pub fn init(cx: &mut App) {
     theme.notification.placement = Anchor::TopCenter;
     // Every blink draws the window, and while it is drawn macOS keeps over 100 MB of graphics memory.
     theme.cursor_blink = theme.cursor_blink.with_idle_timeout(CARET_IDLE);
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+    // The menu shows the key that is bound by now.
+    cx.set_menus([Menu::new("Pi Code").items([MenuItem::action("Quit Pi Code", Quit)])]);
 }
 
 /// Opens the window where it was, on the conversation of `agent` or else on the one last open.
