@@ -252,7 +252,7 @@ fn what_is_on_its_way_out_is_not_asked_about_again(cx: &mut TestAppContext) {
     ];
     proxy.hold(Some("DELETE"));
     let fix = row(&store, cx, "Fix the parser");
-    drop(store.update(cx, |store, cx| store.delete(&store.delete_target(&fix), cx)));
+    drop(store.update(cx, |store, cx| store.delete(&store.delete_target(&fix).unwrap(), cx)));
     assert_eq!(are_off(cx, &deletes), [true, true, false]);
 
     // One worktree at a time is removed.

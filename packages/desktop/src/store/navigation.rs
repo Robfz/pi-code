@@ -319,13 +319,16 @@ impl Store {
         }
     }
 
-    /// What to delete to delete the conversation of this row.
-    pub fn delete_target(&self, row: &Row) -> DeleteTarget {
+    /// What to delete to delete the conversation of this row, as it was drawn: its agent can have another session
+    /// since. None when what it stood for can't be told any more.
+    pub fn delete_target(&self, row: &Row) -> Option<DeleteTarget> {
         let agent = row.agent.as_ref().and_then(|agent| self.agents.get(&*agent.id));
         match (agent, &row.session_file) {
-            (Some(agent), _) => DeleteTarget::agent(agent),
-            (None, Some(file)) => DeleteTarget::session(file),
-            (None, None) => DeleteTarget::default(),
+            (Some(agent), file) if agent.session_file.as_deref() == file.as_deref() => {
+                Some(DeleteTarget::agent(agent))
+            }
+            (_, Some(file)) => Some(DeleteTarget::session(file)),
+            (_, None) => None,
         }
     }
 

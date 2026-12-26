@@ -96,8 +96,9 @@ pub fn render(
         .on_click({
             let (store, row) = (store.clone(), row.clone());
             move |_, window, cx| {
-                let target = store.read(cx).delete_target(&row);
-                Ask::Delete(target, title.clone()).open(&store, window, cx);
+                if let Some(target) = store.read(cx).delete_target(&row) {
+                    Ask::Delete(target, title.clone()).open(&store, window, cx);
+                }
             }
         });
     // What is under the button isn't pressed with it.

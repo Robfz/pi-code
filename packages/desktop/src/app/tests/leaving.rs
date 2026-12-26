@@ -139,7 +139,7 @@ fn the_menu_deletes_a_conversation_once(cx: &mut TestAppContext) {
     // Refused at the end, so that it is still there.
     proxy.fail(Some("DELETE"));
     proxy.hold(Some("DELETE"));
-    store.update(cx, |store, cx| drop(store.delete(&store.delete_target(&row(store, id)), cx)));
+    store.update(cx, |store, cx| drop(store.delete(&store.delete_target(&row(store, id)).unwrap(), cx)));
     assert_eq!(are_on(cx, items), [false; 2]);
     proxy.hold(None);
     run_until(&store, cx, Store::is_idle);
@@ -177,7 +177,7 @@ fn a_conversation_being_deleted_isnt_opened(cx: &mut TestAppContext) {
     proxy.hold(Some("DELETE"));
     store.update(cx, |store, cx| {
         for key in [fix.id(), &docs.session_file] {
-            let target = store.delete_target(&row(store, key));
+            let target = store.delete_target(&row(store, key)).unwrap();
             drop(store.delete(&target, cx));
             store.open_row(&row(store, key), cx);
         }
@@ -229,7 +229,7 @@ fn the_session_being_deleted_isnt_reopened(cx: &mut TestAppContext) {
     run_until(&store, cx, |store| store.closed.is_some() && store.can_reopen());
     proxy.hold(Some("DELETE"));
     store.update(cx, |store, cx| {
-        let target = store.delete_target(&row(store, &chat.session_file));
+        let target = store.delete_target(&row(store, &chat.session_file)).unwrap();
         drop(store.delete(&target, cx));
         assert!(!store.can_reopen());
         store.reopen(cx);

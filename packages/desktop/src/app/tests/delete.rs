@@ -6,6 +6,7 @@ use std::path::Path;
 use futures_lite::future::{block_on, poll_once};
 use gpui_kit::test::TestEventExt as _;
 use gpui_kit::{MouseButton, Role};
+use pi_code_client::overview::Row;
 use pi_code_client::protocol::{AgentInfo, SidebarPatch};
 
 use super::proxy::Proxy;
@@ -15,7 +16,7 @@ use crate::store::DeleteTarget;
 use crate::views::{TYPING_PAUSE, delete_dialog};
 
 fn target(store: &Entity<Store>, cx: &mut VisualTestContext, key: &str) -> DeleteTarget {
-    store.read_with(cx, |store, _| store.delete_target(store.overview().row(key).expect(key)))
+    store.read_with(cx, |store, _| store.delete_target(store.overview().row(key).expect(key)).unwrap())
 }
 
 fn is_ending(store: &Store, key: &str) -> bool {
@@ -128,6 +129,28 @@ fn what_was_asked_about_is_deleted_whatever_its_agent_has_by_then(cx: &mut TestA
     // It runs on, on screen.
     assert!(store.read_with(cx, |store, _| store.is_open(first.id()) && moved(store)));
     assert_eq!(harness.snapshot(first.id()).agent.status, "ready");
+}
+
+#[gpui::test]
+fn a_row_asks_about_the_session_it_was_drawn_with(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat:2"]);
+    let [first, second] = [0, 1].map(|ix| &harness.conversations[ix]);
+    let (store, cx) = open_listed(harness.api.clone(), cx);
+    let drawn = store.read_with(cx, |store, _| store.overview().row(first.id()).unwrap().clone());
+    block_on(harness.api.new_session(first.id())).unwrap();
+    let file = |store: &Store| store.agents[first.id()].session_file.clone();
+    run_until(&store, cx, |store| file(store).is_some_and(|file| file != first.session_file));
+    let asked = store.read_with(cx, |store, _| store.delete_target(&drawn));
+    assert_eq!(asked, Some(DeleteTarget::session(&first.session_file)));
+    drop(store.update(cx, |store, cx| store.delete(&asked.unwrap(), cx)));
+    wait(cx, |_| !first.has_file());
+    run_until(&store, cx, Store::is_idle);
+    assert!(store.read_with(cx, |store, _| store.agents.contains_key(first.id())) && second.has_file());
+
+    // Drawn without one, it doesn't say which it was.
+    let mut drawn = Row::clone(&drawn);
+    drawn.session_file = None;
+    assert_eq!(store.read_with(cx, |store, _| store.delete_target(&drawn)), None);
 }
 
 #[gpui::test]
