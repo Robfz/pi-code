@@ -11,6 +11,7 @@ use pi_code_client::protocol::SlashCommand;
 
 use super::Composer;
 use crate::slash::{Mention, Suggestion, mention, mention_text, slash_query, suggest};
+use crate::visible::visible;
 
 /// How long pi's commands are kept before they are asked for again.
 const COMMANDS_FRESH: Duration = Duration::from_secs(60);
@@ -215,15 +216,15 @@ impl Composer {
         let theme = cx.theme();
         let (muted, mono) = (theme.muted_foreground, theme.mono_font_family.clone());
         let row = |(index, item): (usize, &Item)| {
-            let label = match item {
+            let label = visible(match item {
                 Item::Command(command) => format!("/{}", command.name),
                 Item::File(path) => path.clone(),
-            };
+            });
             let content = match item {
                 Item::Command(command) => h_flex()
                     .w_full()
                     .gap_2()
-                    .child(div().flex_none().font_family(mono.clone()).child(format!("/{}", command.name)))
+                    .child(div().flex_none().font_family(mono.clone()).child(label.clone()))
                     .children(command.builtin.and_then(|builtin| builtin.argument_hint).map(|hint| {
                         div().flex_none().font_family(mono.clone()).text_xs().text_color(muted).child(hint)
                     }))
@@ -234,20 +235,17 @@ impl Composer {
                             .truncate()
                             .text_xs()
                             .text_color(muted)
-                            .child(command.description.clone()),
+                            .child(visible(command.description.clone())),
                     )
                     .child(div().flex_none().text_xs().text_color(muted).child(command.source)),
                 Item::File(path) => {
                     let (folder, name) = path.rsplit_once('/').unwrap_or(("", path));
-                    h_flex().w_full().gap_2().child(div().flex_none().child(name.to_owned())).child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(folder.to_owned()),
-                    )
+                    let (folder, name) = (visible(folder.to_owned()), visible(name.to_owned()));
+                    h_flex()
+                        .w_full()
+                        .gap_2()
+                        .child(div().flex_none().child(name))
+                        .child(div().flex_1().min_w_0().truncate().text_xs().text_color(muted).child(folder))
                 }
             };
             ListItem::new(("completion", index))

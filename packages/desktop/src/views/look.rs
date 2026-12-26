@@ -6,6 +6,7 @@ use std::sync::Arc;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::*;
+use pi_code_client::protocol::PrState;
 
 use super::text_tone;
 
@@ -54,6 +55,10 @@ pub struct Look {
     pub user_message: Hsla,
     /// What is live.
     pub accent: Hsla,
+    /// Behind a button that is on.
+    pub accent_soft: Hsla,
+    /// Raised over a tint, as the tab shown is over the others.
+    pub raised: Hsla,
     /// Links and line references.
     pub link: Hsla,
     /// Finished and added, as an icon, a bar or a tint. As text, `added`.
@@ -68,7 +73,7 @@ pub struct Look {
     pub ultraspawn: Hsla,
     /// Behind selected text.
     pub selection: Hsla,
-    mono_font: SharedString,
+    pub mono_font: SharedString,
 }
 
 impl Look {
@@ -77,6 +82,7 @@ impl Look {
         let (foreground, muted) = (theme.foreground, theme.muted_foreground);
         let by_mode = |light: f32, dark: f32| if theme.is_dark() { dark } else { light };
         let accent = Hsla { s: 0.4, l: by_mode(0.45, 0.6), ..theme.blue };
+        let accent_soft = accent.opacity(by_mode(0.12, 0.2));
         Self {
             foreground,
             subtle: foreground.opacity(by_mode(0.85, 0.8)),
@@ -87,8 +93,10 @@ impl Look {
             chip: foreground.opacity(by_mode(0.065, 0.075)),
             hover: foreground.opacity(0.05),
             hairline: theme.border,
-            user_message: accent.opacity(by_mode(0.12, 0.2)),
+            user_message: accent_soft,
             accent,
+            accent_soft,
+            raised: theme.popover.blend(foreground.opacity(by_mode(0., 0.16))),
             link: theme.blue,
             done: theme.success,
             error: theme.danger,
@@ -99,6 +107,15 @@ impl Look {
             ultraspawn: text_tone(theme.magenta, cx),
             selection: theme.selection,
             mono_font: theme.mono_font_family.clone(),
+        }
+    }
+
+    /// The state of a pull request as text, as GitHub colours it: green, purple and red.
+    pub fn pr_state(&self, state: PrState) -> Hsla {
+        match state {
+            PrState::Open => self.added,
+            PrState::Merged => self.ultraspawn,
+            PrState::Closed => self.removed,
         }
     }
 

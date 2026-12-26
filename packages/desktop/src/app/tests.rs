@@ -31,6 +31,8 @@ mod live_output;
 mod messages;
 mod place;
 mod recent;
+mod review;
+mod review_opening;
 mod selection;
 mod session;
 mod sessions;

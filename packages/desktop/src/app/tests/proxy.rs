@@ -24,6 +24,10 @@ struct Log {
     is_stalled: AtomicBool,
     let_through: AtomicUsize,
     holds_streams: AtomicBool,
+    requests: Mutex<Vec<String>>,
+    holds: Mutex<Option<&'static str>>,
+    fails: Mutex<Option<&'static str>>,
+    unchanged: AtomicUsize,
 }
 
 pub struct Proxy {
@@ -82,6 +86,29 @@ impl Proxy {
         self.log.holds_streams.store(hold, Ordering::Relaxed);
     }
 
+    /// The requests so far with this text in them, in order, each as `POST /api/agents/<id>/prs {"number":7}`.
+    pub fn requests(&self, text: &str) -> Vec<String> {
+        let requests = self.log.requests.lock().unwrap();
+        requests.iter().filter(|request| request.contains(text)).cloned().collect()
+    }
+
+    /// Keeps the requests with this text in them, as `requests` has them, waiting for as long as it is the
+    /// one set.
+    pub fn hold(&self, text: Option<&'static str>) {
+        *self.log.holds.lock().unwrap() = text;
+    }
+
+    /// Answers the requests with this text in them, as `requests` has them, that git failed, for as long as it
+    /// is the one set.
+    pub fn fail(&self, text: Option<&'static str>) {
+        *self.log.fails.lock().unwrap() = text;
+    }
+
+    /// How many answers were that what the client has is still the same.
+    pub fn unchanged(&self) -> usize {
+        self.log.unchanged.load(Ordering::Relaxed)
+    }
+
     /// Whether the event stream is held up, after the text it was last set to if that was let through before.
     pub fn is_stalled(&self) -> bool {
         self.log.is_stalled.load(Ordering::Relaxed)
@@ -129,6 +156,18 @@ fn pass_on(mut client: TcpStream, address: &str, server: &str, log: &Log) {
             return;
         }
     }
+    let line = request.trim_end_matches(" HTTP/1.1");
+    let whole = format!("{line} {}", String::from_utf8_lossy(&body)).trim_end().to_owned();
+    log.requests.lock().unwrap().push(whole.clone());
+    while log.holds.lock().unwrap().is_some_and(|text| whole.contains(text)) {
+        thread::sleep(Duration::from_millis(1));
+    }
+    if log.fails.lock().unwrap().is_some_and(|text| whole.contains(text)) {
+        let body = r#"{"error":{"code":"git_failed","message":"git failed:\nno luck"}}"#;
+        let head = format!("HTTP/1.1 502 Bad Gateway\r\nContent-Length: {}\r\n\r\n", body.len());
+        let _ = client.write_all((head + body).as_bytes());
+        return;
+    }
     let is_stream = request.contains("/api/stream");
     while is_stream && log.holds_streams.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(1));
@@ -140,7 +179,10 @@ fn pass_on(mut client: TcpStream, address: &str, server: &str, log: &Log) {
     if is_stream {
         let _ = pass_on_events(server_side, &client, log);
     } else {
-        let _ = io::copy(&mut server_side, &mut client);
+        let mut answer = BufReader::new(server_side);
+        let is_unchanged = |start: &[u8]| start.starts_with(b"HTTP/1.1 304");
+        log.unchanged.fetch_add(answer.fill_buf().is_ok_and(is_unchanged).into(), Ordering::Relaxed);
+        let _ = io::copy(&mut answer, &mut client);
     }
     let _ = client.shutdown(Shutdown::Both);
 }

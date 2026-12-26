@@ -3,7 +3,7 @@
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use gpui_kit::{MouseButton, point, px, size};
-use pi_code_client::protocol::GitStatus;
+use pi_code_client::protocol::{Git, GitStatus};
 use pi_code_client::user_message::format_file_block;
 use serde_json::{Value, json};
 
@@ -340,7 +340,8 @@ fn pull_requests_open_on_github_once_the_repository_is_known(cx: &mut TestAppCon
     assert!(!shows(cx, "Open #12 on GitHub"));
     store.update(cx, |store, cx| {
         let session = store.conversation.as_mut().unwrap().session.as_mut().unwrap();
-        session.git_status = Some(GitStatus { branch: None, dirty: false, repo: Some("octo/repo".into()) });
+        session.git_status =
+            Git::Repository(GitStatus { branch: None, dirty: false, repo: Some("octo/repo".into()) });
         cx.notify();
     });
     cx.run_until_parked();

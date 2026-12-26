@@ -16,8 +16,11 @@
  * of extension message, then a search that waits for its curator until a message is steered;
  * `dev/spawn-<mode>.jsonl`: finished and failed calls of the `spawn` tool, then one that runs for some
  * ten seconds; `dev/everything.jsonl`: every kind of message, tool and divider, then a run of twenty
- * seconds with most of them). In a recording, `"@1200"` is the time 1.2 s after the harness started, for
- * what is shown as time passed. Speed 0, the default, replays instantly, 1 as recorded, N N× faster.
+ * seconds with most of them). `review[:<fixture>]` replays the fixture (default: short-answer) in a
+ * folder with changes, branches, an origin and pull requests, which `dev/review-repo.ts` describes:
+ * `review:long-stream@1`. `node dev/push-to-pr.ts <cwd> 7` pushes to one. In a recording, `"@1200"` is
+ * the time 1.2 s after the harness started, for what is shown as time passed. Speed 0, the default,
+ * replays instantly, 1 as recorded, N N× faster.
  */
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,6 +33,7 @@ import { type Control, controlFile } from "../../../e2e/harness/pi-wrapper.ts";
 import { type Server, startServer } from "../../../e2e/harness/server.ts";
 import { fixturePath, loadFixture } from "../../../test/fake-pi.ts";
 import type { AgentInfo, SessionsResponse } from "../../protocol/src/types.ts";
+import { makeReviewRepo } from "./review-repo.ts";
 
 interface Conversation {
   /** Agent id; null for `past-session`. */
@@ -39,6 +43,10 @@ interface Conversation {
   sessionFile: string;
   /** The fixture's user message; the run replays whatever is sent. Null when it has none. */
   prompt: string | null;
+  /** Of `review`: what GitHub says of its pull requests, a file with a list of `Pr` (`dev/review-repo.ts`). */
+  prs: string | null;
+  /** The empty folder that is the home of git. */
+  home: string;
 }
 
 const GENERATED: Record<FixtureKind, true> = {
@@ -62,8 +70,24 @@ function makeRoot(): string {
   mkdirSync(bin);
   const wrapper = fileURLToPath(new URL("../../../e2e/harness/pi-wrapper.ts", import.meta.url));
   shim(join(bin, "pi"), `exec "${process.execPath}" "${realpathSync(wrapper)}" "$@"`);
+  // Always there, so that nothing asks GitHub.
+  const gh = fileURLToPath(new URL("gh.ts", import.meta.url));
+  shim(join(bin, "gh"), `exec "${process.execPath}" "${gh}" "${join(root, "prs")}" "$@"`);
   shim(join(bin, "trash"), 'exec rm -f -- "$@"');
   return root;
+}
+
+/**
+ * The home of every git started here and by the server: an empty folder. In the developer's, git would find
+ * which files to ignore and how to compare them (`~/.config/git/ignore` and `attributes`), whatever
+ * `GIT_CONFIG_GLOBAL` says.
+ */
+function makeHome(root: string): string {
+  const home = join(root, "empty-home");
+  mkdirSync(home);
+  process.env.HOME = home;
+  process.env.XDG_CONFIG_HOME = home;
+  return home;
 }
 
 /** The first prompt in a recording. */
@@ -112,13 +136,15 @@ async function waitReady(app: App, conversation: Project & { id: string }): Prom
 }
 
 async function createConversation(app: App, server: Server, spec: string): Promise<Conversation> {
-  const [fixture = "", speedText = "0"] = spec.split("@");
+  const [name = "", speedText = "0"] = spec.split("@");
+  const isReview = /^review(:|$)/.test(name);
+  const fixture = isReview ? name.slice("review:".length) || "short-answer" : name;
   const speed = Number(speedText);
   if (!Number.isFinite(speed) || speed < 0) throw new Error(`invalid speed: ${spec}`);
   if (fixture === "past-session") {
     const { cwd, sessionFile, prompt } = app.seedSession();
     await waitListed(server, sessionFile);
-    return { id: null, fixture, cwd, sessionFile, prompt };
+    return { id: null, fixture, cwd, sessionFile, prompt, prs: null, home };
   }
   let project: Project;
   let prompt: string | null;
@@ -131,11 +157,13 @@ async function createConversation(app: App, server: Server, spec: string): Promi
     project = recordedProject(app, server, path, speed);
   }
   const { cwd } = project;
+  const prs = isReview ? join(root, "prs", `${basename(cwd)}.json`) : null;
+  if (prs !== null) makeReviewRepo(cwd, root, prs);
   const { agent } = await server.api<{ agent: AgentInfo }>("POST", "/api/agents", { cwd });
   const conversation = { ...project, id: agent.id };
   await waitReady(app, conversation);
   const { sessionFile = project.sessionFile } = (await app.snapshot(conversation)).agent;
-  return { id: agent.id, fixture, cwd, sessionFile, prompt };
+  return { id: agent.id, fixture, cwd, sessionFile, prompt, prs, home };
 }
 
 // A request can go out on a kept connection as the server closes it. Nothing read it then.
@@ -143,11 +171,12 @@ const { fetch } = globalThis;
 globalThis.fetch = (...request) =>
   fetch(...request).catch((error: Error) => {
     const { code } = (error.cause ?? {}) as { code?: unknown };
-    if (code !== "ECONNRESET") throw error;
+    if (code !== "ECONNRESET" && code !== "UND_ERR_SOCKET") throw error;
     return fetch(...request);
   });
 
 const root = makeRoot();
+const home = makeHome(root);
 process.env.E2E_ROOT = root;
 const starting = startServer(join(root, "server"));
 

@@ -1,4 +1,4 @@
-//! The files the app keeps: JSON, one per server and purpose.
+//! The files the app keeps: JSON, one per server and purpose, or one for all servers.
 
 use std::fs;
 use std::io;
@@ -18,6 +18,11 @@ impl Global for DataDir {}
 pub fn file(purpose: &str, origin: &str, cx: &App) -> Option<PathBuf> {
     let name = format!("{}.json", utf8_percent_encode(origin, NON_ALPHANUMERIC));
     cx.try_global::<DataDir>().map(|dir| dir.0.join(purpose).join(name))
+}
+
+/// The file `name` for what is the same with every server.
+pub fn app_file(name: &str, cx: &App) -> Option<PathBuf> {
+    cx.try_global::<DataDir>().map(|dir| dir.0.join(format!("{name}.json")))
 }
 
 /// What `file` holds, or the default if it is missing or damaged.

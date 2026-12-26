@@ -1,15 +1,18 @@
-//! Replays the TypeScript reducers' steps (`oracle/generate.ts`) and compares every state.
+//! Compares with what the TypeScript code makes of the same: every state its reducers reach
+//! (`oracle/generate.ts`), and the references in texts (`oracle/refs.ts`).
 
 use std::process::Command;
 
 use pi_code_client::live::LiveState;
-use pi_code_client::protocol::{ServerEvent, Snapshot};
+use pi_code_client::protocol::{Git, ServerEvent, Snapshot};
+use pi_code_client::refs::{CodeRef, Ref, find_refs, format_code_ref, pr_ref_numbers};
 use pi_code_client::session::Session;
 use pi_code_client::turns::{
     ActivityKind, CallStatus, Item, Step as TurnStep, StepKind, Turn, Turns, fold_steps, group_count_label,
     group_steps, live_steps,
 };
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 #[derive(Deserialize)]
@@ -31,6 +34,14 @@ fn normalize(value: Value) -> Value {
         Value::Array(items) => items.into_iter().map(normalize).collect(),
         Value::Object(map) => Value::Object(map.into_iter().map(|(k, v)| (k, normalize(v))).collect()),
         other => other,
+    }
+}
+
+fn git(git: &Git) -> Value {
+    match git {
+        Git::Unread => json!("unread"),
+        Git::NoRepository => Value::Null,
+        Git::Repository(status) => json!(status),
     }
 }
 
@@ -117,15 +128,17 @@ fn transcript(turns: &Turns, session: &Session) -> Value {
     })
 }
 
+/// What the script prints.
+fn run<T: DeserializeOwned>(script: &str) -> T {
+    let output =
+        Command::new("node").arg(script).current_dir(env!("CARGO_MANIFEST_DIR")).output().expect("node runs");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
 #[test]
 fn matches_the_typescript_reducers() {
-    let output = Command::new("node")
-        .arg("oracle/generate.ts")
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("node runs");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let cases: Vec<Case> = serde_json::from_slice(&output.stdout).unwrap();
+    let cases: Vec<Case> = run("oracle/generate.ts");
     assert!(cases.len() > 5);
     for case in cases {
         let snapshot: Snapshot = serde_json::from_value(json!({
@@ -149,7 +162,7 @@ fn matches_the_typescript_reducers() {
                 "sessionName": session.agent.session_name,
                 "isStreaming": session.agent.is_streaming,
                 "stats": session.stats,
-                "gitStatus": session.git_status,
+                "gitStatus": git(&session.git_status),
                 "subagentSpend": session.subagent_spend(),
                 "thinkingLevel": session.state.as_ref().and_then(|s| s.thinking_level.as_ref()),
                 "transcript": transcript(&turns, &session),
@@ -163,5 +176,81 @@ fn matches_the_typescript_reducers() {
             }
             assert_eq!(actual, expected, "after {label:.300}");
         }
+    }
+}
+
+#[derive(Deserialize)]
+struct References {
+    texts: Vec<TextCase>,
+    refs: Vec<Written>,
+}
+
+#[derive(Deserialize)]
+struct TextCase {
+    text: String,
+    lines: Vec<Found<Lines>>,
+    prs: Vec<Found<Number>>,
+    numbers: Vec<u32>,
+}
+
+/// A reference and its place in UTF-16.
+#[derive(Deserialize)]
+struct Found<T> {
+    index: usize,
+    length: usize,
+    #[serde(flatten)]
+    reference: T,
+}
+
+#[derive(Deserialize)]
+struct Number {
+    number: u32,
+}
+
+#[derive(Deserialize)]
+struct Lines {
+    path: String,
+    start: Line,
+    end: Line,
+    rev: Option<String>,
+}
+
+/// JSON has null for JavaScript's Infinity.
+type Line = Option<f64>;
+
+#[derive(Deserialize)]
+struct Written {
+    #[serde(rename = "ref")]
+    reference: Lines,
+    text: Option<String>,
+}
+
+impl From<Lines> for CodeRef {
+    fn from(Lines { path, start, end, rev }: Lines) -> Self {
+        let [start, end] = [start, end].map(|line| line.map_or(u32::MAX, |line| line as u32));
+        Self { path, start, end, rev }
+    }
+}
+
+#[test]
+fn matches_the_typescript_references() {
+    let References { texts, refs } = run("oracle/refs.ts");
+    let (mut lines_found, mut prs_found) = (0, 0);
+    for TextCase { text, lines, prs, numbers } in texts {
+        (lines_found, prs_found) = (lines_found + lines.len(), prs_found + prs.len());
+        let lines = lines.into_iter().map(|f| (f.index, f.length, Ref::Lines(f.reference.into())));
+        let prs = prs.into_iter().map(|f| (f.index, f.length, Ref::Pr(f.reference.number)));
+        let mut expected: Vec<_> = lines.chain(prs).collect();
+        expected.sort_by_key(|(index, ..)| *index);
+        let utf16 = |text: &str| text.encode_utf16().count();
+        let found = find_refs(&text).into_iter();
+        let found = found.map(|(at, what)| (utf16(&text[..at.start]), utf16(&text[at]), what));
+        assert_eq!(found.collect::<Vec<_>>(), expected, "{text:?}");
+        assert_eq!(pr_ref_numbers(&text), numbers, "{text:?}");
+    }
+    assert!(lines_found > 1000 && prs_found > 1000, "{lines_found} and {prs_found}");
+    for Written { reference, text } in refs {
+        let reference = reference.into();
+        assert_eq!(format_code_ref(&reference), text, "{reference:?}");
     }
 }

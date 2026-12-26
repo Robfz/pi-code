@@ -57,9 +57,16 @@ fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
             actions.start_conversation(&cwd, window, cx).detach();
         }
     };
+    let review = {
+        let store = store.clone();
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            store.update(cx, |store, cx| store.open_changes(cx));
+        }
+    };
     // Nothing runs in a repository's container folder.
     let in_container = agent.layout.as_ref().is_some_and(|layout| layout.role == "container");
     menu.min_w(px(260.))
+        .item(item("Review changes", IconName::GitCompare).on_click(review))
         .item(item("Fork", IconName::GitFork).disabled(!ready).on_click(dialog(session_dialogs::open_fork)))
         .item(item("Clone", IconName::Copy).disabled(!ready).on_click(action(SessionActions::clone_session)))
         .item(

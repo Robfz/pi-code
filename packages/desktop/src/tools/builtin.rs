@@ -87,7 +87,7 @@ fn read_range(args: &Value) -> Option<String> {
     let number = |key| number(args, key);
     let start = number("offset").unwrap_or(1);
     match number("limit") {
-        Some(limit) => Some(format!(":{start}-{}", start + limit - 1)),
+        Some(limit) => Some(format!(":{start}-{}", start.saturating_add(limit).saturating_sub(1))),
         None => (start > 1).then(|| format!(":{start}-")),
     }
 }

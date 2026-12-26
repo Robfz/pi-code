@@ -1,21 +1,22 @@
 //! `edit` and `write`: the file and how much changed, over the change.
 
-mod diff;
-
 use std::rc::Rc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::h_flex;
 use gpui_kit::*;
 use pi_code_client::patch::{count_lines, line_count};
+use pi_code_client::paths::cwd_relative;
+use pi_code_client::refs::CodeRef;
 use pi_code_client::turns::{CallStatus, FileCounts};
 use serde_json::Value;
 
 use super::builtin::{error, note_body};
 use super::{Body, Target, ToolCall, ToolLabel, ToolRenderer, plural};
-use crate::views::body_card;
-use crate::views::lines::Lines;
+use crate::views::lines::{CodeFont, LineSelection, Lines};
 use crate::views::look::{Look, MICRO};
+use crate::views::review::references::add_reference;
+use crate::views::{body_card, diff};
 
 pub struct Edit;
 
@@ -36,8 +37,8 @@ impl ToolRenderer for Edit {
     fn body(&self, call: &ToolCall, body: &Body, _: &mut Window, cx: &mut App) -> AnyElement {
         let path = call.path().unwrap_or_default();
         if let Some(patch) = patch(call) {
-            let change = body.keep("change", cx, |_| diff::from_patch(patch, path));
-            return diff_body(&change, body, cx);
+            let change = body.keep("change", cx, |_| diff::from_patch(patch).lines(path));
+            return diff_body(&change, call, body, cx);
         }
         let Some(result) = &call.result else {
             let edits = match edit_count(&call.args) {
@@ -76,8 +77,8 @@ impl ToolRenderer for Write {
             return note_body("Empty file", cx);
         }
         let path = call.path().unwrap_or_default();
-        let change = body.keep("change", cx, |_| diff::from_content(content, path));
-        diff_body(&change, body, cx)
+        let change = body.keep("change", cx, |_| diff::from_content(content).lines(path));
+        diff_body(&change, call, body, cx)
     }
 }
 
@@ -95,9 +96,17 @@ fn edit_count(args: &Value) -> usize {
     }
 }
 
-fn diff_body(change: &Rc<Lines>, body: &Body, cx: &App) -> AnyElement {
-    let look = Look::of(cx);
-    let lines = look.mono(div()).text_color(look.subtle).child(change.view(body.id("diff")));
+/// The change. Lines picked by their numbers become a reference to the file as it is on disk: no commit has
+/// what a call left, and later ones may have moved the lines.
+fn diff_body(change: &Rc<Lines>, call: &ToolCall, body: &Body, cx: &App) -> AnyElement {
+    let font = CodeFont::new(body.store.read(cx).review.read(cx).diff_font_size(), cx);
+    let (store, path) = (body.store.clone(), cwd_relative(call.path().unwrap_or_default(), &call.cwd));
+    let path = path.to_owned();
+    let lines = change.view(body.id("diff")).font(font).on_pick(move |picked, window, cx| {
+        let LineSelection { start, end, .. } = picked;
+        add_reference(&store, &CodeRef { path: path.clone(), start, end, rev: None }, window, cx);
+    });
+    let lines = div().text_color(Look::of(cx).subtle).child(lines);
     body_card(cx).p_0().py_3().child(lines).into_any_element()
 }
 

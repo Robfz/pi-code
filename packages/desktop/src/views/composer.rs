@@ -6,6 +6,7 @@
 
 mod builtin;
 mod completion;
+mod references;
 
 use gpui_kit::base::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, OutdentInline};
 use gpui_kit::component::attachment::{
@@ -25,9 +26,11 @@ use pi_code_client::user_message::prompt_history;
 use self::completion::Completion;
 use super::context_meter::ContextMeter;
 use super::model_picker::ModelPicker;
+use super::panels::is_narrow;
 use super::{card, show_error};
 use crate::attachments::{Attachment, Content, Source, compose_prompt};
 use crate::drafts::{Drafts, Replaced};
+use crate::review::prs_named;
 use crate::session_actions::SessionActions;
 use crate::slash::{Bash, find_builtin, parse_bash, parse_slash};
 use crate::store::Store;
@@ -66,9 +69,9 @@ impl Composer {
         let input = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, MAX_ROWS));
         cx.observe_in(&store, window, Self::sync).detach();
         cx.observe(&drafts, |_, _, cx| cx.notify()).detach();
-        cx.subscribe_in(&drafts, window, |this, _, Replaced { agent, focus }, window, cx| {
+        cx.subscribe_in(&drafts, window, |this, _, Replaced { agent, focus, inserted }, window, cx| {
             if this.agent.as_ref() == Some(agent) {
-                this.show_draft(*focus, window, cx);
+                this.show_draft(*focus, inserted.as_deref(), window, cx);
             }
         })
         .detach();
@@ -98,7 +101,7 @@ impl Composer {
         if self.agent != agent {
             self.agent = agent;
             self.completion = Completion::default();
-            self.show_draft(true, window, cx);
+            self.show_draft(true, None, window, cx);
         }
         let placeholder = match self.is_ready(cx) {
             false => "Waiting for pi…",
@@ -132,15 +135,29 @@ impl Composer {
         Some(SessionActions { store: self.store.clone(), agent_id: self.agent.clone()? })
     }
 
-    /// Puts the conversation's draft in the input. `focus` focuses it unless a question or a modal
+    /// Puts the conversation's draft in the input. If all that changed is that `inserted` took the place of
+    /// the selection, that is an edit, which can be undone. `focus` focuses it unless a question or a modal
     /// dialog has the focus.
-    fn show_draft(&mut self, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_draft(
+        &mut self,
+        focus: bool,
+        inserted: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(agent) = &self.agent else { return };
         let draft = self.drafts.read(cx).get(agent);
         let (text, selection) = draft.map(|d| (d.text.clone(), d.selection.clone())).unwrap_or_default();
         self.input.update(cx, |input, cx| {
-            input.set_value(text, window, cx);
-            input.set_selected_range(selection, cx);
+            // Else it would take the place of what an input method composes.
+            if let Some(inserted) = inserted.filter(|_| !input.is_composing()) {
+                // Without the other carets, which the draft doesn't know.
+                input.set_selected_range(input.selected_range(), cx);
+                input.replace(inserted.to_owned(), window, cx);
+            } else {
+                input.set_value(text, window, cx);
+                input.set_selected_range(selection, cx);
+            }
         });
         if focus && !self.store.read(cx).is_asking() && !window.has_active_dialog(cx) {
             self.focus(window, cx);
@@ -149,9 +166,10 @@ impl Composer {
         cx.notify();
     }
 
-    /// Keeps the draft and the completions up to what the user does in the input.
+    /// Keeps the references, the draft and the completions up to what the user does in the input.
     fn on_input(&mut self, cx: &mut Context<Self>) {
         cx.notify();
+        self.input.update(cx, references::mark);
         let Some(agent) = &self.agent else { return };
         let input = self.input.read(cx);
         let (text, selection) = (input.value(), input.selected_range());
@@ -203,7 +221,7 @@ impl Composer {
         if draft.attachments.is_empty() {
             if let Some(Bash { command, exclude_from_context }) = parse_bash(&typed) {
                 let request = api.bash(&agent, command, exclude_from_context);
-                return self.deliver(agent, request, window, cx);
+                return self.deliver(agent, request, Vec::new(), window, cx);
             }
             if let Some((name, args)) = parse_slash(&typed)
                 && let Some(command) = find_builtin(name)
@@ -224,22 +242,28 @@ impl Composer {
             false => StreamingBehavior::Steer,
         });
         let request = api.prompt(&agent, &message, &images, streaming);
-        self.deliver(agent, request, window, cx);
+        self.deliver(agent, request, prs_named(&typed), window, cx);
     }
 
-    /// Empties the draft, which `request` carries, and puts it back if that fails.
+    /// Empties the draft, which `request` carries, and puts it back if that fails. Else it opens the pull
+    /// requests `named` in it.
     fn deliver<T: 'static>(
         &mut self,
         agent: String,
         request: Pending<T>,
+        named: Vec<u32>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let id = self.drafts.update(cx, |drafts, cx| drafts.take(&agent, cx));
+        let session = self.store.read(cx).session_file(&agent).map(str::to_owned);
         cx.spawn_in(window, async move |this, cx| {
             let result = request.await;
             let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(_) => this.drafts.update(cx, |drafts, _| drafts.delivered(&agent, id)),
+                Ok(_) => {
+                    this.drafts.update(cx, |drafts, _| drafts.delivered(&agent, id));
+                    this.open_prs(agent, session, named, window, cx);
+                }
                 Err(error) => {
                     this.drafts.update(cx, |drafts, cx| drafts.restore(&agent, id, cx));
                     show_error(error, window, cx);
@@ -247,6 +271,20 @@ impl Composer {
             });
         })
         .detach();
+    }
+
+    /// Opens the pull requests that a message sent to `session` names. In a narrow window the pane stays as it
+    /// is: opened, it would take the place of the conversation that the user writes in.
+    fn open_prs(
+        &self,
+        agent: String,
+        session: Option<String>,
+        numbers: Vec<u32>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shows_pane = !is_narrow(window);
+        self.store.update(cx, |store, cx| store.open_sent_prs(agent, session, numbers, shows_pane, cx));
     }
 
     fn stop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -494,6 +532,7 @@ impl Render for Composer {
             .line_height(px(24.))
             .aria_label("Message")
             .disabled(!ready)
+            .token(references::render)
             .on_paste(move |item, window, cx| {
                 composer.update(cx, |this, cx| this.on_paste(item, window, cx)).unwrap_or_default()
             });

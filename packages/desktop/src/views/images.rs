@@ -296,6 +296,15 @@ impl Fetched {
     }
 }
 
+/// Runs `then` whenever an image of a text begins to be fetched, came or failed to: it has another height then.
+pub fn observe_fetched<V: 'static>(
+    window: &Window,
+    cx: &mut Context<V>,
+    then: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+) -> Subscription {
+    cx.observe_global_in::<Fetched>(window, then)
+}
+
 /// Fetches the image and draws the windows again, now and when it is there.
 fn fetch(url: SharedString, cx: &mut App) {
     cx.default_global::<Fetched>().insert(url.clone(), Fetch::Loading);
@@ -352,7 +361,7 @@ pub fn image_in_text(alt: &SharedString, origin: &Origin, window: &mut Window, c
             }
         },
     };
-    let fit = Fit::Within(size(MAX_IN_TEXT.width.min(super::column_width(window)), MAX_IN_TEXT.height));
+    let fit = Fit::Within(size(MAX_IN_TEXT.width.min(super::column_width(window, cx)), MAX_IN_TEXT.height));
     // The bytes are held with it, so their address stays theirs.
     let picture = window
         .use_keyed_state(id.clone(), cx, |window, cx| (bytes.clone(), Picture::new(&bytes, fit, window, cx)));

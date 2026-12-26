@@ -19,6 +19,7 @@ mod notifications;
 mod notifier;
 mod overview;
 mod place;
+mod review;
 mod rows;
 mod session_actions;
 mod slash;

@@ -1,6 +1,7 @@
 //! Runs `dev/harness.ts`: an isolated server with fake pi.
 #![allow(dead_code, reason = "each test binary uses a part")]
 
+use std::fs;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -10,6 +11,7 @@ use pi_code_client::api::Api;
 use pi_code_client::client::{Client, Update};
 use pi_code_client::protocol::Snapshot;
 use serde::Deserialize;
+use serde_json::Value;
 
 /// Only to not hang: the machines of CI are several times slower than a developer's.
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -27,6 +29,10 @@ pub struct Conversation {
     pub cwd: String,
     pub session_file: String,
     pub prompt: Option<String>,
+    /// Of a `review` fixture: the file with what GitHub says of its pull requests.
+    prs: Option<String>,
+    /// An empty folder, where git finds nothing of the developer's.
+    home: String,
 }
 
 impl Conversation {
@@ -37,6 +43,42 @@ impl Conversation {
     pub fn prompt(&self) -> &str {
         self.prompt.as_deref().expect("the fixture has a prompt")
     }
+
+    /// Runs git in the conversation's folder, without the developer's settings, and returns what it prints.
+    pub fn git(&self, args: &[&str]) -> String {
+        let mut git = Command::new("git");
+        for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("GIT_")) {
+            git.env_remove(name);
+        }
+        git.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+        git.env("HOME", &self.home).env("XDG_CONFIG_HOME", &self.home);
+        git.args(["-c", "user.name=dev", "-c", "user.email=dev@example.com"]).args(args);
+        printed(git.current_dir(&self.cwd))
+    }
+
+    /// Pushes a commit to a pull request of a `review` fixture, and returns its id.
+    pub fn push_to_pr(&self, number: u32) -> String {
+        let mut push = Command::new("node");
+        push.args(["dev/push-to-pr.ts", &self.cwd, &number.to_string()]);
+        printed(push.current_dir(env!("CARGO_MANIFEST_DIR")))
+    }
+
+    /// Changes what GitHub says of a pull request of a `review` fixture: a `field` of `Pr` in
+    /// `dev/review-repo.ts`, as `title`, `body` or `state` (`OPEN`, `CLOSED`, `MERGED`).
+    pub fn edit_pr(&self, number: u32, field: &str, value: &str) {
+        let file = self.prs.as_ref().expect("the fixture is a review");
+        let mut prs: Vec<Value> = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        let pr = prs.iter_mut().find(|pr| pr["number"] == number).expect("the pull request exists");
+        pr[field] = value.into();
+        fs::write(file, serde_json::to_vec(&prs).unwrap()).unwrap();
+    }
+}
+
+/// What the command prints, without the last line break.
+fn printed(command: &mut Command) -> String {
+    let output = command.output().expect("the command runs");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim_end().to_owned()
 }
 
 impl Harness {

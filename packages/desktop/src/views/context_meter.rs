@@ -6,14 +6,15 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_fl
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::panels::main_width;
 use super::session_dialogs;
 use crate::format;
 use crate::store::Store;
 
 /// From this percentage the context counts as nearly full.
 const HIGH: f64 = 80.;
-/// In a window narrower than this only the percentage shows: the model's name needs the room.
-const WIDE: Pixels = px(960.);
+/// Where the conversation is narrower than this only the percentage shows: the model's name needs the room.
+const WIDE: Pixels = px(680.);
 
 pub struct ContextMeter {
     store: Entity<Store>,
@@ -50,7 +51,7 @@ impl Render for ContextMeter {
             .accessibility_label(format!("Session stats: {label}"))
             .tooltip("Session stats")
             .child(h_flex().gap_2().text_xs().text_color(theme.muted_foreground).child(usage).when(
-                window.viewport_size().width >= WIDE,
+                main_width(window, cx) >= WIDE,
                 |el| {
                     el.when_some(percent, |el, percent| {
                         let bar = Progress::new("context-bar").xsmall().value(percent as f32).color(color);

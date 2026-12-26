@@ -26,6 +26,7 @@ use super::column;
 use super::look::LEAD;
 use super::markdown::{MarkdownView, References};
 use super::step_line::StepLine;
+use crate::review::DiffFontChanged;
 use crate::rows::{Row, RowKind};
 use crate::store::Store;
 use crate::tools::{self, Body, NamedText};
@@ -74,6 +75,14 @@ impl RowContext {
 impl Transcript {
     pub fn new(store: Entity<Store>, cx: &mut Context<Self>) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
+        let review = store.read(cx).review.clone();
+        cx.subscribe(&review, |this, _, _: &DiffFontChanged, cx| {
+            if let Some(conversation) = &this.store.read(cx).conversation {
+                conversation.list.remeasure();
+            }
+            cx.notify();
+        })
+        .detach();
         Self { store, tick: None, prepared: HashMap::new() }
     }
 
@@ -131,7 +140,7 @@ impl Transcript {
     fn hold_views(&mut self, ix: usize, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
         let (references, streams) = match &row.kind {
             RowKind::Step(Step { kind: StepKind::Text { streaming, .. }, .. }) => {
-                (References::of_answers(self.store.read(cx)), *streaming)
+                (References::of_answers(&self.store, cx), *streaming)
             }
             _ => (References::Plain, false),
         };
@@ -208,7 +217,7 @@ impl Transcript {
             RowKind::Part { view, is_first, is_last } => {
                 part::render(&context, &**view, *is_first, *is_last, window, cx)
             }
-            RowKind::Files(stats) => files::render(stats, cx),
+            RowKind::Files(stats) => files::render(&context, stats, cx),
             RowKind::Footer { stats, shows_duration } => footer::render(&context, stats, *shows_duration, cx),
             RowKind::Bash { bash, running } => entries::bash(&context, bash, *running, cx),
             RowKind::LiveStatus => live_status::render(&context, cx),
@@ -253,6 +262,19 @@ impl Render for Transcript {
         let rows = list(list_state.clone(), move |ix, window, cx| {
             this.update(cx, |this, cx| this.render_row(ix, window, cx))
         });
-        area.vertical_scrollbar(&list_state).child(rows.size_full())
+        // Where the row at the top starts to be read, in proportion to its height, stays when the width
+        // changes with the window or the review pane. The end stays the end: the list follows it.
+        let keep_place = canvas(
+            {
+                let list = list_state.clone();
+                move |bounds, _, _| {
+                    if list.viewport_bounds().size.width != bounds.size.width {
+                        list.remeasure();
+                    }
+                }
+            },
+            |_, _, _, _| (),
+        );
+        area.vertical_scrollbar(&list_state).child(keep_place.absolute().size_full()).child(rows.size_full())
     }
 }

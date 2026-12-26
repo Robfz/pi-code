@@ -14,6 +14,8 @@ use crate::views::renders::LINES;
 
 /// The rows of a session with one turn: its message, "Worked", a row per call, the answer.
 const FIRST_CALL: usize = 2;
+/// The height of a line of a diff.
+const DIFF_LINE: f32 = 21.;
 
 struct Call {
     name: &'static str,
@@ -97,7 +99,7 @@ fn a_change_is_a_line_until_it_is_opened_whole(cx: &mut TestAppContext) {
     LINES.set(0);
     toggle(&store, cx, FIRST_CALL + 1);
     // The line, the space in the card and below it, and the lines.
-    let open = 36. + 24. + 8. + 1500. * 20.;
+    let open = 36. + 24. + 8. + 1500. * DIFF_LINE;
     assert_eq!(height(cx, FIRST_CALL + 1), open);
     // Only the lines in sight are drawn, however many there are.
     assert!(LINES.get() < 200, "{}", LINES.get());
@@ -114,11 +116,12 @@ fn a_change_is_copied_without_its_numbers_and_signs(cx: &mut TestAppContext) {
     let (_harness, store, cx) = open_calls(vec![edit(change), written], cx);
     toggle(&store, cx, FIRST_CALL);
     toggle(&store, cx, FIRST_CALL + 1);
-    let from = at(&store, cx, FIRST_CALL, 4., 82.);
-    let to = at(&store, cx, FIRST_CALL, 680., 82. + 3. * 20.);
+    // Beside the numbers, which pick lines.
+    let from = at(&store, cx, FIRST_CALL, 70., 82.);
+    let to = at(&store, cx, FIRST_CALL, 680., 82. + 3. * DIFF_LINE);
     assert_eq!(drag(cx, from, to), "one\n\ttwo\n\ttwo, and three\nfour");
     // Over the line between them, which isn't text.
-    let to = at(&store, cx, FIRST_CALL + 1, 680., 58.);
+    let to = at(&store, cx, FIRST_CALL + 1, 680., 60.);
     assert_eq!(drag(cx, from, to), "one\n\ttwo\n\ttwo, and three\nfour\nalpha beta");
     press(cx, "cmd-c");
     let copied = cx.read_from_clipboard().and_then(|item| item.text());
@@ -269,9 +272,9 @@ fn a_long_line_wraps_and_is_copied_as_one(cx: &mut TestAppContext) {
     let (_harness, store, cx) = open_calls(vec![edit(format!("@@ -1 +1,2 @@\n one\n+{words}\n"))], cx);
     toggle(&store, cx, FIRST_CALL);
     let height = f32::from(bounds(&store, cx, FIRST_CALL).size.height);
-    let rows = (height - 36. - 24. - 8.) / 20.;
+    let rows = (height - 36. - 24. - 8.) / DIFF_LINE;
     assert!(rows.fract() == 0. && rows > 6., "{rows}");
-    let (from, to) = (at(&store, cx, FIRST_CALL, 4., 58.), at(&store, cx, FIRST_CALL, 680., height - 24.));
+    let (from, to) = (at(&store, cx, FIRST_CALL, 70., 58.), at(&store, cx, FIRST_CALL, 680., height - 24.));
     assert_eq!(drag(cx, from, to), format!("one\n{words}"));
 }
 
