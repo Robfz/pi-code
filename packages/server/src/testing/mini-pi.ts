@@ -268,7 +268,9 @@ function prompt(cmd: Command, message: string) {
   const assistant = {
     role: "assistant",
     content: [{ type: "text", text: `echo: ${message}` }],
-    ...(message === "fail" ? { stopReason: "error", errorMessage: "failed" } : { stopReason: "stop" }),
+    ...(message === "fail"
+      ? { stopReason: "error", errorMessage: "failed" }
+      : { stopReason: "stop" }),
     timestamp: now + 1,
   };
   out({ type: "agent_start" });

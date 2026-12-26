@@ -321,16 +321,17 @@ fn the_composer_has_the_focus_after_everything_over_it(cx: &mut TestAppContext) 
         types_in_composer(&store, cx, label);
     }
 
-    // The tree takes it when it is asked for, and gives it back.
+    // The tree takes it when its tab is picked, and gives it back.
     choose_in_menu(cx, "Session tree");
     wait(cx, |cx| shows(cx, "Session tree"));
-    type_text(cx, "x");
+    types_in_composer(&store, cx, "opening the tree");
+    click(cx, "Tree");
     let before = draft_text(&store, cx);
+    type_text(cx, "x");
     press(cx, "down up");
+    assert_eq!(draft_text(&store, cx), before);
     press(cx, "escape");
-    cx.run_until_parked();
     types_in_composer(&store, cx, "the tree");
-    assert_eq!(draft_text(&store, cx), format!("{before}x"));
     assert!(has(cx, "review-pane"));
     // In a narrow window it has the conversation's place.
     cx.simulate_resize(size(px(800.), px(600.)));
