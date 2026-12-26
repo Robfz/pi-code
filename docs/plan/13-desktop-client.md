@@ -132,8 +132,6 @@ Decided for the whole phase:
 - Nothing is drawn while the pane is open and nothing changes, and a streamed word doesn't render the pane.
 - What a tool, a file, a patch, a branch, a pull request or an error of git or gh says is anyone's text: names and paths go on a line through `visible.rs`, URLs through `WebUrl::parse`.
 
-MEASUREMENTS
-
 ### R1 — Foundation (done)
 - The stream's `prs` and three states of git, the routes, `review.rs`, the pane, `FileStack`, and lines picked by their numbers.
 - Unlike the web: a window narrower than 1024px has no page for the review. The pane takes the conversation's place there.
