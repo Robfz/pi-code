@@ -16,7 +16,7 @@ use crate::views::lines::LineSelection;
 use crate::views::renders::{REVIEW, TRANSCRIPT};
 
 /// Opens a conversation of these messages in the folder of `review`, scrolled to its start.
-fn open<'a>(
+pub fn open<'a>(
     messages: &[Value],
     cx: &'a mut TestAppContext,
 ) -> (Harness, Entity<Store>, &'a mut VisualTestContext) {
@@ -31,7 +31,7 @@ fn open<'a>(
     (harness, store, cx)
 }
 
-fn said(words: &str) -> Value {
+pub fn said(words: &str) -> Value {
     answer(2000, json!([text(words)]))
 }
 
@@ -42,11 +42,11 @@ fn review(store: &Entity<Store>, cx: &mut VisualTestContext) -> ReviewState {
 }
 
 /// The tab of the pane, or None while that is closed.
-fn tab(store: &Entity<Store>, cx: &mut VisualTestContext) -> Option<Tab> {
+pub fn tab(store: &Entity<Store>, cx: &mut VisualTestContext) -> Option<Tab> {
     Some(review(store, cx)).filter(|review| review.pane_open).map(|review| review.tab)
 }
 
-fn close_pane(store: &Entity<Store>, cx: &mut VisualTestContext) {
+pub fn close_pane(store: &Entity<Store>, cx: &mut VisualTestContext) {
     store.update(cx, |store, cx| {
         let agent = store.conversation.as_ref().unwrap().agent_id.clone();
         store.review.update(cx, |review, cx| review.close_pane(&agent, cx));
@@ -55,7 +55,7 @@ fn close_pane(store: &Entity<Store>, cx: &mut VisualTestContext) {
 }
 
 /// The file that the Files tab shows, with its version and lines.
-fn opened(store: &Entity<Store>, cx: &mut VisualTestContext) -> (String, Option<String>, (u32, u32)) {
+pub fn opened(store: &Entity<Store>, cx: &mut VisualTestContext) -> (String, Option<String>, (u32, u32)) {
     let OpenFile { path, rev, target } = review(store, cx).files.open.expect("a file is open");
     (path, rev, target.map(|target| (target.start, target.end)).unwrap())
 }
@@ -159,7 +159,7 @@ fn a_reference_that_wraps_opens_from_each_of_its_rows(cx: &mut TestAppContext) {
     }
 }
 
-fn edited(path: &str, lines: usize) -> [Value; 2] {
+pub fn edited(path: &str, lines: usize) -> [Value; 2] {
     let added: String = (0..lines).map(|line| format!("+new {line}\n")).collect();
     let patch = format!("@@ -4,3 +4,{} @@\n one\n-two\n{added} four\n", lines + 2);
     [
@@ -170,7 +170,7 @@ fn edited(path: &str, lines: usize) -> [Value; 2] {
 }
 
 /// Opens every row that opens, from the first, and scrolls to the one at `ix`.
-fn unfold(store: &Entity<Store>, cx: &mut VisualTestContext, ix: usize) {
+pub fn unfold(store: &Entity<Store>, cx: &mut VisualTestContext, ix: usize) {
     for _ in 0..2 {
         store.update(cx, |store, cx| {
             let conversation = store.conversation.as_ref().unwrap();
@@ -182,7 +182,7 @@ fn unfold(store: &Entity<Store>, cx: &mut VisualTestContext, ix: usize) {
     jump(store, cx, ix);
 }
 
-const DIFF: &str = "e:diff";
+pub const DIFF: &str = "e:diff";
 
 #[gpui::test]
 fn lines_of_an_edit_become_a_reference_to_the_file(cx: &mut TestAppContext) {

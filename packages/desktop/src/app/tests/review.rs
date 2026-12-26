@@ -4,6 +4,7 @@
 mod changes;
 mod expansion;
 mod files;
+mod flows;
 mod lines;
 mod panels;
 mod prs;
