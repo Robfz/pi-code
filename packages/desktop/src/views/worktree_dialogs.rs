@@ -76,7 +76,7 @@ struct NewWorktree {
     error: Option<SharedString>,
     /// It is being made. The dialog stays until then.
     busy: bool,
-    /// What closes once it is made.
+    /// What closes once it is made: its own dialog, and the one below.
     dialogs: [Option<DialogId>; 2],
 }
 
@@ -159,10 +159,13 @@ impl Render for NewWorktree {
             .loading(self.busy)
             .disabled(self.busy || self.written(cx).is_none())
             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
-        let cancel = Button::new("cancel")
-            .label("Cancel")
-            .disabled(self.busy)
-            .on_click(|_, window, cx| window.close_dialog(cx));
+        let cancel = Button::new("cancel").label("Cancel").disabled(self.busy).on_click(cx.listener(
+            |this, _, window, cx| {
+                if let Some(id) = this.dialogs[0] {
+                    window.close_dialog_by_id(id, cx);
+                }
+            },
+        ));
         v_flex()
             .gap_4()
             .child(div().text_sm().text_color(muted).child(about))

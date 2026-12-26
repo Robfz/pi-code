@@ -40,6 +40,10 @@ pub mod tool_line;
 mod transcript;
 pub mod worktree_dialogs;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::component::dialog::DialogId;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::*;
@@ -102,6 +106,24 @@ pub fn error_text(error: SharedString, cx: &App) -> impl IntoElement + Styled + 
         .flex_none()
         .text_color(text_tone(cx.theme().danger, cx))
         .child(error)
+}
+
+/// The dialog that a view is in. The view closes this one, and never what came over it since, nor what is under
+/// it while it goes.
+#[derive(Clone, Default)]
+struct OwnDialog(Rc<Cell<Option<DialogId>>>);
+
+impl OwnDialog {
+    /// It has its id only once it is open.
+    fn is(&self, id: DialogId) {
+        self.0.set(Some(id));
+    }
+
+    fn close(&self, window: &mut Window, cx: &mut App) {
+        if let Some(id) = self.0.get() {
+            window.close_dialog_by_id(id, cx);
+        }
+    }
 }
 
 /// Shows a failure of something the user asked for. It can quote anyone's text.
