@@ -256,6 +256,24 @@ fn the_highlight_stays_on_its_conversation_and_goes_with_it(cx: &mut TestAppCont
     run_until(&store, cx, |store| store.is_open(ids[3]));
 }
 
+#[gpui::test]
+fn the_highlight_goes_from_a_conversation_that_is_being_deleted(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat:3"]);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_with_all(&harness, proxy.api.clone(), cx);
+    select(&store, cx, harness.conversations[0].id());
+    open_palette(cx);
+    press(cx, "down");
+    assert!(highlighted(cx).unwrap().starts_with("Question 2,"));
+    proxy.hold(Some("DELETE"));
+    let target = crate::store::DeleteTarget::session(&harness.conversations[1].session_file);
+    drop(store.update(cx, |store, cx| store.delete(&target, cx)));
+    assert_eq!(highlighted(cx), None);
+    press(cx, "enter");
+    assert!(has_dialog(cx));
+    proxy.hold(None);
+}
+
 /// Holds up the stream, so that the list goes on having what is there no more.
 fn fall_behind(harness: &Harness, proxy: &Proxy, store: &Entity<Store>, cx: &mut VisualTestContext) {
     proxy.stall_after(Some("\"type\":\"sidebar\""));

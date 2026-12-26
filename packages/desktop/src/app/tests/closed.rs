@@ -4,6 +4,7 @@ use std::fs;
 
 use futures_lite::future::block_on;
 use pi_code_client::protocol::AgentInfo;
+use serde_json::json;
 
 use super::proxy::Proxy;
 use super::sessions::{click, has_dialog};
@@ -55,6 +56,19 @@ fn one_without_a_session_can_not(cx: &mut TestAppContext) {
     select(&store, cx, chat.id());
     block_on(harness.api.close_agent(chat.id())).unwrap();
     run_until(&store, cx, |store| store.closed.is_some() && store.can_reopen());
+    // Nor in a folder that is gone.
+    store.update(cx, |store, _| {
+        let is_offered = |store: &mut Store, folder: bool, worktree: bool| {
+            let session = store.sessions.get_mut(&chat.session_file).unwrap();
+            session.missing = folder;
+            let layout = json!({ "repo": "/r", "role": "worktree", "main": "/r", "worktrees": "/r",
+                "missing": worktree });
+            session.layout = serde_json::from_value(layout).unwrap();
+            store.can_reopen()
+        };
+        assert!(!is_offered(store, true, false) && !is_offered(store, false, true));
+        assert!(is_offered(store, false, false));
+    });
     // Its session is deleted meanwhile.
     fs::remove_file(&chat.session_file).unwrap();
     run_until(&store, cx, |store| !store.can_reopen());
