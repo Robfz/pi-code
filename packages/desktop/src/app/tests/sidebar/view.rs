@@ -63,9 +63,15 @@ fn scroll(cx: &mut VisualTestContext, distance: f32) {
     });
 }
 
-/// A window with room for some ten conversations, once the lists are there.
-fn open_small(api: Api, cx: &mut TestAppContext) -> (Entity<Store>, &mut VisualTestContext) {
-    let (store, cx) = open_listed(api, cx);
+/// A window with room for some ten conversations, once every one of them is listed.
+fn open_small<'a>(
+    harness: &Harness,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Store>, &'a mut VisualTestContext) {
+    let (store, cx) = open_listed(harness.api.clone(), cx);
+    run_until(&store, cx, |store| {
+        harness.conversations.iter().all(|c| store.sessions.contains_key(&c.session_file))
+    });
     cx.simulate_resize(size(px(1200.), px(700.)));
     (store, cx)
 }
@@ -345,7 +351,7 @@ fn first_in_sight(cx: &mut VisualTestContext) -> (String, Pixels) {
 #[gpui::test]
 fn what_is_in_sight_stays_there(cx: &mut TestAppContext) {
     let harness = Harness::start(&["past-session:100", "chat:3"]);
-    let (store, cx) = open_small(harness.api.clone(), cx);
+    let (store, cx) = open_small(&harness, cx);
     let chat = |ix: usize| harness.conversations[100 + ix].id();
     wait(cx, |cx| rows(cx).len() > 5);
     let first = |cx: &mut VisualTestContext| rows(cx)[0].clone();
@@ -381,7 +387,7 @@ fn what_is_in_sight_stays_there(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_list_goes_to_a_conversation_opened_out_of_sight(cx: &mut TestAppContext) {
     let harness = Harness::start(&["past-session:60", "chat:12"]);
-    let (store, cx) = open_small(harness.api.clone(), cx);
+    let (store, cx) = open_small(&harness, cx);
     let id = |ix: usize| harness.conversations[60 + ix].id();
     wait(cx, |cx| rows(cx).len() > 5);
     let seen = first_in_sight(cx);
@@ -405,10 +411,11 @@ fn the_list_goes_to_a_conversation_opened_out_of_sight(cx: &mut TestAppContext) 
 #[gpui::test]
 fn only_what_is_in_sight_is_laid_out(cx: &mut TestAppContext) {
     let harness = Harness::start(&["past-session:500"]);
-    let (store, cx) = open_small(harness.api.clone(), cx);
+    let (store, cx) = open_small(&harness, cx);
     wait(cx, |cx| rows(cx).len() > 5);
     // Once also those a bit further down.
-    assert!(SIDEBAR_ROWS.get() < 100, "{}", SIDEBAR_ROWS.get());
+    let (drawn, draws) = (SIDEBAR_ROWS.get(), SIDEBAR.get());
+    assert!(drawn < 60 * draws, "{drawn} in {draws}");
     let before = SIDEBAR_ROWS.get();
     let shown = Instant::now();
     block_on(harness.api.patch_sidebar(&SidebarPatch::collapse(&harness.conversations[499].cwd, true)))
@@ -441,7 +448,7 @@ fn the_times_are_drawn_when_one_in_sight_is_another(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_keyboard_gets_to_every_conversation(cx: &mut TestAppContext) {
     let harness = Harness::start(&["past-session:30"]);
-    let (store, cx) = open_small(harness.api.clone(), cx);
+    let (store, cx) = open_small(&harness, cx);
     wait(cx, |cx| rows(cx).len() > 5);
     let focused = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| {

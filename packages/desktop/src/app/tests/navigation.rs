@@ -635,9 +635,12 @@ fn a_streamed_word_renders_no_list_strip_or_pane(cx: &mut TestAppContext) {
         let changes = count_events::<crate::store::OverviewChanged>(&store, cx);
         let before = [SIDEBAR.get(), REVIEW.get()];
         let start = harness.snapshot(other).seq;
+        // Until the run is over, however soon that is.
+        proxy.stall_after(Some("\"isStreaming\":true"));
         send_prompt(&store, cx, other);
         run_until(&store, cx, |store| store.agents[other].is_streaming);
-        harness.wait_for(other, |s| !s.agent.is_streaming);
+        harness.wait_for(other, |s| s.seq > start && !s.agent.is_streaming);
+        proxy.stall_after(None);
         run_until(&store, cx, |store| !store.agents[other].is_streaming);
         let words = harness.snapshot(other).seq - start;
         let renders = SIDEBAR.get() - before[0];
