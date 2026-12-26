@@ -42,12 +42,14 @@
  */
 import { randomUUID } from "node:crypto";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   renameSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -163,6 +165,36 @@ async function waitListed(server: Server, files: string[]): Promise<void> {
     const listed = new Set(sessions.map((session) => session.file));
     if (files.every((file) => listed.has(file))) return;
     await setTimeout(20);
+  }
+}
+
+/** The session files that the server's stream begins with. */
+async function streamed(server: Server): Promise<Set<string>> {
+  const { body } = await fetch(`${server.url}/api/stream`);
+  if (!body) throw new Error("no stream");
+  let text = "";
+  for await (const chunk of body.pipeThrough(new TextDecoderStream())) {
+    text += chunk;
+    const [, data] = /^data:(.*)\n/m.exec(text) ?? [];
+    if (data === undefined) continue;
+    const frame = JSON.parse(data) as { sessions: { file: string }[] };
+    return new Set(frame.sessions.map((session) => session.file));
+  }
+  throw new Error("the stream ended");
+}
+
+/**
+ * Waits until the stream lists the session files too, which is what the client shows. A busy macOS can leave out a
+ * change that the server's watcher waits for, and then only another one tells it.
+ */
+async function waitStreamed(server: Server, files: string[]): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    const listed = await streamed(server);
+    const missing = files.filter((file) => !listed.has(file));
+    if (missing.length === 0) return;
+    const now = new Date();
+    if (tries % 20 === 0) for (const file of missing) utimesSync(file, now, now);
+    await setTimeout(50);
   }
 }
 
@@ -372,6 +404,11 @@ try {
   for (const spec of specs.length > 0 ? specs : ["short-answer", "tool-storm", "history"]) {
     conversations.push(...(await createConversations(app, server, spec)));
   }
+  const files = conversations.map((conversation) => conversation.sessionFile);
+  await waitStreamed(
+    server,
+    files.filter((file) => existsSync(file)),
+  );
   console.log(JSON.stringify({ url: server.url, conversations }));
 } catch (e) {
   if (!stopping) console.error(e);
