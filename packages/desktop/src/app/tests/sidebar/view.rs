@@ -583,6 +583,28 @@ fn the_focus_stays_on_its_conversation(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_focus_stays_out_of_sight_while_the_list_changes(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["past-session:60"]);
+    let (store, cx) = open_small(&harness, cx);
+    wait(cx, |cx| rows(cx).len() > 5);
+    while focused(cx).is_none_or(|(label, _)| label != "Question 2, Closed") {
+        press(cx, "tab");
+    }
+    scroll(cx, -2000.);
+    let there = first_in_sight(cx);
+    for ix in [0, 2] {
+        block_on(harness.api.delete_session(&harness.conversations[ix].session_file)).unwrap();
+        run_until(&store, cx, |store| !store.sessions.contains_key(&harness.conversations[ix].session_file));
+        assert_eq!(first_in_sight(cx), there);
+    }
+    press(cx, "enter");
+    let file = &harness.conversations[1].session_file;
+    run_until(&store, cx, |store| {
+        store.session().is_some_and(|s| s.agent.session_file.as_ref() == Some(file))
+    });
+}
+
+#[gpui::test]
 fn there_is_a_word_for_an_empty_list(cx: &mut TestAppContext) {
     let harness = Harness::start(&["chat"]);
     let proxy = Proxy::new(&harness);
