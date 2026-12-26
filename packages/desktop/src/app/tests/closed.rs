@@ -189,3 +189,28 @@ fn what_was_written_is_there_once_it_is_reopened(cx: &mut TestAppContext) {
     select(&store, cx, &id);
     assert_eq!(draft_text(&store, cx), "unsent!");
 }
+
+#[gpui::test]
+fn nothing_is_reopened_while_another_opens(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat"]);
+    let proxy = Proxy::new(&harness);
+    let conversation = &harness.conversations[0];
+    let (store, cx) = open_listed(proxy.api.clone(), cx);
+    select(&store, cx, conversation.id());
+    block_on(harness.api.close_agent(conversation.id())).unwrap();
+    wait(cx, |cx| shows(cx, "Reopen"));
+    proxy.hold(Some("POST /api/agents {"));
+    store.update(cx, |store, cx| store.start_in(&conversation.cwd, cx));
+    let is_off = cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.find_by_label("Reopen").disabled() == Some(true)
+    });
+    assert!(is_off);
+    store.update(cx, |store, cx| {
+        store.reopen(cx);
+        assert_eq!(store.opening().unwrap().key, None);
+    });
+    proxy.hold(None);
+    run_until(&store, cx, |store| store.session().is_some());
+    assert_eq!(proxy.requests("POST /api/agents {").len(), 1);
+}
