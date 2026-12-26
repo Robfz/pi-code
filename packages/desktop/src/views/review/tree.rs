@@ -19,8 +19,8 @@ use pi_code_client::tree::{RowKind, SessionTree};
 
 use self::go_here::{Blocked, Target, close_narrow_pane};
 use self::row::ROW;
-use super::TabView;
 use super::states::EmptyState;
+use super::{TabView, leave};
 use crate::review::{Part, Review, ReviewChanged};
 use crate::session_actions::SessionActions;
 use crate::store::{Store, TranscriptChanged};
@@ -177,6 +177,11 @@ impl Tree {
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Holding it doesn't leave: in the composer it stops the run.
+        if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() && !event.is_held {
+            leave(&self.store, &self.agent, window, cx);
+            return cx.stop_propagation();
+        }
         // Keys pressed on a row's buttons are theirs.
         if !self.focus.is_focused(window) || event.keystroke.modifiers.modified() {
             return;

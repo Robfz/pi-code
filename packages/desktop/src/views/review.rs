@@ -58,6 +58,17 @@ trait TabView: Render + Sized {
     fn is_busy(&self) -> bool;
 }
 
+/// Gives the focus back to the composer, which in a narrow window the pane is in the place of.
+fn leave(store: &Entity<Store>, agent: &str, window: &mut Window, cx: &mut App) {
+    if is_narrow(window) {
+        let review = store.read(cx).review.clone();
+        review.update(cx, |review, cx| review.close_pane(agent, cx));
+    } else {
+        // The dock gives it to the composer, or to the question in its place.
+        window.blur(cx);
+    }
+}
+
 type Action = Box<dyn Fn(&mut Window, &mut App)>;
 
 /// A tab, whichever it is.
