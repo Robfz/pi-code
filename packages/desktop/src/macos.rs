@@ -25,15 +25,24 @@ pub fn set_dock_badge(count: usize) {
 }
 
 /// The key of the press that the app is handling, and whether it repeats as it is held down: gpui handles one
-/// within the event of macOS. None for anything else, as in tests.
-#[allow(dead_code, reason = "views/keyboard.rs has yet to use it")]
+/// within the event of macOS. None for anything else.
 pub fn pressed_key() -> Option<(Physical, bool)> {
+    #[cfg(test)]
+    if let Some(pressed) = PRESSED.get() {
+        return Some(pressed);
+    }
     let event = NSApplication::sharedApplication(MainThreadMarker::new()?).currentEvent()?;
     // The others have no key, and AppKit raises an exception when asked for it.
     (event.r#type() == NSEventType::KeyDown).then(|| {
         let shift = event.modifierFlags().contains(NSEventModifierFlags::Shift);
         (Physical { code: event.keyCode(), shift }, event.isARepeat())
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The key that is pressed in this test, as macOS would have it.
+    pub static PRESSED: std::cell::Cell<Option<(Physical, bool)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Whether macOS takes notifications from this process: only from one in a bundle.
