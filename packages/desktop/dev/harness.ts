@@ -24,7 +24,7 @@
  * replays instantly, 1 as recorded, N N× faster.
  *
  * Those that run mini-pi (`packages/server/src/testing/mini-pi.ts`), which answers whatever is sent with
- * `echo: …` (`crash` ends pi, `hang` starts a run without an end) and keeps real session files, so
+ * `echo: …` (`crash` ends pi, `hang` starts a run without an end, that of `fail` ends with an error) and keeps real session files, so
  * conversations can be deleted, resumed, forked and started in the same folder. They have no models. Each
  * stands for one or more conversations, the one prompted last first, a minute apart:
  *

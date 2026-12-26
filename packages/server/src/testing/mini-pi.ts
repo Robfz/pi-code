@@ -12,7 +12,7 @@
  *   entries, `turn_end`, `agent_end`, `agent_settled`). `prompt "crash"` exits with code 3 after
  *   `fatal: crashed` on stderr; `prompt "hang"` starts a run that never ends (with a running
  *   `bash` tool `hang-tool` and a queued steering message). During that run, like pi, a prompt
- *   needs `streamingBehavior` and is only queued.
+ *   needs `streamingBehavior` and is only queued. The run of `prompt "fail"` ends with an error.
  * - `prompt "/pi-code-tree {json}"` (unless `MINI_PI_NO_EXT`): moves the leaf like pi's
  *   `navigateTree` (to the parent of a user message, whose text goes to `set_editor_text`), with a
  *   `branch_summary` when `summarize` (announced with `entry_appended` when
@@ -268,7 +268,7 @@ function prompt(cmd: Command, message: string) {
   const assistant = {
     role: "assistant",
     content: [{ type: "text", text: `echo: ${message}` }],
-    stopReason: "stop",
+    ...(message === "fail" ? { stopReason: "error", errorMessage: "failed" } : { stopReason: "stop" }),
     timestamp: now + 1,
   };
   out({ type: "agent_start" });

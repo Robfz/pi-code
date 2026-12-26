@@ -22,6 +22,28 @@ impl Recording {
         Self::write(&[], messages.iter().enumerate().map(|(ix, message)| wrap(ix, message.clone())).collect())
     }
 
+    /// An empty session with a name.
+    pub fn named(name: &str) -> Self {
+        let recording = Self::write(&[], Vec::new());
+        let text = fs::read_to_string(&recording.0).unwrap();
+        let named = format!("\"data\":{{\"sessionName\":{},\"model\"", json!(name));
+        assert!(text.contains(r#""data":{"model""#));
+        fs::write(&recording.0, text.replacen(r#""data":{"model""#, &named, 1)).unwrap();
+        recording
+    }
+
+    /// An empty session that takes `name`.
+    pub fn renamed(name: &str) -> Self {
+        let lines = [
+            ("in", json!({ "id": "c1", "type": "set_session_name", "name": name })),
+            (
+                "out",
+                json!({ "id": "c1", "type": "response", "command": "set_session_name", "success": true }),
+            ),
+        ];
+        Self::write(&lines, Vec::new())
+    }
+
     /// A run that ends with `answer`, which is also what pi says its last answer was.
     pub fn run(answer: &str) -> Self {
         let message = |ix, role, text| entry(ix, role, text)["message"].clone();
