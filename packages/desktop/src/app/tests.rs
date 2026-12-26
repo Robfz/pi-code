@@ -48,6 +48,7 @@ mod review_opening;
 mod selection;
 mod session;
 mod sessions;
+mod settings;
 mod sidebar;
 mod starting;
 mod subagents;

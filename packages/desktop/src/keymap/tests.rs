@@ -33,7 +33,7 @@ fn notice(key: &str, reason: Reason) -> Reaction {
     Reaction::Notice(Notice { key: key.to_owned().into(), reason })
 }
 
-const SECOND: [(&str, Command); 8] = [
+const SECOND: [(&str, Command); 9] = [
     ("p", Command::SearchOrJump),
     ("c", Command::NewConversation),
     ("[", Command::PreviousConversation),
@@ -41,6 +41,7 @@ const SECOND: [(&str, Command); 8] = [
     ("1", Command::GoToConversation(1)),
     ("9", Command::GoToConversation(9)),
     ("b", Command::ToggleSidebar),
+    ("s", Command::Settings),
     ("h", Command::KeyboardShortcuts),
 ];
 
@@ -75,7 +76,8 @@ fn some_keys_run_directly_with_command_alone() {
 #[test]
 fn the_listed_shortcuts_run_what_they_are_listed_for() {
     for listing in &COMMANDS {
-        for shortcut in listing.shortcuts() {
+        // ⌘, is the menu's.
+        for shortcut in listing.shortcuts().into_iter().filter(|shortcut| *shortcut != ["⌘,"]) {
             let mut leader = Leader::default();
             let mut reaction = Reaction::Pass;
             for key in &shortcut {

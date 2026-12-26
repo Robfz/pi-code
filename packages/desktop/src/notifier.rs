@@ -46,7 +46,8 @@ impl Notifier {
         let changes = self.attention.update(&store.agents, self.seen.as_deref());
         self.badge = changes.badge;
         macos::set_dock_badge(self.badge);
-        let raised = if macos::can_notify() { changes.raised } else { Vec::new() };
+        let notifies = macos::can_notify() && store.preferences.read(cx).notifications();
+        let raised = if notifies { changes.raised } else { Vec::new() };
         for id in raised {
             let agent = store.agents[&id].clone();
             let open = store.conversation.as_ref().filter(|c| c.agent_id == id && !c.refetching && !c.behind);

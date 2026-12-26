@@ -99,7 +99,7 @@ fn edit_count(args: &Value) -> usize {
 /// The change. Lines picked by their numbers become a reference to the file as it is on disk: no commit has
 /// what a call left, and later ones may have moved the lines.
 fn diff_body(change: &Rc<Lines>, call: &ToolCall, body: &Body, cx: &App) -> AnyElement {
-    let font = CodeFont::new(body.store.read(cx).review.read(cx).diff_font_size(), cx);
+    let font = CodeFont::new(body.store.read(cx).preferences.read(cx).diff_font_size(), cx);
     let (store, path) = (body.store.clone(), cwd_relative(call.path().unwrap_or_default(), &call.cwd));
     let path = path.to_owned();
     let lines = change.view(body.id("diff")).font(font).on_pick(move |picked, window, cx| {

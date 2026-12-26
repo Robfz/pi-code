@@ -312,7 +312,7 @@ impl Sidebar {
                     .truncate()
                     .child(format!("{running} {agents} running")),
             );
-        let help = Command::KeyboardShortcuts;
+        let (settings, help) = (Command::Settings, Command::KeyboardShortcuts);
         h_flex()
             .flex_none()
             .h(FOOTER)
@@ -323,6 +323,7 @@ impl Sidebar {
             .child(dot)
             .child(texts)
             .child(command_button("keyboard-shortcuts", IconName::Keyboard, "Keyboard shortcuts", help, cx))
+            .child(command_button("settings", IconName::Settings, "Settings", settings, cx))
             .child(self.render_toggle("close-sidebar", IconName::PanelLeftClose, cx))
     }
 

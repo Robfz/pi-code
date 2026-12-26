@@ -3,8 +3,7 @@
 //!
 //! An entity of its own, reached as `store.review`: a streamed word changes nothing here, so a view can
 //! observe it, or listen to `ReviewChanged` for a part of it. Open panes and their tabs are written to a
-//! file as they change, as is the size of the text of diffs, one for the app. The rest lasts as long as
-//! the app.
+//! file as they change. The rest lasts as long as the app.
 
 mod opening;
 
@@ -12,18 +11,13 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
-use gpui_kit::{App, Context, EventEmitter, Pixels, px};
+use gpui_kit::{App, Context, EventEmitter};
 use pi_code_client::log;
 use pi_code_client::protocol::PrAttachment;
 use pi_code_client::refs::pr_ref_numbers;
-use serde::{Deserialize, Serialize};
 
 use crate::data_dir;
 use crate::slash::split_skill_command;
-
-/// The sizes the text of diffs can have, in pixels.
-const FONT_SIZES: [u32; 5] = [11, 12, 13, 14, 16];
-const DEFAULT_FONT_SIZE: u32 = 13;
 
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub enum Tab {
@@ -163,22 +157,11 @@ pub struct ReviewChanged {
     pub part: Part,
 }
 
-/// The text of diffs has another size.
-pub struct DiffFontChanged;
-
 /// Something that the user asked for couldn't be opened, for this reason.
 pub struct OpenFailed(pub String);
 
 impl EventEmitter<ReviewChanged> for Review {}
-impl EventEmitter<DiffFontChanged> for Review {}
 impl EventEmitter<OpenFailed> for Review {}
-
-/// What is kept for every server.
-#[derive(Default, Deserialize, Serialize)]
-struct Preferences {
-    #[serde(default)]
-    diff_font_size: u32,
-}
 
 pub struct Review {
     /// By agent.
@@ -186,8 +169,6 @@ pub struct Review {
     /// The tabs of the open panes, by agent, as they are in `file`.
     written: HashMap<String, String>,
     file: Option<PathBuf>,
-    font_size: u32,
-    preferences: Option<PathBuf>,
     last_nonce: u64,
 }
 
@@ -197,16 +178,10 @@ impl Review {
         let file = data_dir::file("reviews", origin, cx);
         let written: HashMap<String, String> = file.as_deref().map(data_dir::read).unwrap_or_default();
         let open = |tab: &String| ReviewState { pane_open: true, tab: Tab::read(tab), ..Default::default() };
-        let preferences = data_dir::app_file("preferences", cx);
-        let Preferences { diff_font_size } = preferences.as_deref().map(data_dir::read).unwrap_or_default();
         Self {
             reviews: written.iter().map(|(agent, tab)| (agent.clone(), open(tab))).collect(),
             written,
             file,
-            font_size: Some(diff_font_size)
-                .filter(|size| FONT_SIZES.contains(size))
-                .unwrap_or(DEFAULT_FONT_SIZE),
-            preferences,
             last_nonce: 0,
         }
     }
@@ -351,39 +326,6 @@ impl Review {
     pub fn prune(&mut self, keep: impl Fn(&str) -> bool) {
         self.reviews.retain(|agent, _| keep(agent));
         self.save();
-    }
-
-    /// The size of the text of diffs and files.
-    pub fn diff_font_size(&self) -> Pixels {
-        px(self.font_size as f32)
-    }
-
-    fn next_font_size(&self, larger: bool) -> Option<u32> {
-        let mut sizes = FONT_SIZES.into_iter();
-        if larger {
-            sizes.find(|size| *size > self.font_size)
-        } else {
-            sizes.rfind(|size| *size < self.font_size)
-        }
-    }
-
-    /// Whether there is a size to step to.
-    pub fn can_step_diff_font(&self, larger: bool) -> bool {
-        self.next_font_size(larger).is_some()
-    }
-
-    /// Makes the text of diffs a size larger or smaller.
-    pub fn step_diff_font(&mut self, larger: bool, cx: &mut Context<Self>) {
-        let Some(size) = self.next_font_size(larger) else { return };
-        self.font_size = size;
-        cx.emit(DiffFontChanged);
-        cx.notify();
-        // A failure is only logged: the next step writes it again.
-        if let Some(file) = &self.preferences
-            && let Err(error) = data_dir::write(file, &Preferences { diff_font_size: size })
-        {
-            log::error(format_args!("preferences: {error}"));
-        }
     }
 
     /// Writes the open panes, unless the file has them so. A failure is only logged: the next change
@@ -610,28 +552,5 @@ mod tests {
         });
         fs::write(&file, "{nope").unwrap();
         review(cx).read_with(cx, |review, _| assert!(review.reviews.is_empty()));
-    }
-
-    #[gpui::test]
-    fn the_text_of_diffs_has_one_size_for_every_server(cx: &mut TestAppContext) {
-        let _folder = TestDir::new("reviews-font", cx);
-        review(cx).update(cx, |review, cx| {
-            assert_eq!(review.diff_font_size(), px(13.));
-            for expected in [14., 16., 16.] {
-                review.step_diff_font(true, cx);
-                assert_eq!(review.diff_font_size(), px(expected));
-            }
-            assert!(!review.can_step_diff_font(true));
-        });
-        cx.new(|cx| Review::new("http://localhost:2", cx)).update(cx, |review, cx| {
-            assert_eq!(review.diff_font_size(), px(16.));
-            for _ in 0..5 {
-                review.step_diff_font(false, cx);
-            }
-            assert_eq!((review.diff_font_size(), review.can_step_diff_font(false)), (px(11.), false));
-        });
-        let file = cx.update(|cx| data_dir::app_file("preferences", cx)).unwrap();
-        fs::write(file, r#"{ "diff_font_size": 200 }"#).unwrap();
-        review(cx).read_with(cx, |review, _| assert_eq!(review.diff_font_size(), px(13.)));
     }
 }

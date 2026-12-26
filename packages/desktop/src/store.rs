@@ -21,6 +21,7 @@ use pi_code_client::session::{Applied, Session};
 
 use crate::conversation::Conversation;
 use crate::drafts::Drafts;
+use crate::preferences::Preferences;
 use crate::review::Review;
 use navigation::Ending;
 pub use navigation::{Closed, DeleteTarget, Failed, Started};
@@ -106,6 +107,8 @@ pub struct Store {
     pub drafts: Entity<Drafts>,
     /// What the review pane shows. An entity of its own: a streamed word changes nothing in it.
     pub review: Entity<Review>,
+    /// What the user chose for the app. An entity of its own, as few views show any of it.
+    pub preferences: Entity<Preferences>,
     client: Client,
     window_active: bool,
     sidebar: SidebarState,
@@ -156,6 +159,7 @@ impl Store {
         client.connect(None);
         let drafts = cx.new(|cx| Drafts::new(api.base(), cx));
         let review = cx.new(|cx| Review::new(api.base(), cx));
+        let preferences = cx.new(|cx| Preferences::new(cx));
         Self {
             api,
             agents: HashMap::new(),
@@ -169,6 +173,7 @@ impl Store {
             restoring: None,
             drafts,
             review,
+            preferences,
             client,
             window_active: false,
             closed: None,

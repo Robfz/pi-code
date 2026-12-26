@@ -196,12 +196,13 @@ fn second(key: char) -> Option<Command> {
         '[' => Command::PreviousConversation,
         ']' => Command::NextConversation,
         'b' => Command::ToggleSidebar,
+        's' => Command::Settings,
         'h' => Command::KeyboardShortcuts,
         _ => return position(key),
     })
 }
 
-/// What a key runs with ⌘ alone.
+/// What a key runs with ⌘ alone. ⌘, is the menu's.
 fn direct(key: char) -> Option<Command> {
     match key {
         'p' => Some(Command::SearchOrJump),

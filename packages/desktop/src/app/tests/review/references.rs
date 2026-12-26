@@ -266,7 +266,7 @@ fn the_changes_of_the_transcript_have_the_size_of_diffs(cx: &mut TestAppContext)
     assert_eq!(height(cx), px(21.));
     let row = bounds(&store, cx, 2).size.height;
     store.update(cx, |store, cx| {
-        store.review.update(cx, |review, cx| review.step_diff_font(true, cx));
+        store.preferences.update(cx, |preferences, cx| preferences.step_diff_font(true, cx));
     });
     cx.run_until_parked();
     assert_eq!(height(cx), px(22.5));

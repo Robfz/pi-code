@@ -26,7 +26,7 @@ use super::column;
 use super::look::LEAD;
 use super::markdown::{MarkdownView, References};
 use super::step_line::StepLine;
-use crate::review::DiffFontChanged;
+use crate::preferences::DiffFontChanged;
 use crate::rows::{Row, RowKind};
 use crate::store::Store;
 use crate::tools::{self, Body, NamedText};
@@ -75,8 +75,8 @@ impl RowContext {
 impl Transcript {
     pub fn new(store: Entity<Store>, cx: &mut Context<Self>) -> Self {
         cx.observe(&store, |_, _, cx| cx.notify()).detach();
-        let review = store.read(cx).review.clone();
-        cx.subscribe(&review, |this, _, _: &DiffFontChanged, cx| {
+        let preferences = store.read(cx).preferences.clone();
+        cx.subscribe(&preferences, |this, _, _: &DiffFontChanged, cx| {
             if let Some(conversation) = &this.store.read(cx).conversation {
                 conversation.list.remeasure();
             }
