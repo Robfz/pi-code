@@ -5,22 +5,23 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::overview::{Meta, Status};
 
+use super::look::Look;
 use super::text_tone;
 use crate::visible::visible;
 
 /// The web's status mark: a green check for Finished, a halo around the dots that call for a look,
 /// a hollow ring at rest.
 pub fn status_mark(status: Status, cx: &App) -> Div {
-    let theme = cx.theme();
+    let (theme, look) = (cx.theme(), Look::of(cx));
     let dot = |color: Hsla| div().size_2().rounded_full().bg(color);
     let halo = |color: Hsla| div().p(px(3.)).rounded_full().bg(color.opacity(0.25)).child(dot(color));
     let mark = match status {
         Status::Input => halo(theme.warning),
-        Status::Working => halo(theme.info),
+        Status::Working => halo(look.accent),
         Status::Failed => dot(theme.danger),
         Status::Finished => div().child(Icon::new(IconName::Check).xsmall().text_color(theme.success)),
         Status::Closed | Status::Idle => {
-            div().size_2().rounded_full().border_1().border_color(theme.muted_foreground)
+            div().size_2().rounded_full().border(px(1.5)).border_color(look.faint)
         }
     };
     h_flex().size_4().flex_none().justify_center().child(mark)

@@ -7,7 +7,6 @@ pub mod closed;
 mod composer;
 mod context_meter;
 mod conversation_row;
-#[allow(dead_code, reason = "the sidebar has yet to ask")]
 pub mod delete_dialog;
 mod dialogs;
 pub mod diff;
@@ -30,7 +29,6 @@ mod ref_text;
 pub mod review;
 mod scroll_box;
 mod session_dialogs;
-mod session_list;
 mod session_menu;
 pub mod shortcuts_help;
 mod sidebar;
@@ -39,7 +37,6 @@ mod step_line;
 mod syntax;
 pub mod tool_line;
 mod transcript;
-#[allow(dead_code, reason = "the sidebar has yet to ask")]
 pub mod worktree_dialogs;
 
 use gpui_kit::component::notification::Notification;
@@ -57,7 +54,7 @@ pub use keyboard::Keyboard;
 pub use project_picker::ProjectPicker;
 pub use review::ReviewPane;
 pub use scroll_box::ScrollBox;
-pub use sidebar::{SearchSessions, Sidebar};
+pub use sidebar::Sidebar;
 pub use step_line::{StepLine, working_dots};
 pub use transcript::Transcript;
 
@@ -115,9 +112,15 @@ pub fn show_error(error: impl ToString, window: &mut Window, cx: &mut App) {
 pub mod renders {
     use std::cell::{Cell, RefCell};
 
+    pub use super::sidebar::Ask;
+
     thread_local! {
         pub static HEADER: Cell<usize> = const { Cell::new(0) };
         pub static SIDEBAR: Cell<usize> = const { Cell::new(0) };
+        /// The items of the sidebar that were laid out.
+        pub static SIDEBAR_ROWS: Cell<usize> = const { Cell::new(0) };
+        /// What the clicks in the sidebar asked about.
+        pub static ASKED: RefCell<Vec<Ask>> = const { RefCell::new(Vec::new()) };
         pub static TRANSCRIPT: Cell<usize> = const { Cell::new(0) };
         pub static REVIEW: Cell<usize> = const { Cell::new(0) };
         /// Whether the tab that the review pane last drew was reading.
