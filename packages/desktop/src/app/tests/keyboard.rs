@@ -1,5 +1,8 @@
 //! The commands, whatever runs them, and the keys that do: what is taken from the window, and what isn't.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use futures_lite::future::block_on;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::AnyInputState;
@@ -9,6 +12,7 @@ use super::dialogs::dialog;
 use super::proxy::Proxy;
 use super::sessions::{click, has_dialog};
 use super::*;
+use crate::app::Quit;
 use crate::commands::{self, Command};
 use crate::keymap::Physical;
 use crate::macos::PRESSED;
@@ -59,6 +63,32 @@ fn run(cx: &mut VisualTestContext, command: Command) {
 
 fn is_available(cx: &mut VisualTestContext, command: Command) -> bool {
     cx.update(|_, cx| commands::is_available(command, cx))
+}
+
+#[gpui::test]
+fn command_q_quits_whatever_has_the_focus(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat"]);
+    let (store, cx) = open_listed(harness.api.clone(), cx);
+    let quits = Rc::new(Cell::new(0));
+    // It is asked before the app's own, whose `quit` does nothing in tests.
+    cx.update(|_, cx| {
+        let quits = quits.clone();
+        cx.on_action(move |_: &Quit, _| quits.set(quits.get() + 1));
+    });
+    press(cx, "cmd-q");
+    assert_eq!(quits.get(), 1, "without a conversation");
+    select(&store, cx, harness.conversations[0].id());
+    type_text(cx, "a draft");
+    press(cx, "cmd-q");
+    assert_eq!((quits.get(), draft_text(&store, cx).as_str()), (2, "a draft"), "in the composer");
+    for command in [Command::SearchOrJump, Command::KeyboardShortcuts] {
+        run(cx, command);
+        assert!(has_dialog(cx));
+        press(cx, "cmd-q");
+        press(cx, "escape");
+        wait_for_motion(cx);
+    }
+    assert_eq!(quits.get(), 4, "in a dialog");
 }
 
 #[gpui::test]
