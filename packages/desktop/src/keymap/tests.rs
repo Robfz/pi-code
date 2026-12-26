@@ -246,10 +246,13 @@ fn letters_follow_the_layout() {
 
 #[test]
 fn the_places_are_those_of_a_us_keyboard() {
-    let places = [(0, 'a'), (4, 'h'), (8, 'c'), (11, 'b'), (18, '1'), (22, '6'), (23, '5'), (28, '8')];
-    for (code, key) in places.into_iter().chain([(30, ']'), (33, '['), (35, 'p'), (40, 'k'), (46, 'm')]) {
+    // `kVK_ANSI_1` and so on, of Carbon's `Events.h`.
+    let digits = [18, 19, 20, 21, 23, 22, 26, 28, 25];
+    let letters =
+        [0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6];
+    let places = digits.into_iter().zip('1'..='9').chain(letters.into_iter().zip('a'..='z'));
+    for (code, key) in places.chain([(33, '['), (30, ']')]) {
         assert_eq!(on_us_keyboard(code), Some(key));
     }
-    // The key left of the 1 on ISO keyboards, 0, Return and what comes after.
-    assert_eq!([10, 29, 36, 47].map(on_us_keyboard), [None; 4]);
+    assert_eq!((0..=u16::MAX).filter_map(on_us_keyboard).count(), 9 + 26 + 2);
 }
