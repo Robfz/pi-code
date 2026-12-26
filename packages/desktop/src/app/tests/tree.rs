@@ -13,6 +13,7 @@ use super::transcript::draw;
 use super::*;
 use crate::review::Tab;
 use crate::store::TranscriptChanged;
+use crate::views::clock::AHEAD;
 use crate::views::renders::{REVIEW, TREE, TREE_ROWS, TREES};
 
 const RUNNING: &str = "A run is in progress — tree actions are disabled until it finishes.";
@@ -569,6 +570,26 @@ fn a_streamed_word_does_not_render_the_tree(cx: &mut TestAppContext) {
         cx.run_until_parked();
         counts() == before
     });
+}
+
+#[gpui::test]
+fn the_times_are_drawn_when_one_in_sight_is_another(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat"]);
+    let id = harness.conversations[0].id();
+    let (store, cx) = open_tree(&harness, &harness.api, 0, cx);
+    send_prompt(&store, cx, id);
+    run_until(&store, cx, |store| {
+        store.session().unwrap().transcript.entries.len() == 4 && !is_running(store)
+    });
+    settle(cx);
+    let after = |cx: &mut VisualTestContext, minutes: f64| {
+        let before = TREE.get();
+        AHEAD.set(AHEAD.get() + minutes * 60_000.);
+        cx.executor().advance_clock(Duration::from_secs(60));
+        cx.run_until_parked();
+        TREE.get() - before
+    };
+    assert_eq!([after(cx, 1.), after(cx, 1.), after(cx, 0.)], [1, 1, 0]);
 }
 
 fn message(role: &str, text: &str) -> Value {

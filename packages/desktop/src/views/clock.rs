@@ -8,7 +8,16 @@ use gpui_kit::*;
 use crate::format;
 
 pub fn now_ms() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0., |since| since.as_secs_f64() * 1000.)
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0., |since| since.as_secs_f64() * 1000.);
+    #[cfg(test)]
+    let now = now + AHEAD.get();
+    now
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many ms later it is in this test.
+    pub static AHEAD: std::cell::Cell<f64> = const { std::cell::Cell::new(0.) };
 }
 
 /// Renders the view again when the time from or to `at` passes its next whole second. A view keeps

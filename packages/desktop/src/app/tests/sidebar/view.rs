@@ -9,6 +9,7 @@ use pi_code_client::protocol::SidebarPatch;
 use super::super::delete::{asks, asks_nothing};
 use super::super::sessions::{click, has_dialog, rows};
 use super::*;
+use crate::views::clock::{AHEAD, now_ms};
 use crate::views::renders::{SIDEBAR, SIDEBAR_ROWS};
 
 /// The headings, labels and conversations drawn, from top to bottom.
@@ -348,6 +349,13 @@ fn first_in_sight(cx: &mut VisualTestContext) -> (String, Pixels) {
     (row.label().unwrap().to_owned(), row.bounds().top())
 }
 
+/// Scrolls down until it is the first conversation in sight.
+fn scroll_to(cx: &mut VisualTestContext, label: &str) {
+    while first_in_sight(cx).0 != label {
+        scroll(cx, -28.);
+    }
+}
+
 #[gpui::test]
 fn what_is_in_sight_stays_there(cx: &mut TestAppContext) {
     let harness = Harness::start(&["past-session:100", "chat:3"]);
@@ -382,6 +390,20 @@ fn what_is_in_sight_stays_there(cx: &mut TestAppContext) {
     // Another place is where it is left, too.
     scroll(cx, -1000.);
     assert_ne!(first_in_sight(cx), seen);
+}
+
+#[gpui::test]
+fn what_followed_comes_in_sight_when_all_that_was_there_goes(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["past-session:75"]);
+    let (store, cx) = open_small(&harness, cx);
+    wait(cx, |cx| rows(cx).len() > 5);
+    // Within the second of three folders of 25.
+    scroll_to(cx, "Question 30, Closed");
+    let folder = &harness.conversations[30].cwd;
+    block_on(harness.api.patch_sidebar(&SidebarPatch::collapse(folder, true))).unwrap();
+    run_until(&store, cx, |store| !collapsed(store).is_empty());
+    assert_eq!(first_in_sight(cx).0, "Question 51, Closed");
+    assert!(!shows(cx, "p-1-2"));
 }
 
 #[gpui::test]
@@ -425,24 +447,36 @@ fn only_what_is_in_sight_is_laid_out(cx: &mut TestAppContext) {
     assert!(SIDEBAR_ROWS.get() - before < 60, "{} in {:?}", SIDEBAR_ROWS.get() - before, shown.elapsed());
 }
 
+/// Lets a minute pass, and returns how often the sidebar was drawn for it.
+fn pass_a_minute(cx: &mut VisualTestContext) -> usize {
+    let before = SIDEBAR.get();
+    AHEAD.set(AHEAD.get() + 60_000.);
+    cx.executor().advance_clock(Duration::from_secs(60));
+    cx.run_until_parked();
+    SIDEBAR.get() - before
+}
+
 #[gpui::test]
 fn the_times_are_drawn_when_one_in_sight_is_another(cx: &mut TestAppContext) {
-    let harness = Harness::start(&["past-session:3"]);
-    let (_, cx) = open_listed(harness.api.clone(), cx);
-    wait(cx, |cx| rows(cx).len() == 3);
-    let sidebar = cx.update(|window, cx| {
-        let root = window.root::<Root>().flatten().unwrap();
-        let app = root.read(cx).view().clone().downcast::<PiCode>().unwrap();
-        app.read(cx).sidebar.clone()
-    });
-    let tick = |cx: &mut VisualTestContext, minutes: f64| {
-        let before = SIDEBAR.get();
-        sidebar.update(cx, |sidebar, cx| sidebar.tick(sidebar.drawn_at() + minutes * 60_000., cx));
-        cx.run_until_parked();
-        SIDEBAR.get() - before
-    };
-    assert_eq!(tick(cx, 0.), 0);
-    assert_eq!(tick(cx, 1.), 1);
+    // A minute apart.
+    let harness = Harness::start(&["past-session:60"]);
+    let (store, cx) = open_small(&harness, cx);
+    wait(cx, |cx| rows(cx).len() > 5);
+    assert_eq!([pass_a_minute(cx), pass_a_minute(cx)], [1, 1]);
+
+    // The first ones are of three hours ago, and the 30th comes to be of four, then the 29th.
+    let first = store.read_with(cx, |store, _| store.overview().groups[0].folders[0].rows[0].recency.at);
+    let age = |minutes: f64| AHEAD.set(AHEAD.get() + first as f64 + minutes * 60_000. - now_ms());
+    age(3. * 60. + 0.1);
+    cx.update(|window, cx| window.render_frame(cx));
+    assert_eq!(pass_a_minute(cx), 0, "it is out of sight");
+    scroll_to(cx, "Question 28, Closed");
+    assert_eq!(pass_a_minute(cx), 1);
+    // Nor are there times in the strip.
+    store.update(cx, |store, cx| store.toggle_sidebar(cx));
+    cx.run_until_parked();
+    age(5.);
+    assert_eq!(pass_a_minute(cx), 0);
 }
 
 #[gpui::test]

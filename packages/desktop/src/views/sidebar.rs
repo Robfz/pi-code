@@ -169,7 +169,7 @@ impl Sidebar {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(TICK).await;
-                if this.update(cx, |this, cx| this.tick(now_ms(), cx)).is_err() {
+                if this.update(cx, |this, cx| this.tick(cx)).is_err() {
                     return;
                 }
             }
@@ -196,8 +196,9 @@ impl Sidebar {
         cx.notify();
     }
 
-    /// Draws the times again if one in sight is another by `now`.
-    pub fn tick(&mut self, now: f64, cx: &mut Context<Self>) {
+    /// Draws the times again if one in sight is another by now.
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        let now = now_ms();
         let is_other = |item: &Item| match item {
             Item::Row(item) => {
                 let at = item.row.recency.at;
@@ -209,11 +210,6 @@ impl Sidebar {
         if self.is_open && self.rows.in_sight(viewport).iter().any(is_other) {
             cx.notify();
         }
-    }
-
-    #[cfg(test)]
-    pub fn drawn_at(&self) -> f64 {
-        self.drawn_at
     }
 
     /// Scrolls to what was opened, or to where the keyboard went.
