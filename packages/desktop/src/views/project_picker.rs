@@ -42,6 +42,8 @@ pub struct ProjectPicker {
     /// A conversation is starting; nothing else can be picked.
     starting: bool,
     completion: Task<()>,
+    /// Whether the clicks in a row that go on began in here.
+    is_clicked: bool,
     /// The rows as they were last drawn, which is what the indices of the list are about, and what was typed
     /// then.
     shown: (SharedString, Rc<Choices>),
@@ -129,6 +131,7 @@ impl ProjectPicker {
             error: None,
             starting: false,
             completion: Task::ready(()),
+            is_clicked: false,
             shown: Default::default(),
         };
         picker.complete("~/".into(), cx);
@@ -323,8 +326,10 @@ impl ProjectPicker {
                         .accessibility_label(format!("New worktree in {label}"))
                         .disabled(disabled)
                         .on_click(move |_, window, cx| {
-                            let ProjectPicker { store, dialog, .. } = picker.read(cx);
-                            let (store, dialog) = (store.clone(), *dialog);
+                            let (store, dialog) = picker.update(cx, |picker, _| {
+                                picker.is_clicked = false;
+                                (picker.store.clone(), picker.dialog)
+                            });
                             let (path, name) = (path.clone(), name.clone());
                             worktree_dialogs::open_new_over(dialog, path, name, &store, window, cx);
                         });
@@ -453,6 +458,14 @@ impl Render for ProjectPicker {
         command = command.empty(move |_, _, _| div().p_3().text_sm().text_color(muted).child(empty));
         v_flex()
             .gap_2()
+            // A dialog over this one lets clicks through while it goes. The second of a double click on its Cancel
+            // would start a conversation in what is there.
+            .capture_any_mouse_down(cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                this.is_clicked |= event.click_count == 1;
+                if !this.is_clicked {
+                    cx.stop_propagation();
+                }
+            }))
             .child(command)
             .children(self.error.clone().map(|error| error_text(error, cx).px_2().text_sm()))
     }

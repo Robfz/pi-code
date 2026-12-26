@@ -5,7 +5,7 @@ use std::path::Path;
 use futures_lite::future::block_on;
 use gpui_kit::base::test_support::{snapshots, texts};
 use gpui_kit::test::TestEventExt as _;
-use gpui_kit::{MouseButton, Role, px, size};
+use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Role, px, size};
 use pi_code_client::protocol::SidebarPatch;
 
 use super::delete::{asks, asks_nothing, can_confirm, confirm};
@@ -272,16 +272,26 @@ fn a_dialog_that_is_done_closes_itself_alone(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_double_click_on_cancel_leaves_the_dialog_below(cx: &mut TestAppContext) {
     let harness = Harness::start(&["layout"]);
-    let (_, cx) = open_listed(harness.api.clone(), cx);
+    let (store, cx) = open_listed(harness.api.clone(), cx);
     press(cx, "cmd-k c");
     click_in_dialog(cx, "New worktree in p-1");
     wait(cx, |cx| shows(cx, "Create worktree"));
-    let cancel = in_dialogs(cx, "Cancel").pop().unwrap().bounds().center();
-    for _ in 0..2 {
-        cx.simulate_click(cancel, Default::default());
+    // Once the picker has its folders and both are where they go, a click that goes through would start a
+    // conversation.
+    let cancel = |cx: &mut VisualTestContext| in_dialogs(cx, "Cancel").pop().unwrap().bounds().center();
+    wait(cx, |cx| in_dialogs(cx, "p-1/docs").pop().unwrap().bounds().contains(&cancel(cx)));
+    let cancel = cancel(cx);
+    for click_count in [1, 2] {
+        let (position, button, modifiers) = (cancel, MouseButton::Left, Modifiers::default());
+        cx.simulate_event(MouseDownEvent { position, button, modifiers, click_count, first_mouse: false });
+        cx.simulate_event(MouseUpEvent { position, button, modifiers, click_count });
     }
     wait(cx, |cx| !shows(cx, "Create worktree"));
-    assert!(has_dialog(cx) && !in_dialogs(cx, "p-1/main").is_empty());
+    assert!(has_dialog(cx) && store.read_with(cx, |store, _| store.opening().is_none()));
+    // One that begins there is for the picker.
+    let docs = &harness.titled("Write the docs").cwd;
+    click_in_dialog(cx, "p-1/docs");
+    run_until(&store, cx, |store| store.session().is_some_and(|s| s.agent.cwd == *docs));
 }
 
 // ---------------------------------------------------------------------------
