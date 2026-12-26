@@ -326,6 +326,7 @@ impl Store {
         let superseded = conversation.refetching;
         if let Some(session) = &conversation.session {
             self.client.connect(Some((&conversation.agent_id, session.seq)));
+            self.sidebar.expect_all();
         }
         self.conversation = Some(conversation);
         if superseded {
@@ -423,6 +424,7 @@ impl Store {
                     }
                 }
                 Update::Lost { generation } if self.client.is_current_stream(generation) => {
+                    self.sidebar.expect_all();
                     if self.connection == Connection::Live {
                         self.connection = Connection::Reconnecting;
                     }
@@ -434,6 +436,7 @@ impl Store {
                         continue;
                     };
                     self.client.connect(Some((&snapshot.agent.id, snapshot.seq)));
+                    self.sidebar.expect_all();
                     conversation.refetching = false;
                     conversation.session = Some(match conversation.session.take() {
                         Some(session) => session.replaced_by(*snapshot),
