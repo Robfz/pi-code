@@ -1,0 +1,507 @@
+//! The list as it is drawn, clicked, scrolled and reached with the keyboard.
+
+use futures_lite::future::block_on;
+use gpui_kit::base::test_support::ElementSnapshot;
+use gpui_kit::test::TestEventExt as _;
+use gpui_kit::{MouseButton, PlatformInput, Role, ScrollDelta, ScrollEvent, point, px, size};
+use pi_code_client::protocol::SidebarPatch;
+
+use super::super::sessions::{click, rows};
+use super::*;
+use crate::store::DeleteTarget;
+use crate::views::renders::{ASKED, Ask, SIDEBAR, SIDEBAR_ROWS};
+
+/// The headings, labels and conversations drawn, from top to bottom.
+fn elements(cx: &mut VisualTestContext) -> Vec<ElementSnapshot> {
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let is_item = |element: &ElementSnapshot| {
+            element.role() == Some(Role::Heading)
+                || element
+                    .path()
+                    .last()
+                    .is_some_and(|id| ["open", "toggle", "label"].contains(&&*id.to_string()))
+        };
+        window.within("conversations").elements().into_iter().filter(is_item).collect()
+    })
+}
+
+fn labels(cx: &mut VisualTestContext) -> Vec<String> {
+    elements(cx).iter().map(|element| element.label().unwrap_or_default().to_owned()).collect()
+}
+
+/// Where the first element with the name is.
+#[track_caller]
+fn place(cx: &mut VisualTestContext, label: &str) -> Point<Pixels> {
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.find_all_by_label(label).first().expect(label).bounds().center()
+    })
+}
+
+fn press_mouse(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    cx.update(|window, cx| {
+        window.pointer_move(at, None, cx);
+        window.pointer_down(at, MouseButton::Left, cx);
+    });
+}
+
+fn release_mouse(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        window.pointer_up(at, MouseButton::Left, cx);
+    });
+    cx.run_until_parked();
+}
+
+fn scroll(cx: &mut VisualTestContext, distance: f32) {
+    cx.update(|window, cx| {
+        let (position, delta) = (point(px(100.), px(300.)), point(px(0.), px(distance)));
+        let event = ScrollEvent { position, delta: ScrollDelta::Pixels(delta), ..Default::default() };
+        window.dispatch_event(PlatformInput::Scroll(event), cx);
+        window.render_frame(cx);
+    });
+}
+
+/// A window with room for some ten conversations, once the lists are there.
+fn open_small(api: Api, cx: &mut TestAppContext) -> (Entity<Store>, &mut VisualTestContext) {
+    let (store, cx) = open_listed(api, cx);
+    cx.simulate_resize(size(px(1200.), px(700.)));
+    (store, cx)
+}
+
+/// Sends a prompt, which puts the conversation at the top.
+#[track_caller]
+fn prompt(store: &Entity<Store>, cx: &mut VisualTestContext, id: &str) {
+    let recency = |store: &Store| store.overview().row(id).unwrap().recency;
+    let before = store.read_with(cx, |store, _| recency(store));
+    send_prompt(store, cx, id);
+    run_until(store, cx, |store| {
+        let first = store.overview().active.first().map(|listed| listed.row.key.to_string());
+        recency(store) > before && first.as_deref() == Some(id) && !store.agents[id].is_streaming
+    });
+}
+
+fn asked() -> Vec<Ask> {
+    ASKED.with_borrow(Clone::clone)
+}
+
+#[gpui::test]
+fn conversations_are_in_their_groups_and_those_that_run_are_first(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["layout"]);
+    let (_, cx) = open_listed(harness.api.clone(), cx);
+    cx.simulate_resize(size(px(1200.), px(1200.)));
+    let expected = [
+        "Active",
+        "Plan the release, main · p-1, Idle",
+        "Fix the parser, fix-parser · p-1, Idle",
+        "p-1",
+        "Set up the repository, Closed",
+        "p-1/main",
+        "Plan the release, main, Idle",
+        "p-1/fix-parser",
+        "Fix the parser, fix-parser, Idle",
+        "p-1/docs",
+        "Write the docs, docs, Closed",
+        "p-1/gone, missing",
+        "Try another cache, gone, Closed",
+    ];
+    wait(cx, |cx| labels(cx) == expected);
+    // Only worktrees can be removed, and nothing starts in one that is gone.
+    let has = |cx: &mut VisualTestContext, action: &str| {
+        ["main", "docs", "gone"].map(|name| shows(cx, &format!("{action} p-1/{name}")))
+    };
+    assert_eq!(has(cx, "New conversation in"), [true, true, false]);
+    assert_eq!(has(cx, "Remove worktree"), [false, true, true]);
+    assert!(shows(cx, "Pin p-1") && shows(cx, "New worktree in p-1"));
+    assert!(!shows(cx, "New conversation in p-1"));
+}
+
+#[gpui::test]
+fn labels_collapse_and_pin_for_every_client(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["dot-worktrees", "chat:2"]);
+    let proxy = Proxy::new(&harness);
+    let repo = harness.conversations[0].cwd.as_str();
+    let (store, cx) = open_listed(proxy.api.clone(), cx);
+    let known = || block_on(harness.api.patch_sidebar(&SidebarPatch::default())).unwrap();
+    let is_closed = |cx: &mut VisualTestContext| !shows(cx, "p-1/fix-parser");
+    let groups = |store: &Store| -> Vec<_> {
+        store.overview().groups.iter().map(|group| group.label.to_string()).collect()
+    };
+    wait(cx, |cx| shows(cx, "p-1/fix-parser"));
+
+    click(cx, "p-1");
+    assert!(is_closed(cx));
+    run_until(&store, cx, |_| known().collapsed == [repo]);
+    // Another client opens it.
+    block_on(harness.api.patch_sidebar(&SidebarPatch::collapse(repo, false))).unwrap();
+    wait(cx, |cx| !is_closed(cx));
+
+    // A refusal leaves it as it was.
+    let failures = count_events::<Failed>(&store, cx);
+    proxy.fail(Some("PATCH"));
+    click(cx, "p-1");
+    assert!(is_closed(cx));
+    run_until(&store, cx, |_| failures.get() == 1);
+    assert!(!is_closed(cx));
+    proxy.fail(None);
+
+    // Pinned, it is ahead of the folder that was prompted last.
+    send_prompt(&store, cx, harness.conversations[2].id());
+    run_until(&store, cx, |store| groups(store) == ["p-2", "p-1"]);
+    click(cx, "Pin p-1");
+    assert_eq!(store.read_with(cx, |store, _| groups(store)), ["p-1", "p-2"]);
+    run_until(&store, cx, |_| known().pinned == [repo]);
+    click(cx, "Pin p-1");
+    run_until(&store, cx, |_| known().pinned.is_empty());
+    assert_eq!(store.read_with(cx, |store, _| groups(store)), ["p-2", "p-1"]);
+}
+
+#[gpui::test]
+fn the_open_conversation_is_marked_wherever_it_is(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat:2"]);
+    let (store, cx) = open_listed(harness.api.clone(), cx);
+    let marked = |cx: &mut VisualTestContext| -> Vec<String> {
+        let marked = elements(cx).into_iter().filter(|element| element.selected() == Some(true));
+        marked.map(|element| element.label().unwrap().to_owned()).collect()
+    };
+    wait(cx, |cx| rows(cx).len() == 4);
+    assert!(marked(cx).is_empty());
+    click(cx, "Question 2, main · p-1, Idle");
+    run_until(&store, cx, |store| store.session().is_some());
+    assert!(store.read_with(cx, |store, _| store.is_open(harness.conversations[1].id())));
+    assert_eq!(marked(cx), ["Question 2, main · p-1, Idle", "Question 2, main, Idle"]);
+}
+
+#[gpui::test]
+fn what_is_being_opened_works_and_starts_nothing_else(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["layout"]);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_listed(proxy.api.clone(), cx);
+    cx.simulate_resize(size(px(1200.), px(1200.)));
+    let is_off = |cx: &mut VisualTestContext, label: &str| {
+        cx.update(|window, _| window.find_by_label(label).disabled() == Some(true))
+    };
+    proxy.hold(Some("POST /api/agents {"));
+    click(cx, "New conversation in p-1/docs");
+    wait(cx, |cx| is_off(cx, "New conversation in p-1/main"));
+    wait(cx, |_| proxy.requests("POST /api/agents {").len() == 1);
+    proxy.hold(None);
+    let docs = &harness.titled("Write the docs").cwd;
+    run_until(&store, cx, |store| store.session().is_some_and(|s| s.is_ready() && s.agent.cwd == *docs));
+    assert!(!is_off(cx, "New conversation in p-1/main"));
+
+    // A checkout opens its latest conversation, which is on screen in this one.
+    click(cx, "p-1/fix-parser");
+    let fix = harness.titled("Fix the parser").id();
+    run_until(&store, cx, |store| store.is_open(fix) && store.session().is_some());
+    proxy.hold(Some("POST /api/agents {"));
+    click(cx, "Write the docs, docs, Closed");
+    wait(cx, |cx| shows(cx, "Write the docs, docs, Working"));
+    proxy.hold(None);
+    run_until(&store, cx, |store| store.session().is_some_and(|s| s.agent.cwd == *docs));
+}
+
+#[gpui::test]
+fn a_click_asks_about_what_it_was_on(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["layout"]);
+    let (store, cx) = open_listed(harness.api.clone(), cx);
+    cx.simulate_resize(size(px(1200.), px(1200.)));
+    let target = |cx: &mut VisualTestContext, title: &str| {
+        let row = row(&store, cx, title);
+        store.read_with(cx, |store, _| store.delete_target(&row))
+    };
+    // The same conversation in both places, by the label of where it is, and one that can't be opened.
+    let expected = [
+        ("Delete Fix the parser (p-1)", "Fix the parser"),
+        ("Delete Fix the parser (p-1/fix-parser)", "Fix the parser"),
+        ("Delete Write the docs (p-1/docs)", "Write the docs"),
+        ("Delete Try another cache (p-1/gone)", "Try another cache"),
+    ];
+    for (label, title) in expected {
+        click(cx, label);
+        let target: DeleteTarget = target(cx, title);
+        assert_eq!(asked().pop(), Some(Ask::Delete(target, title.into())), "{label}");
+    }
+    assert_eq!(asked().len(), 4);
+    let gone = &*harness.titled("Try another cache").cwd;
+    click(cx, "Remove worktree p-1/gone");
+    assert_eq!(asked().pop(), Some(Ask::RemoveWorktree(gone.into(), "gone".into())));
+    let repo = &*harness.titled("Set up the repository").cwd;
+    click(cx, "New worktree in p-1");
+    assert_eq!(asked().pop(), Some(Ask::NewWorktree(repo.into(), "p-1".into())));
+    // None of it opened or started anything.
+    assert!(store.read_with(cx, |store, _| store.conversation.is_none() && store.opening().is_none()));
+
+    click(cx, "Try another cache, gone, Closed");
+    assert!(store.read_with(cx, |store, _| store.opening().is_none()));
+}
+
+#[gpui::test]
+fn what_is_on_its_way_out_is_not_asked_about_again(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["layout"]);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_listed(proxy.api.clone(), cx);
+    cx.simulate_resize(size(px(1200.), px(1200.)));
+    wait(cx, |cx| rows(cx).len() == 7);
+    let are_off = |cx: &mut VisualTestContext, labels: &[&str]| -> Vec<bool> {
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let is_off = |label: &&str| window.find_by_label(label).disabled() == Some(true);
+            labels.iter().map(is_off).collect()
+        })
+    };
+    let deletes = [
+        "Delete Fix the parser (p-1)",
+        "Delete Fix the parser (p-1/fix-parser)",
+        "Delete Write the docs (p-1/docs)",
+    ];
+    proxy.hold(Some("DELETE"));
+    let fix = row(&store, cx, "Fix the parser");
+    drop(store.update(cx, |store, cx| store.delete(&store.delete_target(&fix), cx)));
+    assert_eq!(are_off(cx, &deletes), [true, true, false]);
+
+    // One worktree at a time is removed.
+    let removes = ["Remove worktree p-1/docs", "Remove worktree p-1/gone"];
+    assert_eq!(are_off(cx, &removes), [false, false]);
+    let docs = &harness.titled("Write the docs").cwd;
+    drop(store.update(cx, |store, cx| store.remove_worktree(docs, false, cx)));
+    assert_eq!(are_off(cx, &removes), [true, true]);
+    for label in deletes.iter().take(2).chain(&removes) {
+        click(cx, label);
+    }
+    assert!(asked().is_empty());
+    proxy.hold(None);
+    // It has changes, so it stays.
+    run_until(&store, cx, |store| store.removing().is_none() && store.agents.len() == 1);
+    assert_eq!(are_off(cx, &removes), [false, false]);
+}
+
+#[gpui::test]
+fn a_click_whose_row_moves_does_nothing_to_the_one_that_came(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat:3"]);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_listed(proxy.api.clone(), cx);
+    cx.simulate_resize(size(px(1200.), px(1800.)));
+    let at_top =
+        |cx: &mut VisualTestContext, chat: usize| prompt(&store, cx, harness.conversations[chat].id());
+    let nothing_happened = |cx: &mut VisualTestContext| {
+        assert!(store.read_with(cx, |store, _| store.conversation.is_none() && store.opening().is_none()));
+        assert!(asked().is_empty());
+        assert!(proxy.requests("PATCH").is_empty() && proxy.requests("DELETE").is_empty());
+    };
+    at_top(cx, 0);
+
+    // The first row gives way to another before the button is released.
+    let is_first = |cx: &mut VisualTestContext, title: &str| rows(cx)[0].starts_with(title);
+    wait(cx, |cx| is_first(cx, "Question 1"));
+    let first = cx.update(|window, _| window.find_all_by_role(Role::ListItem)[0].bounds().center());
+    press_mouse(cx, first);
+    at_top(cx, 1);
+    assert!(is_first(cx, "Question 2"));
+    release_mouse(cx, first);
+    nothing_happened(cx);
+
+    let delete = place(cx, "Delete Question 2 (p-1)");
+    press_mouse(cx, delete);
+    at_top(cx, 2);
+    assert_eq!(place(cx, "Delete Question 3 (p-1)"), delete);
+    release_mouse(cx, delete);
+    nothing_happened(cx);
+}
+
+#[gpui::test]
+fn a_click_whose_label_moves_pins_and_starts_nothing(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["dot-worktrees", "layout"]);
+    let proxy = Proxy::new(&harness);
+    let [beside, within] =
+        ["Plan the release", "Set up the repository"].map(|title| &harness.titled(title).cwd);
+    let patch = |patch| block_on(harness.api.patch_sidebar(&patch)).unwrap();
+    for repo in [beside, within] {
+        patch(SidebarPatch::collapse(repo, true));
+    }
+    let (store, cx) = open_listed(proxy.api.clone(), cx);
+    // The one prompted last is above, until another client pins the other.
+    let is_above =
+        |cx: &mut VisualTestContext, label: &str, other: &str| place(cx, label).y < place(cx, other).y;
+    for action in ["Pin", "New worktree in"] {
+        let [first, second] = ["p-2", "p-1"].map(|label| format!("{action} {label}"));
+        wait(cx, |cx| is_above(cx, &first, &second));
+        let at = place(cx, &first);
+        press_mouse(cx, at);
+        patch(SidebarPatch::pin(beside, true));
+        wait(cx, |cx| is_above(cx, &second, &first));
+        assert_eq!(place(cx, &second), at);
+        release_mouse(cx, at);
+        patch(SidebarPatch::pin(beside, false));
+    }
+    assert!(proxy.requests("PATCH").is_empty() && asked().is_empty());
+    assert!(store.read_with(cx, |store, _| store.opening().is_none()));
+}
+
+/// The first conversation that is whole in sight below the top, and how far down.
+fn first_in_sight(cx: &mut VisualTestContext) -> (String, Pixels) {
+    let row = elements(cx)
+        .into_iter()
+        .find(|row| row.role() == Some(Role::ListItem) && row.bounds().top() > px(100.));
+    let row = row.expect("a conversation is in sight");
+    (row.label().unwrap().to_owned(), row.bounds().top())
+}
+
+#[gpui::test]
+fn what_is_in_sight_stays_there(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["past-session:100", "chat:3"]);
+    let (store, cx) = open_small(harness.api.clone(), cx);
+    let chat = |ix: usize| harness.conversations[100 + ix].id();
+    wait(cx, |cx| rows(cx).len() > 5);
+    let first = |cx: &mut VisualTestContext| rows(cx)[0].clone();
+
+    // At the top, what comes first is to be seen.
+    prompt(&store, cx, chat(2));
+    assert!(first(cx).starts_with("Question 3, main · p-2"), "{}", first(cx));
+
+    for _ in 0..3 {
+        scroll(cx, -300.);
+    }
+    let seen = first_in_sight(cx);
+    // Above it, one moves and others go and come.
+    prompt(&store, cx, chat(1));
+    assert_eq!(first_in_sight(cx), seen);
+    let count = |store: &Store| store.sessions.len();
+    let before = store.read_with(cx, |store, _| count(store));
+    block_on(harness.api.close_agent(chat(0))).unwrap();
+    run_until(&store, cx, |store| !store.agents.contains_key(chat(0)));
+    assert_eq!(first_in_sight(cx), seen);
+    block_on(harness.api.delete_session(&harness.conversations[100].session_file)).unwrap();
+    run_until(&store, cx, |store| count(store) == before - 1);
+    assert_eq!(first_in_sight(cx), seen);
+    block_on(harness.api.patch_sidebar(&SidebarPatch::collapse(&harness.conversations[100].cwd, true)))
+        .unwrap();
+    run_until(&store, cx, |store| !collapsed(store).is_empty());
+    assert_eq!(first_in_sight(cx), seen);
+    // Another place is where it is left, too.
+    scroll(cx, -1000.);
+    assert_ne!(first_in_sight(cx), seen);
+}
+
+#[gpui::test]
+fn the_list_goes_to_a_conversation_opened_out_of_sight(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["past-session:60", "chat:12"]);
+    let (store, cx) = open_small(harness.api.clone(), cx);
+    let id = |ix: usize| harness.conversations[60 + ix].id();
+    wait(cx, |cx| rows(cx).len() > 5);
+    let seen = first_in_sight(cx);
+    select(&store, cx, id(1));
+    assert_eq!(first_in_sight(cx), seen, "it is in sight");
+
+    select(&store, cx, id(11));
+    wait(cx, |cx| rows(cx).iter().any(|row| row == "Question 12, main, Idle"));
+    let there = first_in_sight(cx);
+    // From there on the list is the user's.
+    for _ in 0..4 {
+        scroll(cx, 600.);
+    }
+    assert_ne!(first_in_sight(cx), there);
+    let here = first_in_sight(cx);
+    block_on(harness.api.close_agent(id(5))).unwrap();
+    run_until(&store, cx, |store| !store.agents.contains_key(id(5)));
+    assert_eq!(first_in_sight(cx), here);
+}
+
+#[gpui::test]
+fn only_what_is_in_sight_is_laid_out(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["past-session:500"]);
+    let (store, cx) = open_small(harness.api.clone(), cx);
+    wait(cx, |cx| rows(cx).len() > 5);
+    // Once also those a bit further down.
+    assert!(SIDEBAR_ROWS.get() < 100, "{}", SIDEBAR_ROWS.get());
+    let before = SIDEBAR_ROWS.get();
+    let shown = Instant::now();
+    block_on(harness.api.patch_sidebar(&SidebarPatch::collapse(&harness.conversations[499].cwd, true)))
+        .unwrap();
+    run_until(&store, cx, |store| collapsed(store).len() == 1);
+    wait(cx, |_| true);
+    assert!(SIDEBAR_ROWS.get() - before < 60, "{} in {:?}", SIDEBAR_ROWS.get() - before, shown.elapsed());
+}
+
+#[gpui::test]
+fn the_times_are_drawn_when_one_in_sight_is_another(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["past-session:3"]);
+    let (_, cx) = open_listed(harness.api.clone(), cx);
+    wait(cx, |cx| rows(cx).len() == 3);
+    let sidebar = cx.update(|window, cx| {
+        let root = window.root::<Root>().flatten().unwrap();
+        let app = root.read(cx).view().clone().downcast::<PiCode>().unwrap();
+        app.read(cx).sidebar.clone()
+    });
+    let tick = |cx: &mut VisualTestContext, minutes: f64| {
+        let before = SIDEBAR.get();
+        sidebar.update(cx, |sidebar, cx| sidebar.tick(sidebar.drawn_at() + minutes * 60_000., cx));
+        cx.run_until_parked();
+        SIDEBAR.get() - before
+    };
+    assert_eq!(tick(cx, 0.), 0);
+    assert_eq!(tick(cx, 1.), 1);
+}
+
+#[gpui::test]
+fn the_keyboard_gets_to_every_conversation(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["past-session:30"]);
+    let (store, cx) = open_small(harness.api.clone(), cx);
+    wait(cx, |cx| rows(cx).len() > 5);
+    let focused = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let mut elements = window.within("conversations").elements().into_iter();
+            let is_control = |element: &ElementSnapshot| {
+                element.focused() == Some(true) && element.label().is_some() && element.path().len() > 1
+            };
+            elements.rfind(is_control).map(|element| (element.label().unwrap().to_owned(), element.bounds()))
+        })
+    };
+    // What has the focus is whole in sight, down to the end of the list and back.
+    let mut go = |key: &str, end: &str| {
+        let mut reached: Vec<String> = Vec::new();
+        while reached.last().is_none_or(|label| label != end) {
+            press(cx, key);
+            let Some((label, bounds)) = focused(cx) else { continue };
+            assert!(bounds.top() >= px(60.) && bounds.bottom() <= px(700. - 68.), "{label}: {bounds:?}");
+            reached.push(label);
+            assert!(reached.len() < 100, "{reached:?}");
+        }
+        for ix in 1..=30 {
+            assert!(reached.iter().any(|label| *label == format!("Question {ix}, Closed")), "{key} {ix}");
+        }
+    };
+    go("tab", "Delete Question 30 (p-1-2)");
+    go("shift-tab", "p-1");
+    // Enter opens the one with the focus.
+    while focused(cx).is_none_or(|(label, _)| !label.starts_with("Question 9, ")) {
+        press(cx, "tab");
+    }
+    press(cx, "enter");
+    let file = &harness.conversations[8].session_file;
+    run_until(&store, cx, |store| {
+        store.session().is_some_and(|s| s.agent.session_file.as_ref() == Some(file))
+    });
+}
+
+#[gpui::test]
+fn there_is_a_word_for_an_empty_list(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat"]);
+    let proxy = Proxy::new(&harness);
+    let has_text = |cx: &mut VisualTestContext, text: &str| {
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.find("sidebar-state").label() == Some(text)
+        })
+    };
+    proxy.hold_streams(true);
+    let (_, cx) = open_window_on(proxy.api.clone(), cx);
+    assert!(has_text(cx, "Loading…"));
+    proxy.hold_streams(false);
+    wait(cx, |cx| rows(cx).len() == 2);
+    block_on(harness.api.delete_session(&harness.conversations[0].session_file)).unwrap();
+    wait(cx, |cx| rows(cx).is_empty());
+    assert!(has_text(cx, "No conversations yet."));
+}

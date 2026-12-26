@@ -1,115 +1,390 @@
-//! New conversation, over the list of every conversation and the state of the connection. Closed
-//! (`Store::sidebar_open`), it is a strip.
+//! The conversations: those that need the user, the other running ones, then all in groups of folders and
+//! repositories, over the state of the connection. Closed (`Store::sidebar_open`), it is a strip with the
+//! running ones.
+//!
+//! It is drawn when `OverviewChanged` tells, when another conversation is open, under the pointer, and when a
+//! time in sight becomes another. A click is about the item that was drawn there: its element goes by what it is
+//! (`Key`), not by its place, and gpui drops a click whose element isn't under the pointer when it ends.
 
+mod labels;
+mod row;
+mod rows;
+mod strip;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
 use gpui_kit::*;
+use pi_code_client::overview::{GroupKind, Item, Key};
 
-use super::project_picker::ProjectPicker;
-use super::session_list::SessionList;
-use crate::commands::{self, Command};
-use crate::store::{Connection, OverviewChanged, Store};
+use self::rows::{FADE, Rows, height};
+use super::clock::now_ms;
+use super::look::{Look, MICRO, MICRO_LINE, STEP, STEP_LINE};
+use super::{delete_dialog, worktree_dialogs};
+use crate::commands::{self, COMMANDS, Command};
+use crate::format::relative_time;
+use crate::store::{Connection, DeleteTarget, OverviewChanged, Store};
 
-actions!(
-    sidebar,
-    [
-        /// Moves the focus to the search over the conversations.
-        SearchSessions
-    ]
-);
+/// How often the times are looked at.
+const TICK: Duration = Duration::from_secs(60);
+const TOP_ROW: Pixels = px(60.);
+const FOOTER: Pixels = px(68.);
+/// A round button.
+const BUTTON: Pixels = px(36.);
 
 pub struct Sidebar {
     store: Entity<Store>,
-    sessions: Entity<SessionList>,
+    rows: Rows,
+    /// The agent of the open conversation.
+    current: Option<String>,
+    is_open: bool,
+    /// Another conversation was opened, and has yet to be brought in sight.
+    reveals_current: bool,
+    /// The item that the keyboard went to last.
+    focused: Option<Key>,
+    /// It holds everything in here that takes the focus.
+    focus: FocusHandle,
+    /// Of the button that opens the sidebar or closes it.
+    toggle: FocusHandle,
+    strip_scroll: ScrollHandle,
+    /// When the times were drawn (epoch ms).
+    drawn_at: f64,
+}
+
+/// What a click asks the user about.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ask {
+    /// Whether to delete the conversation with this title.
+    Delete(DeleteTarget, SharedString),
+    /// For a worktree in the repository at this path, with this name.
+    NewWorktree(Arc<str>, SharedString),
+    /// Whether to remove the worktree at this path, with this name.
+    RemoveWorktree(Arc<str>, SharedString),
+}
+
+impl Ask {
+    fn open(self, store: &Entity<Store>, window: &mut Window, cx: &mut App) {
+        #[cfg(test)]
+        super::renders::ASKED.with_borrow_mut(|asked| asked.push(self.clone()));
+        match self {
+            Self::Delete(target, title) => delete_dialog::confirm(target, title, store, window, cx),
+            Self::NewWorktree(repo, label) => {
+                worktree_dialogs::open_new(repo.to_string(), label, store, window, cx);
+            }
+            Self::RemoveWorktree(path, label) => {
+                worktree_dialogs::confirm_remove(path.to_string(), label, store, window, cx);
+            }
+        }
+    }
+}
+
+struct Colors {
+    look: Look,
+    /// Behind the open conversation.
+    current: Hsla,
+}
+
+impl Colors {
+    fn of(cx: &App) -> Self {
+        let look = Look::of(cx);
+        let current = cx.theme().sidebar.blend(look.fill).blend(look.accent.opacity(0.14));
+        Self { look, current }
+    }
+}
+
+/// Whether the focus is in there and came with the keyboard.
+fn is_focus_shown(focus: &FocusHandle, window: &Window, cx: &App) -> bool {
+    window.last_input_was_keyboard() && focus.contains_focused(window, cx)
+}
+
+/// A button without a look but for the focus, to lay out a row or a label in. A click leaves the focus where it is.
+fn opener(id: &'static str, name: impl Into<SharedString>, cx: &App) -> base::Button {
+    let ring = cx.theme().ring;
+    base::Button::new(id)
+        .accessibility_label(name)
+        .justify_start()
+        .rounded(px(12.))
+        .border_1()
+        .border_color(transparent_black())
+        .focus_visible(|button| button.border_color(ring))
+        .on_any_mouse_down(|_, window, _| window.prevent_default())
+}
+
+/// An id that is the item's own.
+fn element_id(item: &Item) -> SharedString {
+    match item.key() {
+        Key::Heading(section) => section.title().into(),
+        Key::Group(GroupKind::Folder, path) => format!("folder:{path}").into(),
+        Key::Group(GroupKind::Repository, path) => format!("repository:{path}").into(),
+        Key::Checkout(repo, cwd) => format!("checkout:{repo}:{cwd}").into(),
+        Key::Row(section, key) => format!("{}:{key}", section.map_or("In its group", |s| s.title())).into(),
+    }
+}
+
+/// A round button that runs a command, with its key in the tooltip.
+fn command_button(
+    id: &'static str,
+    icon: IconName,
+    name: &'static str,
+    command: Command,
+    cx: &App,
+) -> Button {
+    let listing = COMMANDS.iter().find(|listing| listing.command == command);
+    let tooltip = listing.map_or(name.into(), |listing| format!("{name} ({})", listing.shortcut().join(" ")));
+    Button::new(id)
+        .ghost()
+        .size(BUTTON)
+        .rounded(BUTTON / 2.)
+        .text_color(cx.theme().muted_foreground)
+        .icon(Icon::new(icon).size(px(18.)))
+        .accessibility_label(name)
+        .tooltip(tooltip)
+        .on_click(move |_, window, cx| commands::run(command, window, cx))
 }
 
 impl Sidebar {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.subscribe(&store, |_, _, _: &OverviewChanged, cx| cx.notify()).detach();
-        let mut is_open = store.read(cx).sidebar_open;
-        cx.observe(&store, move |_, store, cx| {
-            if std::mem::replace(&mut is_open, store.read(cx).sidebar_open) != is_open {
+        cx.subscribe(&store, |this, _, _: &OverviewChanged, cx| this.refresh(cx)).detach();
+        // The store tells of every streamed word too.
+        cx.observe_in(&store, window, |this, store, window, cx| {
+            let store = store.read(cx);
+            let is_open = store.sidebar_open;
+            let current = store.conversation.as_ref().map(|conversation| &conversation.agent_id);
+            if this.current.as_ref() != current {
+                this.current = current.cloned();
+                this.reveals_current = this.current.is_some();
+                this.refresh(cx);
+            }
+            if this.is_open != is_open {
+                this.is_open = is_open;
+                // What has the focus goes with the form that is left, but for this button.
+                if this.focus.contains_focused(window, cx) {
+                    this.toggle.focus(window, cx);
+                }
                 cx.notify();
             }
         })
         .detach();
-        let sessions = cx.new(|cx| SessionList::new(store.clone(), window, cx));
-        Self { store, sessions }
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(TICK).await;
+                if this.update(cx, |this, cx| this.tick(now_ms(), cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+        let is_open = store.read(cx).sidebar_open;
+        Self {
+            store,
+            rows: Rows::new(),
+            current: None,
+            is_open,
+            reveals_current: false,
+            focused: None,
+            focus: cx.focus_handle(),
+            toggle: cx.focus_handle(),
+            strip_scroll: ScrollHandle::new(),
+            drawn_at: 0.,
+        }
     }
 
-    pub fn focus_search(&self, window: &mut Window, cx: &mut App) {
-        self.sessions.update(cx, |sessions, cx| sessions.focus_search(window, cx));
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let items = self.store.read(cx).overview().items(self.current.as_deref());
+        self.rows.set(items, cx);
+        cx.notify();
     }
 
-    /// What it is while it is closed.
-    fn render_strip(&self, cx: &App) -> Div {
-        let open = Button::new("open-sidebar")
-            .ghost()
-            .small()
-            .icon(IconName::PanelLeftOpen)
-            .tooltip("Toggle sidebar")
-            .on_click(|_, window, cx| commands::run(Command::ToggleSidebar, window, cx));
+    /// Draws the times again if one in sight is another by `now`.
+    pub fn tick(&mut self, now: f64, cx: &mut Context<Self>) {
+        let is_other = |item: &Item| match item {
+            Item::Row(item) => {
+                let at = item.row.recency.at;
+                relative_time(at, now) != relative_time(at, self.drawn_at)
+            }
+            _ => false,
+        };
+        let viewport = self.rows.list().viewport_bounds().size.height;
+        if self.is_open && self.rows.in_sight(viewport).iter().any(is_other) {
+            cx.notify();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn drawn_at(&self) -> f64 {
+        self.drawn_at
+    }
+
+    /// Scrolls to what was opened, or to where the keyboard went.
+    fn follow(&mut self, window: &Window, cx: &App) {
+        let viewport = window.viewport_size().height - TOP_ROW - FOOTER;
+        if self.reveals_current {
+            self.reveals_current = !self.rows.reveal_current(viewport);
+        }
+        let ix = is_focus_shown(&self.focus, window, cx).then(|| self.rows.focused(window, cx)).flatten();
+        let focused = ix.and_then(|ix| Some(self.rows.items().get(ix)?.key()));
+        if let Some(ix) = ix.filter(|_| self.focused != focused) {
+            self.rows.reveal_focused(ix, viewport);
+        }
+        self.focused = focused;
+    }
+
+    fn render_item(&self, ix: usize, window: &Window, cx: &App) -> AnyElement {
+        #[cfg(test)]
+        super::renders::count(&super::renders::SIDEBAR_ROWS);
+        let Some((item, focus)) = self.rows.get(ix) else { return Empty.into_any_element() };
+        let (id, store) = (element_id(item), &self.store);
+        let content = match item {
+            Item::Heading(section) => labels::heading(*section, cx),
+            Item::Group(group) => labels::group(id, group, focus, store, window, cx),
+            Item::Checkout(checkout) => labels::checkout(id, checkout, focus, store, window, cx),
+            Item::Row(item) => row::render(id, item, focus, self.drawn_at, store, window, cx),
+        };
+        div().w_full().h(height(item)).child(content).into_any_element()
+    }
+
+    fn render_list(&self, cx: &mut Context<Self>) -> Div {
+        let area = div().relative().flex_1().min_h_0();
+        if self.rows.items().is_empty() {
+            let text = match self.store.read(cx).connection {
+                Connection::Connecting => "Loading…",
+                Connection::Live | Connection::Reconnecting => "No conversations yet.",
+            };
+            let text =
+                div().id("sidebar-state").role(Role::Label).aria_label(text).test_support().child(text);
+            return area.p_5().text_sm().text_color(cx.theme().muted_foreground).child(text);
+        }
+        let this = cx.entity();
+        let rows =
+            list(self.rows.list().clone(), move |ix, window, cx| this.read(cx).render_item(ix, window, cx));
+        let sidebar = cx.theme().sidebar;
+        let fade =
+            linear_gradient(180., linear_color_stop(sidebar.opacity(0.), 0.), linear_color_stop(sidebar, 1.));
+        let list = div().id("conversations").role(Role::List).aria_label("Conversations").test_support();
+        area.child(list.size_full().child(rows.size_full().px_2().pb(FADE)))
+            .child(div().absolute().bottom_0().left_0().right_0().h(FADE).bg(fade))
+    }
+
+    /// The connection as a dot, and in words.
+    fn connection(&self, cx: &App) -> (impl IntoElement + use<>, &'static str) {
         let theme = cx.theme();
-        let strip = v_flex().size_full().bg(theme.sidebar).border_r_1().border_color(theme.border);
-        strip.items_center().pt_3().child(open)
-    }
-
-    /// The connection, over how many agents run.
-    fn render_footer(&self, cx: &App) -> impl IntoElement {
-        let theme = cx.theme();
-        let store = self.store.read(cx);
-        let (label, color) = match store.connection {
+        let (label, color) = match self.store.read(cx).connection {
             Connection::Connecting => ("Connecting", theme.border),
             Connection::Live => ("Connected", theme.muted_foreground),
             Connection::Reconnecting => ("Reconnecting", theme.warning),
         };
-        let running = store.agents.values().filter(|agent| agent.status != "exited").count();
-        let agents = if running == 1 { "agent" } else { "agents" };
-        h_flex()
+        let dot = h_flex()
             .id("connection")
             .role(Role::Status)
             .aria_label(label)
             .test_support()
+            .size_4()
             .flex_none()
-            .px_4()
-            .py_3()
-            .gap_2()
+            .justify_center()
+            .child(div().size_2().rounded_full().bg(color));
+        (dot, label)
+    }
+
+    fn render_footer(&self, cx: &App) -> impl IntoElement {
+        let look = Look::of(cx);
+        let (dot, label) = self.connection(cx);
+        let running = self.store.read(cx).overview().running.len();
+        let agents = if running == 1 { "agent" } else { "agents" };
+        let texts = v_flex()
+            .flex_1()
+            .min_w_0()
+            .pl_2()
             .child(
-                h_flex().size_4().flex_none().justify_center().child(div().size_2().rounded_full().bg(color)),
+                div()
+                    .text_size(STEP)
+                    .line_height(STEP_LINE)
+                    .font_weight(FontWeight::MEDIUM)
+                    .truncate()
+                    .child(label),
             )
             .child(
-                v_flex().min_w_0().child(div().text_sm().font_weight(FontWeight::MEDIUM).child(label)).child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(format!("{running} {agents} running")),
-                ),
-            )
+                div()
+                    .text_size(MICRO)
+                    .line_height(MICRO_LINE)
+                    .text_color(look.muted)
+                    .truncate()
+                    .child(format!("{running} {agents} running")),
+            );
+        let help = Command::KeyboardShortcuts;
+        h_flex()
+            .flex_none()
+            .h(FOOTER)
+            .pl_4()
+            .pr_3()
+            .pb_2()
+            .gap_1()
+            .child(dot)
+            .child(texts)
+            .child(command_button("keyboard-shortcuts", IconName::Keyboard, "Keyboard shortcuts", help, cx))
+            .child(self.render_toggle("close-sidebar", IconName::PanelLeftClose, cx))
+    }
+
+    fn render_toggle(&self, id: &'static str, icon: IconName, cx: &App) -> Button {
+        command_button(id, icon, "Toggle sidebar", Command::ToggleSidebar, cx).track_focus(&self.toggle)
+    }
+
+    fn render_new(cx: &App) -> Button {
+        let name = "New conversation";
+        command_button("new-conversation", IconName::SquarePen, name, Command::NewConversation, cx)
+    }
+
+    fn render_strip(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        let overview = self.store.read(cx).overview();
+        let (current, scroll) = (self.current.as_deref(), &self.strip_scroll);
+        let running = strip::conversations(&overview.running, current, scroll, &self.store, window, cx);
+        let (dot, label) = self.connection(cx);
+        let dot =
+            h_flex().id("connection-area").size(BUTTON).justify_center().child(dot).tooltip(
+                move |window, cx| gpui_kit::component::tooltip::Tooltip::new(label).build(window, cx),
+            );
+        v_flex()
+            .items_center()
+            .child(h_flex().flex_none().pt_3().pb_1().child(self.render_toggle(
+                "open-sidebar",
+                IconName::PanelLeftOpen,
+                cx,
+            )))
+            .child(running)
+            .child(v_flex().flex_none().items_center().gap_1().pb_2().child(dot).child(Self::render_new(cx)))
+    }
+
+    fn render_open(&self, cx: &mut Context<Self>) -> Div {
+        let search = command_button("search", IconName::Search, "Search", Command::SearchOrJump, cx);
+        let top = h_flex().flex_none().h(TOP_ROW).px_3().gap_1().justify_end().child(search);
+        v_flex()
+            .child(top.child(Self::render_new(cx)))
+            .child(self.render_list(cx))
+            .child(self.render_footer(cx))
     }
 }
 
 impl Render for Sidebar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         super::renders::count(&super::renders::SIDEBAR);
-        if !self.store.read(cx).sidebar_open {
-            return self.render_strip(cx);
-        }
-        let sidebar = cx.theme().sidebar;
-        // The list fades out over the footer.
-        let fade = div().absolute().bottom_0().left_0().right_0().h_6().bg(linear_gradient(
-            180.,
-            linear_color_stop(sidebar.opacity(0.), 0.),
-            linear_color_stop(sidebar, 1.),
-        ));
-        let new = ProjectPicker::button("new-conversation", self.store.clone()).w_full();
-        v_flex()
+        self.drawn_at = now_ms();
+        let content = if self.is_open {
+            self.follow(window, cx);
+            self.render_open(cx)
+        } else {
+            self.render_strip(window, cx)
+        };
+        let theme = cx.theme();
+        content
+            .track_focus(&self.focus)
+            // Between the controls, a click leaves the focus where it is too.
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
             .size_full()
-            .bg(sidebar)
+            .bg(theme.sidebar)
             .border_r_1()
-            .border_color(cx.theme().border)
-            .child(h_flex().flex_none().px_2().pt_3().pb_2().child(new))
-            .child(div().relative().flex_1().min_h_0().child(self.sessions.clone()).child(fade))
-            .child(self.render_footer(cx))
+            .border_color(theme.border)
     }
 }

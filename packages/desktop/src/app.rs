@@ -17,8 +17,8 @@ use crate::review::OpenFailed;
 use crate::store::{Failed, Store};
 use crate::views::panels::{Panels, is_narrow};
 use crate::views::{
-    Dock, HEADER_HEIGHT, Header, JumpToEnd, Keyboard, Notices, ReviewPane, SearchSessions, Sidebar,
-    Transcript, closed, error_text, show_error, start_screen, window_title,
+    Dock, HEADER_HEIGHT, Header, JumpToEnd, Keyboard, Notices, ReviewPane, Sidebar, Transcript, closed,
+    error_text, show_error, start_screen, window_title,
 };
 use crate::visible::visible_lines;
 
@@ -229,9 +229,6 @@ impl Render for PiCode {
             div().flex_none().w(width).h_full().child(pane).contain_text_selection("review")
         });
         h_flex()
-            .on_action(cx.listener(|this, _: &SearchSessions, window, cx| {
-                this.sidebar.update(cx, |sidebar, cx| sidebar.focus_search(window, cx));
-            }))
             .size_full()
             .items_start()
             .bg(cx.theme().background)

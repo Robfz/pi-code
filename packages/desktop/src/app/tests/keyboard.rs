@@ -136,7 +136,7 @@ fn the_sidebar_gives_its_room_to_the_conversation(cx: &mut TestAppContext) {
     let harness = Harness::start(&["chat"]);
     let (store, cx) = open_listed(harness.api.clone(), cx);
     select(&store, cx, harness.conversations[0].id());
-    assert!(shows(cx, "Connected"));
+    assert!(shows(cx, "Conversations"));
     let left = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| {
             window.render_frame(cx);
@@ -145,10 +145,10 @@ fn the_sidebar_gives_its_room_to_the_conversation(cx: &mut TestAppContext) {
     };
     let before = left(cx);
     run(cx, Command::ToggleSidebar);
-    assert!(!shows(cx, "Connected"));
+    assert!(!shows(cx, "Conversations"));
     assert!(left(cx) < before);
     cx.update(|window, cx| window.click("open-sidebar", cx));
-    assert!(shows(cx, "Connected"));
+    assert!(shows(cx, "Conversations"));
     assert_eq!(left(cx), before);
 }
 

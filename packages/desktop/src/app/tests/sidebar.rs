@@ -1,4 +1,4 @@
-//! The sidebar's groups, pins and what its rows open, by way of the store.
+//! The sidebar: its groups, pins and what its rows open, by way of the store, and how it shows them (`view`).
 
 use futures_lite::future::block_on;
 use pi_code_client::overview::Row;
@@ -7,6 +7,9 @@ use pi_code_client::protocol::SidebarPatch;
 use super::proxy::Proxy;
 use super::*;
 use crate::store::{Failed, OverviewChanged};
+
+mod strip;
+mod view;
 
 fn row(store: &Entity<Store>, cx: &mut VisualTestContext, title: &str) -> Row {
     store.read_with(cx, |store, _| {
@@ -78,7 +81,8 @@ fn a_conversation_opens_its_groups_once(cx: &mut TestAppContext) {
     assert_eq!(store.read_with(cx, |store, _| collapsed(store).len()), 2);
     select(&store, cx, other);
     select(&store, cx, main);
-    assert!(store.read_with(cx, |store, _| collapsed(store).is_empty()));
+    // What the stream said before the server had the change can still come after its answer.
+    run_until(&store, cx, |store| collapsed(store).is_empty());
 }
 
 #[gpui::test]
