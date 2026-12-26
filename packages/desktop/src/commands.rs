@@ -134,8 +134,10 @@ pub fn run(command: Command, window: &mut Window, cx: &mut App) {
     }
 }
 
-fn agent(row: &Row) -> Option<&str> {
-    row.agent.as_ref().filter(|agent| agent.live).map(|agent| &*agent.id)
+/// The row's agent, if it runs and isn't on its way out.
+fn agent<'a>(store: &Store, row: &'a Row) -> Option<&'a str> {
+    let agent = row.agent.as_ref().filter(|agent| agent.live && !store.is_leaving(row));
+    agent.map(|agent| &*agent.id)
 }
 
 /// The running conversation before or after the open one in its folder, in the order of the sidebar and around
@@ -143,7 +145,8 @@ fn agent(row: &Row) -> Option<&str> {
 fn neighbour(store: &Store, forward: bool) -> Option<String> {
     let open = store.open_agent()?;
     let overview = store.overview();
-    let running: Vec<&str> = overview.folder(&open.cwd)?.rows.iter().filter_map(|row| agent(row)).collect();
+    let running: Vec<&str> =
+        overview.folder(&open.cwd)?.rows.iter().filter_map(|row| agent(store, row)).collect();
     let last = running.len().checked_sub(1)?;
     let next = match running.iter().position(|id| *id == open.id) {
         Some(at) if forward => {
@@ -163,5 +166,5 @@ fn neighbour(store: &Store, forward: bool) -> Option<String> {
 fn at_position(store: &Store, position: u8) -> Option<String> {
     let overview = store.overview();
     let row = &overview.running.get(usize::from(position).checked_sub(1)?)?.row;
-    agent(row).map(str::to_owned)
+    agent(store, row).map(str::to_owned)
 }

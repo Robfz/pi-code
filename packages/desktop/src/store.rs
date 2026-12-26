@@ -269,8 +269,12 @@ impl Store {
         self.conversation.as_ref().filter(|_| self.window_active).map(|c| c.agent_id.as_str())
     }
 
-    /// Opens the agent's conversation, as it was left if that wasn't long ago, and marks it seen.
+    /// Opens the agent's conversation, as it was left if that wasn't long ago, and marks it seen. One that is on its
+    /// way out isn't opened.
     pub fn select(&mut self, agent_id: String, cx: &mut Context<Self>) {
+        if self.overview().row(&agent_id).is_some_and(|row| self.is_leaving(row)) {
+            return;
+        }
         self.restoring = None;
         self.selections += 1;
         if !self.is_open(&agent_id) {

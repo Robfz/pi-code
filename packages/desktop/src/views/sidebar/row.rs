@@ -38,7 +38,7 @@ pub fn render(
 ) -> AnyElement {
     let colors = Colors::of(cx);
     let row = &item.row;
-    let is_ending = store.read(cx).is_ending(row);
+    let (is_ending, is_leaving) = (store.read(cx).is_ending(row), store.read(cx).is_leaving(row));
     let shows_delete = item.is_current || is_ending || is_focus_shown(focus, window, cx);
     let time = div()
         .flex_none()
@@ -73,7 +73,7 @@ pub fn render(
     let open = opener("open", name(item), cx)
         .role(Role::ListItem)
         .aria_selected(item.is_current)
-        .disabled(!row.is_openable())
+        .disabled(!row.is_openable() || is_leaving)
         .styles(|styles| styles.disabled(|style| style.opacity(0.6)))
         .size_full()
         .items_start()

@@ -297,12 +297,13 @@ impl ProjectPicker {
                 };
                 let (name, path) = (visible(name), SharedString::from(summary.cwd));
                 let count = summary.session_count;
-                let item = CommandItem::new().label(visible(label)).disabled(disabled || missing);
+                let is_off = missing || self.store.read(cx).is_being_removed(&path);
+                let item = CommandItem::new().label(visible(label)).disabled(disabled || is_off);
                 item.child(move |_, cx| {
                     let time = relative_time(recency.at, now_ms());
                     let state = if missing { "missing · " } else { "" };
                     row(icon, name.clone(), path.clone(), cx)
-                        .when(missing, leaves_focus)
+                        .when(is_off, leaves_focus)
                         .when(place == Place::Worktree, |row| {
                             row.ml_2().pl_3().border_l_1().border_color(cx.theme().border)
                         })
@@ -403,8 +404,7 @@ async fn resolve(api: &Api, path: &str) -> Result<String, String> {
 async fn start_in(store: &Entity<Store>, path: &str, cx: &mut AsyncWindowContext) -> Result<(), String> {
     let start = async |cwd: &str, cx: &mut AsyncWindowContext| {
         let started = store.update(cx, |store, cx| store.start(cwd, cx));
-        let started = started.ok_or_else(|| "Another conversation is being opened.".to_owned())?;
-        Ok::<_, String>(started.await)
+        Ok::<_, String>(started?.await)
     };
     let api = store.read_with(cx, |store, _| store.api.clone());
     let cwd = resolve(&api, path).await?;

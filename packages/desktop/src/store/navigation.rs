@@ -183,7 +183,7 @@ impl Store {
     /// Opens a conversation by what it is by now: one that runs is shown, one whose pi exited is restarted, and
     /// a session is resumed. `Failed` tells why it can't be.
     pub fn open_row(&mut self, row: &Row, cx: &mut Context<Self>) {
-        if self.opening.is_some() || !row.is_openable() {
+        if self.opening.is_some() || !row.is_openable() || self.is_leaving(row) {
             return;
         }
         let agent = row.agent.as_ref().and_then(|agent| self.agents.get(&*agent.id));
@@ -203,23 +203,27 @@ impl Store {
 
     /// Starts a conversation in the folder. `Failed` tells why it can't.
     pub fn start_in(&mut self, cwd: &str, cx: &mut Context<Self>) {
-        if let Some(started) = self.start(cwd, cx) {
+        if let Ok(started) = self.start(cwd, cx) {
             self.tell_failure(started, cx);
         }
     }
 
-    /// Starts a conversation in the folder, for a caller that tells of a failure itself. None while something
-    /// else is being opened.
-    pub fn start(&mut self, cwd: &str, cx: &mut Context<Self>) -> Option<Pending<()>> {
+    /// Starts a conversation in the folder, for a caller that tells of a failure itself. The error is why none
+    /// can start at the moment.
+    pub fn start(&mut self, cwd: &str, cx: &mut Context<Self>) -> Result<Pending<()>, &'static str> {
         if self.opening.is_some() {
-            return None;
+            return Err("Another conversation is being opened.");
+        }
+        if self.is_being_removed(cwd) {
+            return Err("This worktree is being removed.");
         }
         let request = self.api.open_agent(cwd);
-        Some(self.open_with(Opening { key: None, cwd: cwd.to_owned() }, request, cx))
+        Ok(self.open_with(Opening { key: None, cwd: cwd.to_owned() }, request, cx))
     }
 
     /// Opens the latest conversation of the folder, or starts one in a folder without any. Nothing happens in
-    /// the folder of the open conversation, nor in one that is gone, unless its latest still runs.
+    /// the folder of the open conversation, nor in one that is gone, unless its latest still runs, nor while that
+    /// one goes.
     pub fn open_folder(&mut self, cwd: &str, cx: &mut Context<Self>) {
         if self.open_agent().is_some_and(|agent| agent.cwd == cwd) {
             return;
@@ -241,7 +245,9 @@ impl Store {
             !session.missing && !session.layout.as_ref().is_some_and(|layout| layout.missing)
         });
         // Its session goes with the worktree.
-        is_there && !self.removing.as_ref().is_some_and(|path| is_inside(path, &closed.cwd))
+        is_there
+            && !self.is_being_removed(&closed.cwd)
+            && !self.is_ended(Some(&closed.agent), closed.session_file.as_deref())
     }
 
     /// Resumes the session of the conversation that was closed.
@@ -325,8 +331,25 @@ impl Store {
 
     /// Whether this client is closing or deleting the row's conversation.
     pub fn is_ending(&self, row: &Row) -> bool {
-        let agent = row.agent.as_ref().map(|agent| &*agent.id);
-        self.endings.iter().any(|ending| ending.what.is(agent, row.session_file.as_deref()))
+        self.is_ended(row.agent.as_ref().map(|agent| &*agent.id), row.session_file.as_deref())
+    }
+
+    fn is_ended(&self, agent: Option<&str>, file: Option<&str>) -> bool {
+        self.endings.iter().any(|ending| ending.what.is(agent, file))
+    }
+
+    /// Whether the row's conversation is on its way out, by itself or with its worktree. It isn't opened then.
+    pub fn is_leaving(&self, row: &Row) -> bool {
+        self.is_ending(row) || self.is_being_removed(&row.cwd)
+    }
+
+    /// Whether what `open_folder` would open there is.
+    pub fn is_latest_leaving(&self, cwd: &str) -> bool {
+        let latest_is_ending = || {
+            let overview = self.overview();
+            overview.folder(cwd).and_then(|folder| folder.rows.first()).is_some_and(|row| self.is_ending(row))
+        };
+        self.is_being_removed(cwd) || latest_is_ending()
     }
 
     /// Whether nothing is being opened, closed, deleted or removed.
@@ -425,6 +448,11 @@ impl Store {
     /// The folder of the worktree that is being removed. None other is meanwhile.
     pub fn removing(&self) -> Option<&str> {
         self.removing.as_deref()
+    }
+
+    /// Whether the folder is in the worktree that is being removed. Nothing is opened or started there.
+    pub fn is_being_removed(&self, folder: &str) -> bool {
+        self.removing.as_ref().is_some_and(|path| is_inside(path, folder))
     }
 
     /// Removes the worktree at `path`, as `Api::remove_worktree` does. None while another one is being removed.

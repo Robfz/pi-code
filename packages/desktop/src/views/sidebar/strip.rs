@@ -1,7 +1,7 @@
 //! The sidebar while it is closed: the running conversations by their numbers, which ⌘1–9 go to.
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::{Placement, v_flex};
+use gpui_kit::component::{Disableable as _, Placement, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::overview::{Listed, Status};
@@ -68,8 +68,10 @@ fn conversation(
         Status::Idle => div().size_4().flex_none(),
         status => status_mark(status, cx),
     };
+    let is_leaving = store.read(cx).is_leaving(row);
     let (store, row) = (store.clone(), row.clone());
     Button::new(id)
+        .disabled(is_leaving)
         .ghost()
         .flex_none()
         .w(px(40.))

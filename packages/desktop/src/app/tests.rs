@@ -35,6 +35,7 @@ mod flows;
 mod held_keys;
 mod images;
 mod keyboard;
+mod leaving;
 mod live_output;
 mod messages;
 mod navigation;

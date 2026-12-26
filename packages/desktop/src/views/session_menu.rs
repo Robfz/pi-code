@@ -64,7 +64,10 @@ fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
         }
     };
     // On its way to be closed or deleted.
-    let is_ending = store.read(cx).overview().row(&agent.id).is_some_and(|row| store.read(cx).is_ending(row));
+    let (overview, state) = (store.read(cx).overview(), store.read(cx));
+    let row = overview.row(&agent.id);
+    let is_ending = row.is_some_and(|row| state.is_ending(row));
+    let is_leaving = row.is_some_and(|row| state.is_leaving(row));
     // Nothing runs in a repository's container folder.
     let in_container = agent.layout.as_ref().is_some_and(|layout| layout.role == "container");
     menu.min_w(px(260.))
@@ -84,12 +87,13 @@ fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
         )
         .item(
             item("New conversation in this folder", IconName::SquarePen)
-                .disabled(in_container)
+                .disabled(in_container || state.is_being_removed(&agent.cwd))
                 .on_click(start),
         )
         .separator()
         .when(agent.status == "exited", |menu| {
-            menu.item(item("Restart", IconName::RotateCcw).on_click(action(SessionActions::restart)))
+            let restart = item("Restart", IconName::RotateCcw).disabled(is_leaving);
+            menu.item(restart.on_click(action(SessionActions::restart)))
         })
         .item(item("Close conversation", IconName::X).danger().disabled(is_ending).on_click(dialog(close)))
         .item(

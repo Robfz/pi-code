@@ -10,6 +10,8 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, v_flex};
 use gpui_kit::*;
 
+use pi_code_client::overview::base_name;
+
 use super::confirmation::{Question, ask, name_in_title};
 use super::{error_text, show_error};
 use crate::store::Store;
@@ -112,6 +114,11 @@ impl NewWorktree {
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((name, branch)) = self.written(cx).filter(|_| !self.busy) else { return };
+        // Its folder can still be there, and what is said of the one that goes would be of this one.
+        if self.store.read(cx).removing().is_some_and(|path| base_name(path) == name) {
+            self.error = Some("A worktree with this name is being removed.".into());
+            return cx.notify();
+        }
         self.busy = true;
         self.error = None;
         cx.notify();

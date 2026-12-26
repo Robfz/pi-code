@@ -92,11 +92,11 @@ fn action(id: &'static str, icon: impl Into<Icon>, name: String, cx: &App) -> Bu
 fn start(cwd: &str, label: &str, is_starting: bool, store: &Entity<Store>, cx: &App) -> Button {
     let icon = if is_starting { IconName::LoaderCircle } else { IconName::Plus };
     let button = action("start", icon, format!("New conversation in {}", visible(label.to_owned())), cx);
-    let is_busy = store.read(cx).opening().is_some();
+    let is_off = store.read(cx).opening().is_some() || store.read(cx).is_being_removed(cwd);
     let (store, cwd) = (store.clone(), cwd.to_owned());
     button
         .tooltip("New conversation")
-        .disabled(is_busy)
+        .disabled(is_off)
         .on_click(move |_, _, cx| store.update(cx, |store, cx| store.start_in(&cwd, cx)))
 }
 
@@ -236,10 +236,13 @@ pub fn checkout(
     );
     let label = visible(checkout.label.clone());
     let name = if checkout.missing { format!("{label}, missing") } else { label.to_string() };
-    let open = opener("open", name, cx).on_click({
-        let (store, cwd) = (store.clone(), checkout.cwd.clone());
-        move |_, _, cx| store.update(cx, |store, cx| store.open_folder(&cwd, cx))
-    });
+    let open = opener("open", name, cx)
+        .disabled(store.read(cx).is_latest_leaving(&checkout.cwd))
+        .styles(|styles| styles.disabled(|style| style.opacity(0.6)))
+        .on_click({
+            let (store, cwd) = (store.clone(), checkout.cwd.clone());
+            move |_, _, cx| store.update(cx, |store, cx| store.open_folder(&cwd, cx))
+        });
     let start = checkout.can_start_in.then(|| {
         let is_starting = is_starting(&checkout.cwd, store, cx);
         let start = start(&checkout.cwd, &checkout.label, is_starting, store, cx);

@@ -144,13 +144,13 @@ impl Palette {
         let can_open = store.opening().is_none();
         let found = self.index.search(&query);
         let conversations = found.conversations.into_iter().map(|listed| Item {
-            enabled: can_open && listed.row.is_openable() && !store.is_ending(&listed.row),
+            enabled: can_open && listed.row.is_openable() && !store.is_leaving(&listed.row),
             what: What::Conversation(listed.clone()),
         });
-        let folders = found
-            .folders
-            .into_iter()
-            .map(|place| Item { enabled: can_open && place.is_openable, what: What::Folder(place.clone()) });
+        let folders = found.folders.into_iter().map(|place| Item {
+            enabled: can_open && place.is_openable && !store.is_latest_leaving(&place.cwd),
+            what: What::Folder(place.clone()),
+        });
         let commands = search::commands(&query).map(|listing| Item {
             enabled: commands::is_available(listing.command, cx),
             what: What::Command(listing),
