@@ -19,6 +19,7 @@
  *   `MINI_PI_TREE_ENTRY_EVENT` is set); with `MINI_PI_TREE_FAIL` it emits `extension_error`
  *   instead; answers after.
  * - `fork`, `clone`, `new_session`, `switch_session`, `get_*` queries.
+ * - Entries are a second apart from the start of 2026, or have the time with `MINI_PI_CLOCK=real`.
  * - End of stdin: exits, saving the session first when `MINI_PI_SAVE_ON_EXIT` is set.
  */
 import { randomUUID } from "node:crypto";
@@ -42,17 +43,19 @@ process.stderr.write(
 
 let sessionFile = "";
 let sessionId = "";
+let createdAt = "";
 let parentSession: string | undefined;
 let entries: Entry[] = [];
 let leafId: string | null = null;
 let nextId = 0;
-let ts = Date.parse("2026-01-01T00:00:00.000Z");
+const realClock = process.env.MINI_PI_CLOCK === "real";
+let ts = realClock ? Date.now() : Date.parse("2026-01-01T00:00:00.000Z");
 /** The steering queue of the run `prompt "hang"` started, which never ends. */
 let steering: string[] | undefined;
 
 const out = (record: unknown) => process.stdout.write(`${JSON.stringify(record)}\n`);
 const stamp = () => {
-  ts += 1000;
+  ts = realClock ? Math.max(ts + 1, Date.now()) : ts + 1000;
   return new Date(ts).toISOString();
 };
 const newId = () => `m${(++nextId).toString(16).padStart(7, "0")}`;
@@ -62,7 +65,7 @@ function save(): void {
     type: "session",
     version: 3,
     id: sessionId,
-    timestamp: new Date(ts).toISOString(),
+    timestamp: createdAt,
     cwd: process.cwd(),
     ...(parentSession ? { parentSession } : {}),
   };
@@ -72,14 +75,16 @@ function save(): void {
 function startSession(file: string | undefined, parent?: string): void {
   if (file !== undefined && existsSync(file)) {
     const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
-    const header = JSON.parse(lines[0] as string) as { id: string };
+    const header = JSON.parse(lines[0] as string) as { id: string; timestamp: string };
     sessionFile = file;
     sessionId = header.id;
+    createdAt = header.timestamp;
     entries = lines.slice(1).map((l) => JSON.parse(l) as Entry);
     leafId = entries.at(-1)?.id ?? null;
     nextId = entries.length + 100;
   } else {
     sessionId = randomUUID();
+    createdAt = new Date(realClock ? Date.now() : ts).toISOString();
     sessionFile = file ?? join(sessionDir, `${sessionId}.jsonl`);
     entries = [];
     leafId = null;
@@ -258,7 +263,7 @@ function prompt(cmd: Command, message: string) {
     return;
   }
   ok(cmd);
-  const now = ts;
+  const now = realClock ? Date.now() : ts;
   const user = { role: "user", content: [{ type: "text", text: message }], timestamp: now };
   const assistant = {
     role: "assistant",
