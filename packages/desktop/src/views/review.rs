@@ -24,7 +24,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use pi_code_client::protocol::{Git, PrAttachment};
+use pi_code_client::protocol::PrAttachment;
 
 use self::changes::Changes;
 use self::files::Files;
@@ -91,8 +91,8 @@ pub struct ReviewPane {
     /// The conversation whose tabs these are.
     agent: Option<String>,
     tabs: Vec<OpenTab>,
-    /// The tab last scrolled to in the header, and its place there.
-    revealed: Option<(Tab, usize)>,
+    /// The tab last scrolled to in the header, its place there, and the width of the window by then.
+    revealed: Option<(Tab, usize, Pixels)>,
     strip: ScrollHandle,
     /// The pull requests being closed, by agent and number.
     closing: Vec<(String, u32)>,
@@ -141,15 +141,11 @@ impl ReviewPane {
         }
     }
 
-    /// Whether the conversation's folder is in a repository, or may be.
-    fn in_repository(&self, cx: &App) -> bool {
-        !self.store.read(cx).session().is_some_and(|session| matches!(session.git_status, Git::NoRepository))
-    }
-
     /// The tab to show.
     fn tab(&self, cx: &App) -> Tab {
         let Some(agent) = &self.agent else { return Tab::default() };
-        self.review.read(cx).of(agent).tab_of(self.store.read(cx).open_prs(), self.in_repository(cx))
+        let store = self.store.read(cx);
+        self.review.read(cx).of(agent).tab_of(store.open_prs(), store.in_repository())
     }
 
     /// Follows the conversation that is open and the tab it is on, and has the tabs read what they show.
@@ -173,15 +169,9 @@ impl ReviewPane {
         let tab = self.tab(cx);
         self.read_if_stale(&agent, tab, window, cx);
         // The header of the conversation has the count of the changed files, whichever tab is shown.
-        if tab != Tab::Changes && self.in_repository(cx) {
+        if tab != Tab::Changes && self.store.read(cx).in_repository() {
             self.read_if_stale(&agent, Tab::Changes, window, cx);
         }
-        let tabs = self.review.read(cx).of(&agent).tabs(self.store.read(cx).open_prs());
-        let place = tabs.iter().position(|other| *other == tab).map(|ix| (tab, ix));
-        if let Some((_, ix)) = place.filter(|_| self.revealed != place) {
-            self.strip.scroll_to_item(ix);
-        }
-        self.revealed = place;
     }
 
     /// Has a tab read what it shows, unless that is up to date. Makes it if it isn't there yet.
@@ -207,7 +197,7 @@ impl ReviewPane {
             Tab::Files => OpenTab::new(tab, cx.new(|cx| Files::new(store, agent, window, cx))),
             Tab::Pr(number) => {
                 store.read(cx).open_prs().iter().find(|pr| pr.number == number)?;
-                OpenTab::new(tab, cx.new(|cx| PrTab::new(store, agent, number, cx)))
+                OpenTab::new(tab, cx.new(|cx| PrTab::new(store, agent, number, window, cx)))
             }
         })
     }
@@ -267,7 +257,7 @@ impl ReviewPane {
             .focus_visible(|tab| tab.border_color(cx.theme().ring))
             .on_click(cx.listener(move |this, _, window, cx| this.pick_tab(tab, window, cx)));
         let (label, is_off) = match tab {
-            Tab::Changes => ("Changes", !self.in_repository(cx)),
+            Tab::Changes => ("Changes", !self.store.read(cx).in_repository()),
             Tab::Files => ("Files", false),
             Tab::Pr(number) => return self.render_pr_tab(number, pill(div().id(id)), button, cx),
         };
@@ -343,11 +333,22 @@ impl ReviewPane {
             }))
     }
 
-    fn render_header(&self, shown: Tab, cx: &mut Context<Self>) -> Div {
+    /// Brings the tab shown into sight when it becomes another one, moves among the others or has less room.
+    fn reveal(&mut self, shown: Tab, tabs: &[Tab], window: &Window) {
+        let place = tabs.iter().position(|tab| *tab == shown);
+        let place = place.map(|ix| (shown, ix, window.viewport_size().width));
+        if let Some((_, ix, _)) = place.filter(|_| self.revealed != place) {
+            self.strip.scroll_to_item(ix);
+        }
+        self.revealed = place;
+    }
+
+    fn render_header(&mut self, shown: Tab, window: &Window, cx: &mut Context<Self>) -> Div {
         let tabs = match &self.agent {
             Some(agent) => self.review.read(cx).of(agent).tabs(self.store.read(cx).open_prs()),
             None => Vec::new(),
         };
+        self.reveal(shown, &tabs, window);
         let open = self.tabs.iter().find(|tab| tab.tab == shown);
         let is_busy = open.is_some_and(|tab| (tab.is_busy)(cx));
         let look = Look::of(cx);
@@ -422,7 +423,7 @@ impl Render for ReviewPane {
             // The sidebar has its own edge.
             .when(!is_narrow(window), |pane| pane.border_l_1())
             .border_color(cx.theme().border)
-            .child(self.render_header(shown, cx))
+            .child(self.render_header(shown, window, cx))
             .child(div().flex_1().min_h_0().w_full().child(body))
     }
 }

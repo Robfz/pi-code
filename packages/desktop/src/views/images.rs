@@ -296,6 +296,15 @@ impl Fetched {
     }
 }
 
+/// Runs `then` whenever an image of a text begins to be fetched, came or failed to: it has another height then.
+pub fn observe_fetched<V: 'static>(
+    window: &Window,
+    cx: &mut Context<V>,
+    then: impl Fn(&mut V, &mut Window, &mut Context<V>) + 'static,
+) -> Subscription {
+    cx.observe_global_in::<Fetched>(window, then)
+}
+
 /// Fetches the image and draws the windows again, now and when it is there.
 fn fetch(url: SharedString, cx: &mut App) {
     cx.default_global::<Fetched>().insert(url.clone(), Fetch::Loading);

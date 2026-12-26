@@ -242,13 +242,20 @@ impl Review {
         self.update(agent, cx, |review| review.pane_open = !review.pane_open);
     }
 
-    /// Opens the pane on `tab`, or closes it when it shows that one. `prs` are those open in the
-    /// conversation.
-    pub fn toggle_tab(&mut self, agent: &str, tab: Tab, prs: &[PrAttachment], cx: &mut Context<Self>) {
+    /// Opens the pane on `tab`, or closes it when it shows that one, or the one in its place outside a
+    /// repository. `prs` are those open in the conversation.
+    pub fn toggle_tab(
+        &mut self,
+        agent: &str,
+        tab: Tab,
+        prs: &[PrAttachment],
+        in_repository: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.update(agent, cx, |review| {
-            // Outside a repository, Files stands for Changes: toggling Changes closes it too.
-            review.pane_open = !(review.pane_open && review.tab_of(prs, true) == tab);
+            let shown = review.tab_of(prs, in_repository);
             review.tab = tab;
+            review.pane_open = !(review.pane_open && review.tab_of(prs, in_repository) == shown);
         });
     }
 
@@ -494,10 +501,17 @@ mod tests {
     #[gpui::test]
     fn toggling_a_tab_closes_the_pane_that_shows_it(cx: &mut TestAppContext) {
         review(cx).update(cx, |review, cx| {
-            let mut toggle = |review: &mut Review, tab, prs: &[PrAttachment]| {
-                review.toggle_tab("a", tab, prs, cx);
+            let mut toggle_in = |review: &mut Review, tab, prs: &[PrAttachment], in_repository| {
+                review.toggle_tab("a", tab, prs, in_repository, cx);
                 (review.of("a").pane_open, review.of("a").tab)
             };
+            // Outside a repository Files is in the place of Changes.
+            assert_eq!(toggle_in(review, Tab::Changes, &[], false), (true, Tab::Changes));
+            assert_eq!(toggle_in(review, Tab::Changes, &[], false), (false, Tab::Changes));
+            assert_eq!(toggle_in(review, Tab::Files, &[], false), (true, Tab::Files));
+            assert_eq!(toggle_in(review, Tab::Changes, &[], false), (false, Tab::Changes));
+            let mut toggle =
+                |review: &mut Review, tab, prs: &[PrAttachment]| toggle_in(review, tab, prs, true);
             assert_eq!(toggle(review, Tab::Files, &[]), (true, Tab::Files));
             assert_eq!(toggle(review, Tab::Changes, &[]), (true, Tab::Changes));
             assert_eq!(toggle(review, Tab::Changes, &[]), (false, Tab::Changes));

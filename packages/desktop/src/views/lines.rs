@@ -235,12 +235,6 @@ impl Lines {
         &self.text[self.lines[line].clone()]
     }
 
-    /// The line numbered so on that side.
-    #[allow(dead_code, reason = "for the lines of a file")]
-    pub fn find(&self, side: Side, number: u32) -> Option<usize> {
-        (0..self.len()).find(|line| self.numbers(*line)[side as usize] == Some(number))
-    }
-
     /// How far below the top of its view a line starts, in this width and font, also of one never drawn.
     pub fn top_of(&self, line: usize, width: Pixels, font: &CodeFont, window: &Window) -> Pixels {
         let layout = self.layout(width, &font.text_font(window), window);

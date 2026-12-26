@@ -326,6 +326,11 @@ fn outside_a_repository_the_command_leads_to_the_files(cx: &mut TestAppContext) 
     type_text(cx, "/diff");
     press(cx, "enter");
     assert_eq!(tab(&store, cx), None);
+    // Also when it was opened on them.
+    open_pane(&store, cx, Tab::Files);
+    type_text(cx, "/diff");
+    press(cx, "enter");
+    assert_eq!(tab(&store, cx), None);
 }
 
 #[gpui::test]

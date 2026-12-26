@@ -119,9 +119,18 @@ impl FileStack {
         self.lead = Some(Rc::new(lead));
     }
 
+    /// Finds the height of what the tab puts first anew. The list knows only of what it draws, so a tab says when
+    /// that may be another one, also out of sight. What is in sight stays in place.
+    pub fn remeasure_lead(&mut self, window: &Window, cx: &mut Context<Self>) {
+        self.pin(window);
+        self.list.remeasure_items(0..1);
+        cx.notify();
+    }
+
     /// Shows the files of `diff` in the place of those before, once its patches are read, which is done in
     /// the background. What is in sight stays in place, a file that was closed stays closed, and one with
-    /// the same patch keeps its lines, with those shown around them. `is_pinned` says that the new side is a commit that isn't on disk.
+    /// the same patch keeps its lines, with those shown around them. `is_pinned` says that the new side is a
+    /// commit that isn't on disk.
     pub fn show(&mut self, diff: GitDiff, is_pinned: bool, window: &mut Window, cx: &mut Context<Self>) {
         let is_known = |file: &FileDiff| {
             self.files.get(&key_of(file)).is_some_and(|known| known.diff.patch == file.patch)

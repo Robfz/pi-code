@@ -18,6 +18,7 @@ use super::file_row::totals;
 use super::stack::FileStack;
 use super::states::{EmptyState, load_error, loading, not_a_repository};
 use crate::store::Store;
+use crate::views::images;
 use crate::views::look::Look;
 use crate::views::show_error;
 use crate::visible::visible_lines;
@@ -48,7 +49,13 @@ pub struct PrTab {
 }
 
 impl PrTab {
-    pub fn new(store: Entity<Store>, agent: String, number: u32, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        store: Entity<Store>,
+        agent: String,
+        number: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let this = cx.weak_entity();
         let stack = cx.new(|_| {
             let mut stack = FileStack::new(store.clone());
@@ -58,7 +65,11 @@ impl PrTab {
             });
             stack
         });
-        cx.observe(&stack, |this, _, cx| this.take_next_description(cx)).detach();
+        // An image of the description has another height once it is loaded.
+        images::observe_fetched(window, cx, |this, window, cx| {
+            this.stack.update(cx, |stack, cx| stack.remeasure_lead(window, cx));
+        })
+        .detach();
         Self {
             store,
             agent,
@@ -93,23 +104,15 @@ impl PrTab {
         self.show_next_description(window, cx);
     }
 
-    /// Shows the next description once it is parsed. Over files it waits for these to be shown again: the
-    /// stack notes what is in sight as it takes them in, and then tells, so that stays in place though what
-    /// is above has another height.
+    /// Shows the next description once it is parsed. The files wait for the first one.
     fn show_next_description(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.next.as_ref().is_some_and(|(next, _)| next.is_parsed(cx)) {
-            if self.stack.read(cx).len() == 0 {
-                self.take_next_description(cx);
-            }
+        let Some((next, _)) = self.next.take_if(|(next, _)| next.is_parsed(cx)) else { return };
+        let is_first = self.description.replace(next).is_none();
+        self.stack.update(cx, |stack, cx| stack.remeasure_lead(window, cx));
+        if is_first {
             self.show_files(window, cx);
         }
-    }
-
-    fn take_next_description(&mut self, cx: &mut Context<Self>) {
-        if let Some((next, _)) = self.next.take_if(|(next, _)| next.is_parsed(cx)) {
-            self.description = Some(next);
-            cx.notify();
-        }
+        cx.notify();
     }
 
     /// Reads the diff between the pinned commits, which is always the same, unless it was.
@@ -150,8 +153,7 @@ impl PrTab {
         }
     }
 
-    /// Shows the files under the description. Also when only that is another one: out of sight, its height
-    /// isn't found anew otherwise.
+    /// Shows the files under the description.
     fn show_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let (Some(_), Diff::Loaded(diff)) = (&self.description, &self.diff) {
             let diff = diff.clone();

@@ -31,7 +31,8 @@ pub(super) fn drawn(
 /// it is out of sight. A view that isn't drawn any more has its lines where they were.
 pub fn number(id: &str, side: Side, number: u32) -> Option<Point<Pixels>> {
     find(id, |area| {
-        let line = area.lines.find(side, number)?;
+        let has_number = |line: &usize| area.lines.numbers(*line)[side as usize] == Some(number);
+        let line = (0..area.lines.len()).find(has_number)?;
         let row = &area.layout.rows[area.layout.rows.partition_point(|row| row.line < line)];
         let place = area.bounds.origin + point(px(16.), row.top + area.layout.line_height / 2.);
         area.sight.contains(&place).then_some(place)

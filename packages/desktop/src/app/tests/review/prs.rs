@@ -4,6 +4,9 @@ use futures_lite::future::block_on;
 use gpui_kit::component::WindowExt as _;
 
 use super::*;
+use crate::app::tests::composer::png;
+use crate::app::tests::recording::Recording;
+use crate::views::renders::DOWNLOADED;
 
 const PARSER: &str = "Modified src/parser.ts";
 const CACHE: &str = "Added src/cache.ts";
@@ -265,6 +268,29 @@ fn the_files_come_once_a_long_description_has_its_height(cx: &mut TestAppContext
 }
 
 #[gpui::test]
+fn an_image_that_loads_above_what_is_read_moves_nothing(cx: &mut TestAppContext) {
+    let image = "![x](https://images.example/a.png)";
+    DOWNLOADED.set(Some(png(100, 300)));
+    let recording = Recording::session(&[("user", "Go".to_owned()), ("assistant", image.to_owned())]);
+    let harness = Harness::start(&[&format!("review:{}", recording.path())]);
+    harness.conversations[0].edit_pr(7, "body", &format!("{image}\n\n{}", long_body(3)));
+    let proxy = Proxy::new(&harness);
+    let (_, cx) = open_prs(&harness, &proxy, &[7], cx);
+    let before = place_of(cx, "Description").size.height;
+    let name = "Go to Modified docs/release notes.md";
+    scroll_pane(cx, f32::from(before) + 10.);
+    let place = top(cx, name);
+    // The answer has the same image, so this click loads both.
+    assert!(!shows(cx, "Description"));
+    click_label(cx, "Load image “x” from images.example");
+    wait(cx, |cx| !shows(cx, "Load image “x” from images.example"));
+    assert_eq!(top(cx, name), place);
+    scroll_pane(cx, -40.);
+    assert_eq!(top(cx, name), place + px(40.));
+    assert!(place_of(cx, "Description").size.height > before + px(200.));
+}
+
+#[gpui::test]
 fn a_hostile_description_stays_in_its_place(cx: &mut TestAppContext) {
     let harness = Harness::start(&["review"]);
     let body = [
@@ -379,7 +405,10 @@ fn the_tab_shown_is_in_sight_among_many(cx: &mut TestAppContext) {
             [format!("#{number}"), format!("Close #{number}")].map(|label| place_of(cx, &label));
         assert!(tab.left() >= pane.left() && close.right() <= strip, "{tab:?} {close:?}");
     };
+    // It is still when there is less room for the strip than when it was picked.
+    cx.simulate_resize(size(px(1700.), px(800.)));
     open_pane(&store, cx, Tab::Pr(9));
+    cx.simulate_resize(size(px(1024.), px(800.)));
     is_in_sight(cx, 9);
     open_pane(&store, cx, Tab::Changes);
     assert!(place_of(cx, "Changes").left() > px(652.));

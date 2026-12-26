@@ -9,7 +9,7 @@ use gpui_kit::*;
 use pi_code_client::api::Api;
 use pi_code_client::client::{Client, Update};
 use pi_code_client::protocol::{
-    AgentInfo, PiEvent, PrAttachment, PrAttachments, ServerEvent, SessionSummary, StreamFrame,
+    AgentInfo, Git, PiEvent, PrAttachment, PrAttachments, ServerEvent, SessionSummary, StreamFrame,
 };
 use pi_code_client::session::{Applied, Session};
 
@@ -164,6 +164,11 @@ impl Store {
     pub fn session_file(&self, agent_id: &str) -> Option<&str> {
         let agent = self.open_agent().filter(|_| self.is_open(agent_id));
         agent.or_else(|| self.agents.get(agent_id))?.session_file.as_deref()
+    }
+
+    /// Whether the open conversation's folder is in a repository, or may be.
+    pub fn in_repository(&self) -> bool {
+        !self.session().is_some_and(|session| matches!(session.git_status, Git::NoRepository))
     }
 
     /// The open conversation's pull requests, in the order of their tabs.
