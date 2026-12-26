@@ -11,7 +11,7 @@ use super::proxy::Proxy;
 use super::session::{record_notifications, was_notified};
 use super::sessions::{click, has_dialog};
 use super::*;
-use crate::views::worktree_dialogs;
+use crate::views::{TYPING_PAUSE, worktree_dialogs};
 
 #[gpui::test]
 fn one_worktree_is_removed_at_a_time(cx: &mut TestAppContext) {
@@ -131,6 +131,8 @@ fn changes_are_only_lost_when_asked_again(cx: &mut TestAppContext) {
     asks(cx, again);
     assert!(shows(cx, "docs has uncommitted changes or submodules. Changes will be lost."));
     assert!(shows(cx, &docs.cwd));
+    // Once it is in its place.
+    cx.executor().advance_clock(TYPING_PAUSE / 2);
     click_confirm(cx);
     press(cx, "enter");
     asks(cx, again);

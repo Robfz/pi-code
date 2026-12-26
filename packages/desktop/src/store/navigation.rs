@@ -95,10 +95,6 @@ impl Store {
     pub(super) fn overview_changed(&mut self, cx: &mut Context<Self>) {
         self.overview.take();
         cx.emit(OverviewChanged);
-        // What is in the place of the conversation says whether that can be reopened.
-        if self.closed.is_some() {
-            cx.notify();
-        }
     }
 
     // -----------------------------------------------------------------------

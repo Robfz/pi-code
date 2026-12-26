@@ -6,7 +6,7 @@ use std::path::Path;
 use futures_lite::future::{block_on, poll_once};
 use gpui_kit::test::TestEventExt as _;
 use gpui_kit::{MouseButton, Role};
-use pi_code_client::protocol::SidebarPatch;
+use pi_code_client::protocol::{AgentInfo, SidebarPatch};
 
 use super::proxy::Proxy;
 use super::session::{choose_in_menu, record_notifications, was_notified};
@@ -313,6 +313,33 @@ fn one_asked_about_before_its_session_was_known_is_closed(cx: &mut TestAppContex
     confirm(cx, "Delete New conversation?");
     run_until(&store, cx, |store| !store.agents.contains_key(&agent.id) && store.is_idle());
     assert!(Path::new(&file).exists() && chat.has_file());
+}
+
+#[gpui::test]
+fn one_without_a_file_is_only_deleted_while_its_agent_is_at_it(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat"]);
+    let proxy = Proxy::new(&harness);
+    let chat = &harness.conversations[0];
+    let (store, cx) = open_listed(proxy.api.clone(), cx);
+    let mut agent = store.read_with(cx, |store, _| store.agents[chat.id()].clone());
+    agent.session_file = None;
+    let title = "Question 1";
+    let ask = |cx: &mut VisualTestContext, agent: &AgentInfo| {
+        let target = DeleteTarget::agent(agent);
+        cx.update(|window, cx| delete_dialog::confirm(target, title.into(), &store, window, cx));
+    };
+    ask(cx, &agent);
+    block_on(harness.api.new_session(chat.id())).unwrap();
+    run_until(&store, cx, |store| store.agents[chat.id()].session_id != agent.session_id);
+    confirm(cx, "Delete Question 1?");
+    asks_nothing(cx);
+    assert!(proxy.requests("DELETE").is_empty());
+
+    agent.session_id = store.read_with(cx, |store, _| store.agents[chat.id()].session_id.clone());
+    ask(cx, &agent);
+    confirm(cx, "Delete Question 1?");
+    run_until(&store, cx, |store| store.agents.is_empty() && store.is_idle());
+    assert!(chat.has_file());
 }
 
 #[gpui::test]
