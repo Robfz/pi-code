@@ -29,6 +29,8 @@ impl<'a> Moves<'a> {
     /// Where a line is. One within what changed is where most of what followed it is, or else where it was.
     pub fn line(&self, line: usize) -> usize {
         let (old, new) = (self.before.len(), self.after.len());
+        // Lines pressed on before the file became shorter can be past its end when they are released.
+        let line = line.min(old - 1);
         if line < self.start {
             return line;
         }
@@ -81,5 +83,11 @@ mod tests {
         assert_eq!(moved("abcdef", "x"), [0; 6]);
         assert_eq!(moved("abc", ""), [0; 3]);
         assert_eq!(moved("", "abc"), [0]);
+    }
+
+    #[test]
+    fn a_line_past_the_end_goes_with_the_last_one() {
+        let (before, after) = (Lines::plain("a\nb"), Lines::plain("x\na\nb"));
+        assert_eq!(Moves::new(&before, &after).line(40), 2);
     }
 }

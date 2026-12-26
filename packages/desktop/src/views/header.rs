@@ -16,6 +16,7 @@ use super::{COLUMN, text_tone};
 use crate::overview::{Status, base_name, project_path};
 use crate::store::{OverviewChanged, Store};
 use crate::tools::plural;
+use crate::visible::visible;
 
 pub const HEADER_HEIGHT: Pixels = px(60.);
 /// The Review button.
@@ -57,8 +58,8 @@ impl Shown {
             title: store.title(agent),
             status: Status::of(Some(agent), working),
             since: run.started_at.unwrap_or(0.),
-            project: base_name(project_path(&agent.cwd, agent.layout.as_ref())).to_owned().into(),
-            branch: git.and_then(|git| git.branch.clone()).map(SharedString::from),
+            project: visible(base_name(project_path(&agent.cwd, agent.layout.as_ref())).to_owned()),
+            branch: git.and_then(|git| git.branch.clone()).map(visible),
             dirty: git.is_some_and(|git| git.dirty),
             asking: store.is_asking(),
             reviewing: review.pane_open,
@@ -106,6 +107,10 @@ impl Header {
         let muted = cx.theme().muted_foreground;
         let part = |icon: IconName, text: SharedString| {
             h_flex()
+                .id(icon.path())
+                .test_support()
+                .role(Role::Label)
+                .aria_label(text.clone())
                 .min_w_0()
                 .gap_1p5()
                 .child(Icon::new(icon).xsmall())

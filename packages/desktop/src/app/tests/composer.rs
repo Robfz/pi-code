@@ -19,7 +19,9 @@ use serde_json::json;
 use super::harness::Harness;
 use super::proxy::Proxy;
 use super::recording::Recording;
-use super::{is_running, open_window, open_window_on, press, run_until, select, shows, type_text, wait};
+use super::{
+    is_running, open_window, open_window_on, press, run_until, select, send_prompt, shows, type_text, wait,
+};
 use crate::drafts::Draft;
 use crate::review::{ReviewState, Tab};
 use crate::store::Store;
@@ -337,6 +339,24 @@ fn a_command_from_the_menu_leaves_the_attachments(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|window, cx| window.notifications(cx).len()), 1, "/quit ran");
     assert_eq!(text(&store, cx), "");
     assert_eq!(draft(&store, cx).attachments.len(), 1);
+}
+
+#[gpui::test]
+fn names_of_files_and_branches_show_what_does_not(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review"]);
+    let conversation = &harness.conversations[0];
+    let (folder, name) = ("od\u{202e}d", "sli\u{200b}ces.ts");
+    fs::create_dir(format!("{}/{folder}", conversation.cwd)).unwrap();
+    fs::write(format!("{}/{folder}/{name}", conversation.cwd), "").unwrap();
+    conversation.git(&["checkout", "--quiet", "-b", "ma\u{202e}in"]);
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, conversation.id());
+    send_prompt(&store, cx, conversation.id());
+    wait(cx, |cx| shows(cx, "ma\\u{202e}in"));
+    type_text(cx, "@ces.ts");
+    wait(cx, |cx| shows(cx, "od\\u{202e}d/sli\\u{200b}ces.ts"));
+    press(cx, "enter");
+    assert_eq!(text(&store, cx), format!("@{folder}/{name} "));
 }
 
 #[gpui::test]
