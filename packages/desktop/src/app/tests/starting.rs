@@ -54,6 +54,9 @@ fn a_new_conversation_opens_its_review(cx: &mut TestAppContext) {
     click(cx, "New conversation in p-1/docs");
     assert!(comes_with_pane(&store, cx, fix.id(), &docs.cwd), "the label's button");
     reset(cx);
+    // The picker lists the folders of session files once, and the server finds the new one after a moment.
+    let is_listed = || block_on(harness.api.list_projects()).unwrap().iter().any(|p| p.cwd == main.cwd);
+    wait(cx, |_| is_listed());
     press(cx, "cmd-k c");
     click_in_dialog(cx, "p-1/main");
     assert!(comes_with_pane(&store, cx, fix.id(), &main.cwd), "the picker");
