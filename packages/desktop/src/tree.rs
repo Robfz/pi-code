@@ -185,7 +185,8 @@ impl SessionTree {
     /// more branches come below. There are `Row::depth` of them.
     pub fn lines(&self, row: usize) -> impl Iterator<Item = bool> {
         let branch_of = |row: usize| self.rows[row].branch.map(|branch| &self.branches[branch]);
-        std::iter::successors(branch_of(row), move |branch| branch_of(branch.from?)).map(|branch| branch.goes_on)
+        std::iter::successors(branch_of(row), move |branch| branch_of(branch.from?))
+            .map(|branch| branch.goes_on)
     }
 }
 
@@ -321,7 +322,8 @@ mod tests {
 
     fn entry(id: usize, parent: Option<usize>, message: Value) -> Arc<Entry> {
         let parent = parent.map(|parent| parent.to_string());
-        let entry = json!({ "type": "message", "id": id.to_string(), "parentId": parent, "message": message });
+        let entry =
+            json!({ "type": "message", "id": id.to_string(), "parentId": parent, "message": message });
         serde_json::from_value(entry).unwrap()
     }
 

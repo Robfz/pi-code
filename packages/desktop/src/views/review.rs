@@ -410,9 +410,10 @@ impl ReviewPane {
             .border_b_1()
             .border_color(cx.theme().border)
             .child(h_flex().flex_1().min_w_0().pr_1().child(strip))
-            .child(self.font_button(false, cx))
-            .child(self.font_button(true, cx))
-            .child(refresh)
+            // The tree has no diffs, and follows the session on its own.
+            .when(shown != Tab::Tree, |header| {
+                header.child(self.font_button(false, cx)).child(self.font_button(true, cx)).child(refresh)
+            })
             .child(close)
     }
 }

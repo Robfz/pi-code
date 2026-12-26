@@ -46,6 +46,7 @@ use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::*;
 
+use crate::visible::visible_lines;
 pub use blocks::{body_card, selectable};
 #[cfg(test)]
 pub use dialogs::TYPING_PAUSE;
@@ -105,9 +106,9 @@ pub fn error_text(error: SharedString, cx: &App) -> impl IntoElement + Styled + 
         .child(error)
 }
 
-/// Shows a failure of something the user asked for.
+/// Shows a failure of something the user asked for. It can quote anyone's text.
 pub fn show_error(error: impl ToString, window: &mut Window, cx: &mut App) {
-    window.push_notification(Notification::error(error.to_string()), cx);
+    window.push_notification(Notification::error(visible_lines(&error.to_string())), cx);
 }
 
 /// How often each of these views was rendered in this test.
@@ -122,6 +123,10 @@ pub mod renders {
         pub static REVIEW: Cell<usize> = const { Cell::new(0) };
         /// Whether the tab that the review pane last drew was reading.
         pub static READING: Cell<bool> = const { Cell::new(false) };
+        /// The Tree tab, its rows, and how often it was made of the session's entries.
+        pub static TREE: Cell<usize> = const { Cell::new(0) };
+        pub static TREE_ROWS: Cell<usize> = const { Cell::new(0) };
+        pub static TREES: Cell<usize> = const { Cell::new(0) };
         /// The rows of a stack of files.
         pub static STACK_ROWS: Cell<usize> = const { Cell::new(0) };
         pub static ROWS: Cell<usize> = const { Cell::new(0) };

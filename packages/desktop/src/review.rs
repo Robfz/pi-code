@@ -8,7 +8,7 @@
 
 mod opening;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
@@ -99,6 +99,8 @@ pub struct ReviewState {
     pub tab: Tab,
     pub diff: DiffMode,
     pub files: Files,
+    /// The branch points of the session's tree whose branches are hidden, by entry.
+    pub collapsed: BTreeSet<String>,
     /// The pull requests being opened, in the order they were asked for.
     pub opening: Vec<u32>,
     /// How many files the Changes tab last listed.
@@ -110,6 +112,7 @@ static UNTOUCHED: ReviewState = ReviewState {
     tab: Tab::Changes,
     diff: DiffMode { branch: false, base: None, uncommitted: false },
     files: Files { query: String::new(), open: None },
+    collapsed: BTreeSet::new(),
     opening: Vec::new(),
     changed_files: None,
 };
@@ -148,6 +151,8 @@ pub enum Part {
     Pane,
     Diff,
     Files,
+    /// Which branches of the session's tree are hidden.
+    Tree,
     /// How many files changed.
     Count,
 }
@@ -223,6 +228,7 @@ impl Review {
             (Part::Pane, pane(&review) != pane(&before)),
             (Part::Diff, review.diff != before.diff),
             (Part::Files, review.files != before.files),
+            (Part::Tree, review.collapsed != before.collapsed),
             (Part::Count, review.changed_files != before.changed_files),
         ] {
             if changed {
@@ -316,6 +322,15 @@ impl Review {
 
     pub fn set_query(&mut self, agent: &str, query: String, cx: &mut Context<Self>) {
         self.update(agent, cx, |review| review.files.query = query);
+    }
+
+    /// Hides the branches of the session's tree that hang from the entry, or shows them again.
+    pub fn toggle_branches(&mut self, agent: &str, entry: &str, cx: &mut Context<Self>) {
+        self.update(agent, cx, |review| {
+            if !review.collapsed.remove(entry) {
+                review.collapsed.insert(entry.to_owned());
+            }
+        });
     }
 
     fn add_opening(&mut self, agent: &str, numbers: &[u32], cx: &mut Context<Self>) {
@@ -510,6 +525,10 @@ mod tests {
         assert_eq!(state.files, Files { query: "gitts".into(), open: Some(file) });
         let (state, _) = change(cx, &|review, cx| review.close_file("a", cx));
         assert_eq!(state.files, Files { query: "gitts".into(), open: None });
+
+        let (state, told) = change(cx, &|review, cx| review.toggle_branches("a", "e1", cx));
+        assert_eq!((state.collapsed.contains("e1"), told), (true, vec![Part::Tree]));
+        assert!(change(cx, &|review, cx| review.toggle_branches("a", "e1", cx)).0.collapsed.is_empty());
 
         review.read_with(cx, |review, _| assert_eq!(review.of("b"), &ReviewState::default()));
     }
