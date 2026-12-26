@@ -1,26 +1,32 @@
-//! The dialog that starts a conversation: the known projects, and any folder by its path.
+//! The dialog that starts a conversation: the known projects, those of a repository with worktrees together, and
+//! any folder by its path.
+
+mod groups;
 
 use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::command::{Command, CommandGroup, CommandItem, CommandState};
 use gpui_kit::component::dialog::DialogId;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, IndexPath, Sizable as _, WindowExt as _, h_flex,
-    v_flex,
+    ActiveTheme as _, Disableable as _, Icon, IndexPath, Sizable as _, WindowExt as _, h_flex, v_flex,
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::api::Api;
-use pi_code_client::overview::{Recency, base_name, checkout_name};
-use pi_code_client::protocol::{AgentInfo, DirSuggestion, ProjectSummary};
+use pi_code_client::overview::{Recency, base_name};
+use pi_code_client::protocol::DirSuggestion;
 
+use self::groups::{Entry, Place, Project, Repository};
 use super::clock::now_ms;
-use super::error_text;
+use super::{error_text, worktree_dialogs};
 use crate::format::relative_time;
 use crate::store::Store;
+use crate::visible::{visible, visible_lines};
 
 const COMPLETION_DEBOUNCE: Duration = Duration::from_millis(250);
 
@@ -28,15 +34,21 @@ pub struct ProjectPicker {
     store: Entity<Store>,
     command: Entity<CommandState>,
     dialog: Option<DialogId>,
-    /// None while loading. Most recently prompted first.
-    projects: Option<Vec<ProjectSummary>>,
+    /// None while loading. Their groups most recently prompted first.
+    projects: Option<Vec<Entry>>,
     /// Folders completing the typed path, or the previous one until the server answers.
     folders: Vec<DirSuggestion>,
     error: Option<SharedString>,
     /// A conversation is starting; nothing else can be picked.
     starting: bool,
     completion: Task<()>,
+    /// The rows as they were last drawn, which is what the indices of the list are about, and what was typed
+    /// then.
+    shown: (SharedString, Rc<Choices>),
 }
+
+/// The groups of rows, with their labels.
+type Choices = Vec<(Option<&'static str>, Vec<Choice>)>;
 
 /// What a row does when picked.
 #[derive(Clone)]
@@ -45,7 +57,26 @@ enum Choice {
     Start(String),
     /// Completes the path with the folder.
     Complete(DirSuggestion),
-    Project(ProjectSummary),
+    Project(Project),
+    /// Heads the projects of a repository, and can't be picked.
+    Repository(Repository),
+}
+
+impl Choice {
+    /// Whether picking either does the same.
+    fn is(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Start(path), Self::Start(other)) => path == other,
+            (Self::Complete(folder), Self::Complete(other)) => folder.path == other.path,
+            (Self::Project(project), Self::Project(other)) => project.summary.cwd == other.summary.cwd,
+            (Self::Repository(repository), Self::Repository(other)) => repository.path == other.path,
+            _ => false,
+        }
+    }
+}
+
+fn at(choices: &Choices, ix: IndexPath) -> Option<&Choice> {
+    choices.get(ix.section)?.1.get(ix.row)
 }
 
 impl ProjectPicker {
@@ -79,10 +110,11 @@ impl ProjectPicker {
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
-                this.projects = Some(result.unwrap_or_else(|error| {
-                    this.error = Some(error.to_string().into());
+                let projects = result.unwrap_or_else(|error| {
+                    this.error = Some(visible_lines(&error.to_string()));
                     Vec::new()
-                }));
+                });
+                this.projects = Some(groups::entries(projects));
                 cx.notify();
             })
         })
@@ -97,6 +129,7 @@ impl ProjectPicker {
             error: None,
             starting: false,
             completion: Task::ready(()),
+            shown: Default::default(),
         };
         picker.complete("~/".into(), cx);
         picker
@@ -110,7 +143,7 @@ impl ProjectPicker {
             let result = api.list_dirs(&prefix).await;
             let _ = this.update(cx, |this, cx| {
                 this.folders = result.unwrap_or_else(|error| {
-                    this.error = Some(error.to_string().into());
+                    this.error = Some(visible_lines(&error.to_string()));
                     Vec::new()
                 });
                 cx.notify();
@@ -128,16 +161,20 @@ impl ProjectPicker {
     }
 
     /// The groups of rows for what is typed: a path is completed, other text filters the projects.
-    fn choices(&self, cx: &App) -> Vec<(Option<&'static str>, Vec<Choice>)> {
+    fn choices(&self, cx: &App) -> Choices {
         let query = self.command.read(cx).query(cx);
         let query = query.trim();
         let matching = query.to_lowercase();
-        let projects = self.projects.iter().flatten();
-        let projects = projects
-            .filter(|project| is_path(query) || project.cwd.to_lowercase().contains(&matching))
-            .cloned()
-            .map(Choice::Project)
-            .collect();
+        let is_match = |project: &&Project| {
+            is_path(query) || project.summary.cwd.to_lowercase().contains(&matching)
+        };
+        let mut projects = Vec::new();
+        for entry in self.projects.iter().flatten() {
+            let mut found = entry.projects.iter().filter(is_match).peekable();
+            let repository = entry.repository.as_ref().filter(|_| found.peek().is_some());
+            projects.extend(repository.cloned().map(Choice::Repository));
+            projects.extend(found.cloned().map(Choice::Project));
+        }
         let folders = || self.folders.iter().cloned().map(Choice::Complete).collect();
         if is_path(query) {
             vec![
@@ -152,17 +189,39 @@ impl ProjectPicker {
         }
     }
 
-    fn pick(&mut self, ix: IndexPath, window: &mut Window, cx: &mut Context<Self>) {
-        let choice = self.choices(cx).get(ix.section).and_then(|(_, choices)| choices.get(ix.row)).cloned();
+    fn pick(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
         match choice {
-            Some(Choice::Start(path)) => self.start(path, window, cx),
-            Some(Choice::Project(project)) => self.start(project.cwd, window, cx),
-            Some(Choice::Complete(folder)) => {
+            Choice::Start(path) => self.start(path, window, cx),
+            Choice::Project(project) => self.start(project.summary.cwd, window, cx),
+            Choice::Complete(folder) => {
                 let path = format!("{}/", normalize(&folder.path));
                 self.command.update(cx, |command, cx| command.set_query(path, window, cx));
             }
-            None => {}
+            Choice::Repository(_) => {}
         }
+    }
+
+    /// Takes the rows that are about to be drawn. The list keeps the place of its highlight, so when other rows
+    /// came for the same text it is put back on the row it was on, or on none when that is gone.
+    fn show(&mut self, choices: Choices, window: &mut Window, cx: &mut Context<Self>) -> Rc<Choices> {
+        let command = self.command.read(cx);
+        let (highlighted, query) = (command.selected_index(), command.query(cx));
+        let choices = Rc::new(choices);
+        let (before, shown) = std::mem::replace(&mut self.shown, (query.clone(), choices.clone()));
+        if let Some(ix) = highlighted.filter(|_| before == query)
+            && let Some(choice) = at(&shown, ix)
+            && !at(&choices, ix).is_some_and(|other| other.is(choice))
+        {
+            let place = choices.iter().enumerate().find_map(|(section, (_, choices))| {
+                let row = choices.iter().position(|other| other.is(choice))?;
+                Some(IndexPath::new(row).section(section))
+            });
+            // Once the list has the rows.
+            cx.defer_in(window, move |this, window, cx| {
+                this.command.update(cx, |command, cx| command.set_selected_index(place, window, cx));
+            });
+        }
+        choices
     }
 
     fn start(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -174,17 +233,12 @@ impl ProjectPicker {
         self.command.update(cx, |command, cx| command.set_loading(true, window, cx));
         cx.notify();
         let store = self.store.clone();
-        let api = store.read(cx).api.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let result = start_in(&api, &path).await;
+            // Goes on when the dialog is closed meanwhile.
+            let result = start_in(&store, &path, cx).await;
             cx.update(|window, cx| {
                 match result {
-                    // Also when the dialog was closed meanwhile.
-                    Ok((agent, warning)) => {
-                        store.update(cx, |store, cx| store.select(agent.id, cx));
-                        if let Some(warning) = warning {
-                            window.push_notification(Notification::warning(warning), cx);
-                        }
+                    Ok(()) => {
                         if let Some(id) = this.read_with(cx, |this, _| this.dialog).ok().flatten() {
                             window.close_dialog_by_id(id, cx);
                         }
@@ -192,7 +246,7 @@ impl ProjectPicker {
                     Err(error) => {
                         let _ = this.update(cx, |this, cx| {
                             this.starting = false;
-                            this.error = Some(error.into());
+                            this.error = Some(visible_lines(&error));
                             this.command.update(cx, |command, cx| command.set_loading(false, window, cx));
                             cx.notify();
                         });
@@ -208,15 +262,16 @@ impl ProjectPicker {
         let disabled = self.starting;
         match choice {
             Choice::Start(path) => {
-                CommandItem::new().icon(IconName::Plus).label(format!("Start in {path}")).disabled(disabled)
+                let label = visible(format!("Start in {path}"));
+                CommandItem::new().icon(IconName::Plus).label(label).disabled(disabled)
             }
             Choice::Complete(folder) => {
-                let label = base_name(&folder.path).to_owned();
+                let label = visible(base_name(&folder.path).to_owned());
                 let path: SharedString = folder.path.into();
                 let item = CommandItem::new().label(label.clone()).disabled(disabled);
                 item.child(move |_, cx| {
                     let (picker, start) = (picker.clone(), path.clone());
-                    row(IconName::Folder, label.clone().into(), path.clone(), cx)
+                    row(IconName::Folder, label.clone(), path.clone(), cx)
                         .when(folder.has_sessions, |el| el.child(detail("sessions", cx)))
                         .child(
                             Button::new(SharedString::from(format!("start:{path}")))
@@ -235,24 +290,60 @@ impl ProjectPicker {
                         )
                 })
             }
-            Choice::Project(project) => {
-                let missing = project.layout.as_ref().is_some_and(|layout| layout.missing);
-                let label: SharedString = match &project.layout {
-                    Some(layout) if layout.role != "container" => {
-                        format!("{}/{}", base_name(&layout.repo), checkout_name(&layout.repo, &project.cwd))
-                    }
-                    _ => base_name(&project.cwd).to_owned(),
-                }
-                .into();
-                let recency = Recency::new(project.last_prompt_at.as_deref(), &project.created_at);
-                let path: SharedString = project.cwd.into();
-                let count = project.session_count;
-                let item = CommandItem::new().label(label.clone()).disabled(disabled || missing);
+            Choice::Project(Project { summary, name, label, place }) => {
+                let missing = summary.layout.as_ref().is_some_and(|layout| layout.missing);
+                let recency = Recency::new(summary.last_prompt_at.as_deref(), &summary.created_at);
+                let icon = match place {
+                    Place::Worktree => IconName::GitFork,
+                    _ if summary.is_git_repo => IconName::FolderGit2,
+                    _ => IconName::Folder,
+                };
+                let (name, path) = (visible(name), SharedString::from(summary.cwd));
+                let count = summary.session_count;
+                let item = CommandItem::new().label(visible(label)).disabled(disabled || missing);
                 item.child(move |_, cx| {
                     let time = relative_time(recency.at, now_ms());
                     let state = if missing { "missing · " } else { "" };
-                    row(IconName::FolderOpen, label.clone(), path.clone(), cx)
+                    row(icon, name.clone(), path.clone(), cx)
+                        .when(place == Place::Worktree, |row| {
+                            row.ml_2().pl_3().border_l_1().border_color(cx.theme().border)
+                        })
                         .child(detail(format!("{state}{count} · {time}"), cx))
+                })
+            }
+            Choice::Repository(Repository { path, label }) => {
+                let label = visible(label);
+                let item = CommandItem::new().label(label.clone()).disabled(true);
+                item.child(move |_, _| {
+                    let (picker, path, name) = (picker.clone(), path.clone(), label.clone());
+                    let new = Button::new(SharedString::from(format!("worktree:{path}")))
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::GitBranchPlus)
+                        .label("New worktree")
+                        .accessibility_label(format!("New worktree in {label}"))
+                        .disabled(disabled)
+                        .on_click(move |_, window, cx| {
+                            let ProjectPicker { store, dialog, .. } = picker.read(cx);
+                            let (store, dialog) = (store.clone(), *dialog);
+                            let (path, name) = (path.clone(), name.clone());
+                            worktree_dialogs::open_new_over(dialog, path, name, &store, window, cx);
+                        });
+                    h_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap_2()
+                        .text_xs()
+                        .child(Icon::new(IconName::FolderGit2).small())
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(label.clone()),
+                        )
+                        .child(new)
                 })
             }
         }
@@ -262,7 +353,7 @@ impl ProjectPicker {
 /// An icon, and a name over its path.
 fn row(icon: IconName, name: SharedString, path: SharedString, cx: &App) -> Div {
     let theme = cx.theme();
-    let path = div().text_xs().text_color(theme.muted_foreground).truncate().child(path);
+    let path = div().text_xs().text_color(theme.muted_foreground).truncate().child(visible(path));
     h_flex()
         .flex_1()
         .min_w_0()
@@ -304,24 +395,31 @@ async fn resolve(api: &Api, path: &str) -> Result<String, String> {
         .ok_or_else(|| format!("Can't resolve {path}: pick a folder from the list."))
 }
 
-/// Starts a conversation in the folder. The server refuses a repo's container folder: its main
+/// Starts a conversation in the folder and shows it. The server refuses a repo's container folder: its main
 /// checkout opens instead, with a warning.
-async fn start_in(api: &Api, path: &str) -> Result<(AgentInfo, Option<String>), String> {
-    let cwd = resolve(api, path).await?;
-    let error = match api.open_agent(&cwd).await {
-        Ok(agent) => return Ok((agent, None)),
-        Err(error) => error,
+async fn start_in(store: &Entity<Store>, path: &str, cx: &mut AsyncWindowContext) -> Result<(), String> {
+    let start = async |cwd: &str, cx: &mut AsyncWindowContext| {
+        let started = store.update(cx, |store, cx| store.start(cwd, cx));
+        let started = started.ok_or_else(|| "Another conversation is being opened.".to_owned())?;
+        Ok::<_, String>(started.await)
     };
+    let api = store.read_with(cx, |store, _| store.api.clone());
+    let cwd = resolve(&api, path).await?;
+    let Err(error) = start(&cwd, cx).await? else { return Ok(()) };
     let main = error.detail("main").filter(|_| error.code() == Some("container_folder"));
     let Some(main) = main else { return Err(error.to_string()) };
-    let agent = api.open_agent(main).await.map_err(|error| error.to_string())?;
+    start(main, cx).await?.map_err(|error| error.to_string())?;
     let warning = format!("{cwd} is a repo's container folder; opening its main checkout, {main}");
-    Ok((agent, Some(warning)))
+    let _ = cx.update(|window, cx| window.push_notification(Notification::warning(visible(warning)), cx));
+    Ok(())
 }
 
 impl Render for ProjectPicker {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let picker = cx.entity();
+        let choices = self.choices(cx);
+        let choices = self.show(choices, window, cx);
+        let shown = choices.clone();
         let mut command = Command::new(&self.command)
             .filterable(false)
             .bordered(false)
@@ -332,12 +430,14 @@ impl Render for ProjectPicker {
                 move |query, _, cx| picker.update(cx, |picker, cx| picker.on_query(query, cx))
             })
             .on_confirm(move |ix, window, cx| {
-                picker.update(cx, |picker, cx| picker.pick(ix, window, cx));
+                if let Some(choice) = at(&shown, ix).cloned() {
+                    picker.update(cx, |picker, cx| picker.pick(choice, window, cx));
+                }
             });
-        for (label, choices) in self.choices(cx) {
-            let group = CommandGroup::new().items(choices.into_iter().map(|choice| self.item(choice, cx)));
+        for (label, choices) in &*choices {
+            let group = CommandGroup::new().items(choices.iter().map(|choice| self.item(choice.clone(), cx)));
             command = command.group(match label {
-                Some(label) => group.label(label),
+                Some(label) => group.label(*label),
                 None => group,
             });
         }

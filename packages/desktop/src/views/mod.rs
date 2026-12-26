@@ -5,9 +5,9 @@ mod blocks;
 pub mod clock;
 pub mod closed;
 mod composer;
+mod confirmation;
 mod context_meter;
 mod conversation_row;
-#[allow(dead_code, reason = "the sidebar has yet to ask")]
 pub mod delete_dialog;
 mod dialogs;
 pub mod diff;

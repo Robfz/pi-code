@@ -507,21 +507,34 @@ impl Overview {
     }
 }
 
+/// The names of groups by their paths.
+pub struct Labels(HashMap<Box<str>, usize>);
+
+impl Labels {
+    pub fn new<'a>(paths: impl Iterator<Item = &'a str>) -> Self {
+        let mut names: HashMap<Box<str>, usize> = HashMap::new();
+        for path in paths {
+            *names.entry(base_name(path).into()).or_default() += 1;
+        }
+        Self(names)
+    }
+
+    /// The last segment of the path, after its parent's when another group has the same.
+    pub fn of(&self, path: &str) -> String {
+        let name = base_name(path);
+        if self.0.get(name).is_none_or(|count| *count < 2) {
+            return name.to_owned();
+        }
+        let parent = path.trim_end_matches('/').rsplit_once('/').map_or("", |(parent, _)| parent);
+        format!("{}/{name}", base_name(parent))
+    }
+}
+
 /// Names the groups and their folders, and says on which branch these are.
 fn label(groups: &mut [Group], branches: &HashMap<String, String>) {
-    let mut names: HashMap<Box<str>, usize> = HashMap::new();
-    for group in groups.iter() {
-        *names.entry(base_name(&group.path).into()).or_default() += 1;
-    }
+    let labels = Labels::new(groups.iter().map(|group| &*group.path));
     for group in groups {
-        let name = base_name(&group.path);
-        group.label = if names[name] > 1 {
-            let trimmed = group.path.trim_end_matches('/');
-            let parent = trimmed.rsplit_once('/').map_or("", |(parent, _)| parent);
-            format!("{}/{name}", base_name(parent)).into()
-        } else {
-            name.into()
-        };
+        group.label = labels.of(&group.path).into();
         for folder in &mut group.folders {
             (folder.name, folder.label) = match folder.kind {
                 FolderKind::Plain | FolderKind::Container => (group.label.clone(), group.label.clone()),

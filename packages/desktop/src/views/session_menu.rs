@@ -7,10 +7,10 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::session_dialogs;
+use super::{delete_dialog, session_dialogs};
 use crate::review::Tab;
 use crate::session_actions::SessionActions;
-use crate::store::Store;
+use crate::store::{DeleteTarget, Store};
 
 /// The menu's button. Off while the conversation is asking.
 pub fn session_menu(store: &Entity<Store>, asking: bool) -> impl IntoElement + use<> {
@@ -63,6 +63,8 @@ fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
             store.update(cx, |store, cx| store.open_tab(tab, cx));
         }
     };
+    // On its way to be closed or deleted.
+    let is_ending = store.read(cx).overview().row(&agent.id).is_some_and(|row| store.read(cx).is_ending(row));
     // Nothing runs in a repository's container folder.
     let in_container = agent.layout.as_ref().is_some_and(|layout| layout.role == "container");
     menu.min_w(px(260.))
@@ -89,7 +91,15 @@ fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
         .when(agent.status == "exited", |menu| {
             menu.item(item("Restart", IconName::RotateCcw).on_click(action(SessionActions::restart)))
         })
-        .item(item("Close conversation", IconName::X).danger().on_click(dialog(close)))
+        .item(
+            item("Close conversation", IconName::X).danger().disabled(is_ending).on_click(dialog(close)),
+        )
+        .item(
+            item("Delete conversation", IconName::Trash)
+                .danger()
+                .disabled(is_ending)
+                .on_click(dialog(delete)),
+        )
         .when(running, |menu| menu.separator().item(stop_item(cx).on_click(action(SessionActions::stop_run))))
 }
 
@@ -102,4 +112,11 @@ fn close(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
     session_dialogs::confirm_close(store, &agent, running, &title, window, cx, move |window, cx| {
         actions.close(window, cx).detach();
     });
+}
+
+/// Deletes the open conversation, after asking.
+fn delete(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
+    let state = store.read(cx);
+    let Some(agent) = state.open_agent() else { return };
+    delete_dialog::confirm(DeleteTarget::agent(agent), state.title(agent), store, window, cx);
 }

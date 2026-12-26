@@ -21,7 +21,7 @@ pub struct Closed {
     pub agent: String,
     pub title: SharedString,
     pub cwd: String,
-    /// None when it had no message yet, or was never read.
+    /// None when it had no message yet, was never read, or went with its worktree.
     pub session_file: Option<String>,
 }
 
@@ -95,6 +95,10 @@ impl Store {
     pub(super) fn overview_changed(&mut self, cx: &mut Context<Self>) {
         self.overview.take();
         cx.emit(OverviewChanged);
+        // What is in the place of the conversation says whether that can be reopened.
+        if self.closed.is_some() {
+            cx.notify();
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -196,15 +200,25 @@ impl Store {
             // It was closed before it had a session.
             (None, None) => return,
         };
-        self.open_with(Opening { key: Some(key), cwd: row.cwd.to_string() }, request, cx);
+        let opened = self.open_with(Opening { key: Some(key), cwd: row.cwd.to_string() }, request, cx);
+        self.tell_failure(opened, cx);
     }
 
-    /// Starts a conversation in the folder.
+    /// Starts a conversation in the folder. `Failed` tells why it can't.
     pub fn start_in(&mut self, cwd: &str, cx: &mut Context<Self>) {
-        if self.opening.is_none() {
-            let request = self.api.open_agent(cwd);
-            self.open_with(Opening { key: None, cwd: cwd.to_owned() }, request, cx);
+        if let Some(started) = self.start(cwd, cx) {
+            self.tell_failure(started, cx);
         }
+    }
+
+    /// Starts a conversation in the folder, for a caller that tells of a failure itself. None while something
+    /// else is being opened.
+    pub fn start(&mut self, cwd: &str, cx: &mut Context<Self>) -> Option<Pending<()>> {
+        if self.opening.is_some() {
+            return None;
+        }
+        let request = self.api.open_agent(cwd);
+        Some(self.open_with(Opening { key: None, cwd: cwd.to_owned() }, request, cx))
     }
 
     /// Opens the latest conversation of the folder, or starts one in a folder without any. Nothing happens in
@@ -240,27 +254,48 @@ impl Store {
         }
         let Some(Closed { cwd, session_file: Some(file), .. }) = self.closed.clone() else { return };
         let request = self.api.open_session(&file);
-        self.open_with(Opening { key: Some(file), cwd }, request, cx);
+        let opened = self.open_with(Opening { key: Some(file), cwd }, request, cx);
+        self.tell_failure(opened, cx);
     }
 
-    fn open_with(&mut self, opening: Opening, request: Pending<AgentInfo>, cx: &mut Context<Self>) {
+    fn open_with(
+        &mut self,
+        opening: Opening,
+        request: Pending<AgentInfo>,
+        cx: &mut Context<Self>,
+    ) -> Pending<()> {
         self.opening = Some(opening);
         self.overview_changed(cx);
         cx.notify();
         let selections = self.selections;
+        self.settle(request, cx, move |this, result, cx| {
+            this.opening = None;
+            this.overview_changed(cx);
+            cx.notify();
+            this.show_new(result, selections, cx);
+        })
+    }
+
+    /// Shows the conversation that a request opened, unless the user went to another since there were this many
+    /// `selections`.
+    fn show_new(
+        &mut self,
+        result: &Result<AgentInfo, ApiError>,
+        selections: u64,
+        cx: &mut Context<Self>,
+    ) {
+        if let Ok(agent) = result
+            && self.selections == selections
+        {
+            self.select(agent.id.clone(), cx);
+        }
+    }
+
+    fn tell_failure(&self, request: Pending<()>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
-            let result = request.await;
-            let _ = this.update(cx, |this, cx| {
-                this.opening = None;
-                this.overview_changed(cx);
-                cx.notify();
-                match result {
-                    // Unless the user went to another conversation meanwhile.
-                    Ok(agent) if this.selections == selections => this.select(agent.id, cx),
-                    Ok(_) => {}
-                    Err(error) => cx.emit(Failed(error.to_string())),
-                }
-            });
+            if let Err(error) = request.await {
+                let _ = this.update(cx, |_, cx| cx.emit(Failed(error.to_string())));
+            }
         })
         .detach();
     }
@@ -315,7 +350,10 @@ impl Store {
             target.session_id.is_none() || agent.session_id.is_none() || agent.session_id == target.session_id
         };
         let agent = agent.filter(is_same);
-        let file = target.file.as_ref().or_else(|| agent?.session_file.as_ref());
+        // Asked about before pi said which session it has, the agent can be at any by then. It is closed, and the
+        // session stays.
+        let known = agent.filter(|_| target.session_id.is_some());
+        let file = target.file.as_ref().or_else(|| known?.session_file.as_ref());
         let what = match (file, agent) {
             (Some(file), _) => Ended::Session(file.clone()),
             (None, Some(agent)) => Ended::Agent(agent.id.clone()),
@@ -367,17 +405,17 @@ impl Store {
     }
 
     /// Awaits a request here, whoever drops the answer.
-    fn settle(
+    fn settle<T: 'static>(
         &mut self,
-        request: Pending<()>,
+        request: Pending<T>,
         cx: &mut Context<Self>,
-        done: impl FnOnce(&mut Self, &Result<(), ApiError>, &mut Context<Self>) + 'static,
+        done: impl FnOnce(&mut Self, &Result<T, ApiError>, &mut Context<Self>) + 'static,
     ) -> Pending<()> {
         let (sender, receiver) = async_channel::bounded(1);
         cx.spawn(async move |this, cx| {
             let result = request.await;
             let _ = this.update(cx, |this, cx| done(this, &result, cx));
-            let _ = sender.send(result).await;
+            let _ = sender.send(result.map(drop)).await;
         })
         .detach();
         Box::pin(async move { receiver.recv().await.unwrap_or(Ok(())) })
@@ -405,10 +443,35 @@ impl Store {
         self.removing = Some(path.to_owned());
         self.overview_changed(cx);
         let request = self.api.remove_worktree(path, force);
-        Some(self.settle(request, cx, |this, _, cx| {
+        let path = path.to_owned();
+        Some(self.settle(request, cx, move |this, result, cx| {
             this.removing = None;
+            if result.is_ok() {
+                // The stream can have yet to say so.
+                if this.open_agent().is_some_and(|agent| is_inside(&path, &agent.cwd)) {
+                    this.lose_conversation();
+                    this.tell_of_open(cx);
+                }
+                if let Some(closed) = this.closed.as_mut().filter(|closed| is_inside(&path, &closed.cwd)) {
+                    closed.session_file = None;
+                }
+            }
             this.overview_changed(cx);
             cx.notify();
         }))
+    }
+
+    /// Makes a worktree, as `Api::create_worktree` does, and shows the conversation that starts there, unless
+    /// the user went to another meanwhile. The request goes on if the answer is dropped.
+    pub fn create_worktree(
+        &mut self,
+        repo: &str,
+        name: &str,
+        branch: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Pending<()> {
+        let request = self.api.create_worktree(repo, name, branch);
+        let selections = self.selections;
+        self.settle(request, cx, move |this, result, cx| this.show_new(result, selections, cx))
     }
 }
