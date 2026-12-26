@@ -483,9 +483,9 @@ fn the_sidebar_gives_its_room_to_the_pane_in_a_narrow_window(cx: &mut TestAppCon
     };
     assert_eq!(pane(cx), Some(520.));
     press(cx, "cmd-b");
-    assert_eq!((pane(cx), shows(cx, "Message")), (Some(748.), false));
+    assert_eq!((pane(cx), shows(cx, "Message")), (Some(720.), false));
     cx.simulate_resize(size(px(1200.), px(800.)));
-    assert_eq!((pane(cx), shows(cx, "Message")), (Some(574.), true));
+    assert_eq!((pane(cx), shows(cx, "Message")), (Some(560.), true));
     cx.simulate_resize(size(px(800.), px(600.)));
     press(cx, "cmd-b");
     assert_eq!(pane(cx), Some(520.));

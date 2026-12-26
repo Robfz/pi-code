@@ -17,21 +17,24 @@ use std::time::Duration;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::overview::{GroupKind, Item, Key};
 
-use self::rows::{FADE, Rows, height};
+use self::rows::{FADE, GAP, Rows, UNDER, height};
 use super::clock::now_ms;
 use super::look::{Look, MICRO, MICRO_LINE, STEP, STEP_LINE};
-use super::{delete_dialog, worktree_dialogs};
+use super::title_bar::{buttons_end, title_bar};
+use super::{HEADER_HEIGHT, delete_dialog, worktree_dialogs};
 use crate::commands::{self, COMMANDS, Command};
 use crate::format::relative_time;
 use crate::store::{Connection, DeleteTarget, OverviewChanged, Store};
 
 /// How often the times are looked at.
 const TICK: Duration = Duration::from_secs(60);
-const TOP_ROW: Pixels = px(60.);
 const FOOTER: Pixels = px(68.);
+/// On both sides of the list.
+const LIST_INSET: Pixels = px(8.);
 /// A round button.
 const BUTTON: Pixels = px(36.);
 
@@ -213,8 +216,7 @@ impl Sidebar {
     }
 
     /// Scrolls to what was opened, or to where the keyboard went.
-    fn follow(&mut self, window: &Window, cx: &App) {
-        let viewport = window.viewport_size().height - TOP_ROW - FOOTER;
+    fn follow(&mut self, viewport: Pixels, window: &Window, cx: &App) {
         if self.reveals_current {
             self.reveals_current = !self.rows.reveal_current(viewport);
         }
@@ -232,7 +234,10 @@ impl Sidebar {
         let Some((item, focus)) = self.rows.get(ix) else { return Empty.into_any_element() };
         let (id, store) = (element_id(item), &self.store);
         let content = match item {
-            Item::Heading(section) => labels::heading(*section, cx),
+            Item::Heading(section) => {
+                let heading = labels::heading(*section, cx).pl(labels::TITLES).test_support();
+                div().pt(GAP).pb(UNDER).child(heading).into_any_element()
+            }
             Item::Group(group) => labels::group(id, group, focus, store, window, cx),
             Item::Checkout(checkout) => labels::checkout(id, checkout, focus, store, window, cx),
             Item::Row(item) => row::render(id, item, focus, self.drawn_at, store, window, cx),
@@ -258,7 +263,7 @@ impl Sidebar {
         let fade =
             linear_gradient(180., linear_color_stop(sidebar.opacity(0.), 0.), linear_color_stop(sidebar, 1.));
         let list = div().id("conversations").role(Role::List).aria_label("Conversations").test_support();
-        area.child(list.size_full().child(rows.size_full().px_2().pb(FADE)))
+        area.child(list.size_full().child(rows.size_full().px(LIST_INSET).pb(FADE)))
             .child(div().absolute().bottom_0().left_0().right_0().h(FADE).bg(fade))
     }
 
@@ -341,20 +346,35 @@ impl Sidebar {
             );
         v_flex()
             .items_center()
-            .child(h_flex().flex_none().pt_3().pb_1().child(self.render_toggle(
-                "open-sidebar",
-                IconName::PanelLeftOpen,
-                cx,
-            )))
+            .children((!window.is_fullscreen()).then(|| title_bar(window, cx)))
+            .child(
+                h_flex()
+                    .flex_none()
+                    .when(window.is_fullscreen(), |el| el.pt_3())
+                    .pb_1()
+                    .child(self.render_toggle("open-sidebar", IconName::PanelLeftOpen, cx)),
+            )
             .child(running)
             .child(v_flex().flex_none().items_center().gap_1().pb_2().child(dot).child(Self::render_new(cx)))
     }
 
-    fn render_open(&self, cx: &mut Context<Self>) -> Div {
-        let search = command_button("search", IconName::Search, "Search", Command::SearchOrJump, cx);
-        let top = h_flex().flex_none().h(TOP_ROW).px_3().gap_1().justify_end().child(search);
+    /// The heading of what is at the top of the list, and what goes for all of it.
+    fn render_top(&self, viewport: Pixels, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+        let heading = self.rows.section(viewport).map(|section| labels::heading(section, cx).test_support());
+        title_bar(window, cx)
+            .flex()
+            .items_center()
+            .gap_1()
+            .pl(buttons_end(window).unwrap_or(LIST_INSET + labels::TITLES))
+            .pr_3()
+            .child(div().flex_1().children(heading))
+            .child(command_button("search", IconName::Search, "Search", Command::SearchOrJump, cx))
+            .child(Self::render_new(cx))
+    }
+
+    fn render_open(&self, viewport: Pixels, window: &mut Window, cx: &mut Context<Self>) -> Div {
         v_flex()
-            .child(top.child(Self::render_new(cx)))
+            .child(self.render_top(viewport, window, cx))
             .child(self.render_list(cx))
             .child(self.render_footer(cx))
     }
@@ -366,8 +386,9 @@ impl Render for Sidebar {
         super::renders::count(&super::renders::SIDEBAR);
         self.drawn_at = now_ms();
         let content = if self.is_open {
-            self.follow(window, cx);
-            self.render_open(cx)
+            let viewport = window.viewport_size().height - HEADER_HEIGHT - FOOTER;
+            self.follow(viewport, window, cx);
+            self.render_open(viewport, window, cx)
         } else {
             self.render_strip(window, cx)
         };

@@ -3,9 +3,9 @@
 
 use gpui_kit::*;
 
-/// The sidebar with its lists, and as a strip.
+/// The sidebar with its lists, and as a strip, which has room for the window's buttons.
 const SIDEBAR: Pixels = px(280.);
-const STRIP: Pixels = px(52.);
+const STRIP: Pixels = px(80.);
 
 /// Narrower, a window has room for one of them.
 const BOTH: Pixels = px(1024.);

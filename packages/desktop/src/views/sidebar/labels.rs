@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::overview::{CheckoutItem, FolderKind, GroupItem, GroupKind, Section, Status};
 
-use super::rows::{GAP, LABEL, UNDER};
+use super::rows::{GAP, LABEL};
 use super::{Ask, Colors, is_focus_shown, opener};
 use crate::store::Store;
 use crate::views::conversation_row::status_mark;
@@ -25,19 +25,19 @@ const PINNED: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2
     <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
     </svg>"#;
 
-pub fn heading(section: Section, cx: &App) -> AnyElement {
-    let color = Colors::of(cx).look.muted;
-    let text =
-        h_flex().h(LABEL).pl(px(36.)).text_size(META).font_weight(FontWeight::SEMIBOLD).text_color(color);
-    div()
+/// Where the titles of the conversations start in the list.
+pub const TITLES: Pixels = px(36.);
+
+pub fn heading(section: Section, cx: &App) -> Stateful<Div> {
+    h_flex()
         .id(section.title())
         .role(Role::Heading)
         .aria_label(section.title())
-        .test_support()
-        .pt(GAP)
-        .pb(UNDER)
-        .child(text.child(section.title()))
-        .into_any_element()
+        .h(LABEL)
+        .text_size(META)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(Colors::of(cx).look.muted)
+        .child(section.title())
 }
 
 /// The icon, the name and the state of a label's place.

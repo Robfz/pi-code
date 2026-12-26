@@ -11,6 +11,7 @@ use pi_code_client::protocol::SidebarPatch;
 use super::super::delete::{asks, asks_nothing};
 use super::super::sessions::{click, has_dialog, rows};
 use super::*;
+use crate::views::HEADER_HEIGHT;
 use crate::views::clock::{AHEAD, now_ms};
 use crate::views::renders::{SIDEBAR, SIDEBAR_ROWS};
 
@@ -97,7 +98,6 @@ fn conversations_are_in_their_groups_and_those_that_run_are_first(cx: &mut TestA
     let (_, cx) = open_listed(harness.api.clone(), cx);
     cx.simulate_resize(size(px(1200.), px(1200.)));
     let expected = [
-        "Active",
         "Plan the release, main · p-1, Idle",
         "Fix the parser, fix-parser · p-1, Idle",
         "p-1",
@@ -112,6 +112,7 @@ fn conversations_are_in_their_groups_and_those_that_run_are_first(cx: &mut TestA
         "Try another cache, gone, Closed",
     ];
     wait(cx, |cx| labels(cx) == expected);
+    assert!(shows(cx, "Active"));
     // Only worktrees can be removed, and nothing starts in one that is gone.
     let has = |cx: &mut VisualTestContext, action: &str| {
         ["main", "docs", "gone"].map(|name| shows(cx, &format!("{action} p-1/{name}")))
@@ -120,6 +121,47 @@ fn conversations_are_in_their_groups_and_those_that_run_are_first(cx: &mut TestA
     assert_eq!(has(cx, "Remove worktree"), [false, true, true]);
     assert!(shows(cx, "Pin p-1") && shows(cx, "New worktree in p-1"));
     assert!(!shows(cx, "New conversation in p-1"));
+}
+
+#[gpui::test]
+fn the_heading_of_what_is_at_the_top_is_beside_the_buttons(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat:16"]);
+    let (store, cx) = open_small(&harness, cx);
+    for conversation in &harness.conversations[..8] {
+        drop(harness.api.prompt(conversation.id(), "fail", &[], None));
+    }
+    run_until(&store, cx, |store| {
+        let overview = store.overview();
+        overview.needs_you.len() == 8 && overview.active.len() == 8
+    });
+    // The headings, those in the list too, that are level with the button.
+    let beside = |cx: &mut VisualTestContext| -> Vec<(String, f32)> {
+        let search = place(cx, "Search").y;
+        cx.update(|window, _| {
+            let headings = window.find_all_by_role(Role::Heading).into_iter();
+            let headings = headings.filter(|heading| heading.bounds().center().y == search);
+            headings.map(|h| (h.label().unwrap().to_owned(), h.bounds().left().into())).collect()
+        })
+    };
+    let is = |heading: &str| vec![(heading.to_owned(), 84.)];
+    assert_eq!(beside(cx), is("Needs you"));
+    assert!(!labels(cx).contains(&"Needs you".to_owned()), "it isn't in the list as well");
+
+    // Eight conversations of 56 px, a heading of 48, and eight more.
+    for (distance, heading) in [(-440., "Needs you"), (-50., "Needs you"), (-10., "Active")] {
+        scroll(cx, distance);
+        assert_eq!(beside(cx), is(heading), "{distance}");
+    }
+    scroll(cx, -5000.);
+    assert_eq!(beside(cx), [], "a group has its label in the list");
+    scroll(cx, 5000.);
+    assert_eq!(beside(cx), is("Needs you"));
+
+    // Without the window's buttons, it is over the titles.
+    cx.update(|window, _| window.toggle_fullscreen());
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    assert_eq!(beside(cx), [("Needs you".to_owned(), 44.)]);
 }
 
 #[gpui::test]
@@ -346,7 +388,7 @@ fn a_click_whose_label_moves_pins_and_starts_nothing(cx: &mut TestAppContext) {
 fn first_in_sight(cx: &mut VisualTestContext) -> (String, Pixels) {
     let row = elements(cx)
         .into_iter()
-        .find(|row| row.role() == Some(Role::ListItem) && row.bounds().top() > px(100.));
+        .find(|row| row.role() == Some(Role::ListItem) && row.bounds().top() >= HEADER_HEIGHT);
     let row = row.expect("a conversation is in sight");
     (row.label().unwrap().to_owned(), row.bounds().top())
 }

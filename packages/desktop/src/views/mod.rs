@@ -36,6 +36,7 @@ mod sidebar;
 pub mod start_screen;
 mod step_line;
 mod syntax;
+pub mod title_bar;
 pub mod tool_line;
 mod transcript;
 pub mod worktree_dialogs;
