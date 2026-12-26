@@ -578,7 +578,10 @@ fn what_is_in_sight_stays_in_place_when_the_tree_changes(cx: &mut TestAppContext
     // Two rows come above those in sight.
     block_on(harness.api.navigate_tree(id, "t0000008", false)).unwrap();
     drop(block_on(harness.api.prompt(id, "Go on", &[], None)));
-    run_until(&store, cx, |store| store.session().unwrap().transcript.entries.len() == 20);
+    // While it runs, a line above the rows says so.
+    let is_done =
+        |store: &Store| store.session().unwrap().transcript.entries.len() == 20 && !is_running(store);
+    run_until(&store, cx, is_done);
     assert_eq!(place(cx), before);
     assert_eq!(selected(cx), "Measured: parsing takes 40 ms.");
 }
