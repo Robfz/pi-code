@@ -27,6 +27,7 @@ struct Log {
     requests: Mutex<Vec<String>>,
     holds: Mutex<Option<&'static str>>,
     fails: Mutex<Option<&'static str>>,
+    unchanged: AtomicUsize,
 }
 
 pub struct Proxy {
@@ -103,6 +104,11 @@ impl Proxy {
         *self.log.fails.lock().unwrap() = text;
     }
 
+    /// How many answers were that what the client has is still the same.
+    pub fn unchanged(&self) -> usize {
+        self.log.unchanged.load(Ordering::Relaxed)
+    }
+
     /// Whether the event stream is held up, after the text it was last set to if that was let through before.
     pub fn is_stalled(&self) -> bool {
         self.log.is_stalled.load(Ordering::Relaxed)
@@ -173,7 +179,10 @@ fn pass_on(mut client: TcpStream, address: &str, server: &str, log: &Log) {
     if is_stream {
         let _ = pass_on_events(server_side, &client, log);
     } else {
-        let _ = io::copy(&mut server_side, &mut client);
+        let mut answer = BufReader::new(server_side);
+        let is_unchanged = |start: &[u8]| start.starts_with(b"HTTP/1.1 304");
+        log.unchanged.fetch_add(answer.fill_buf().is_ok_and(is_unchanged).into(), Ordering::Relaxed);
+        let _ = io::copy(&mut answer, &mut client);
     }
     let _ = client.shutdown(Shutdown::Both);
 }

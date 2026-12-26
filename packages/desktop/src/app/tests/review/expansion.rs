@@ -120,10 +120,10 @@ fn what_is_shown_stays_until_the_patch_is_another_one(cx: &mut TestAppContext) {
     go_to(cx, NAME);
     click_first(cx, BELOW);
     wait(cx, |cx| has_line(cx, PARSER, 9));
-    edit(&harness, "data/words.ts", |text| text.replace(" // changed", ""));
+    edit(&harness, "data/words.ts", |text| text.replace("word 20 of", "another 20 of"));
     std::fs::write(format!("{}/another.txt", harness.conversations[0].cwd), "One line\n").unwrap();
     refresh(cx);
-    wait(cx, |cx| has_line(cx, "another.txt", 1) || shows(cx, "Review, 9 changed files"));
+    wait(cx, |cx| shows(cx, "Review, 10 changed files"));
     assert!(has_line(cx, PARSER, 9));
 
     let place = number(cx, PARSER, Side::New, 8);

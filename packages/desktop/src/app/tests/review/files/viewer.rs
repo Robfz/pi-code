@@ -154,10 +154,11 @@ fn what_is_read_stays_in_place_when_the_file_changes(cx: &mut TestAppContext) {
     let place = number(cx, WORDS_VIEW, Side::New, 1605);
 
     // Unchanged, it isn't laid out again. The store says that it may have changed after every run.
-    let (wrapped, read_before) = (WRAPPED.get(), reads(&proxy));
+    let (wrapped, read_before, unchanged) = (WRAPPED.get(), reads(&proxy), proxy.unchanged());
     send_prompt(&store, cx, id);
     wait(cx, |_| reads(&proxy) > read_before);
     settle(cx);
+    assert!(proxy.unchanged() > unchanged);
     assert_eq!((WRAPPED.get(), number(cx, WORDS_VIEW, Side::New, 1605)), (wrapped, place));
 
     // With lines before it and changes on both sides, it is another line in the same place.

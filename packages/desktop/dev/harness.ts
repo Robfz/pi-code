@@ -45,6 +45,8 @@ interface Conversation {
   prompt: string | null;
   /** Of `review`: what GitHub says of its pull requests, a file with a list of `Pr` (`dev/review-repo.ts`). */
   prs: string | null;
+  /** The empty folder that is the home of git. */
+  home: string;
 }
 
 const GENERATED: Record<FixtureKind, true> = {
@@ -73,6 +75,19 @@ function makeRoot(): string {
   shim(join(bin, "gh"), `exec "${process.execPath}" "${gh}" "${join(root, "prs")}" "$@"`);
   shim(join(bin, "trash"), 'exec rm -f -- "$@"');
   return root;
+}
+
+/**
+ * The home of every git started here and by the server: an empty folder. In the developer's, git would find
+ * which files to ignore and how to compare them (`~/.config/git/ignore` and `attributes`), whatever
+ * `GIT_CONFIG_GLOBAL` says.
+ */
+function makeHome(root: string): string {
+  const home = join(root, "empty-home");
+  mkdirSync(home);
+  process.env.HOME = home;
+  process.env.XDG_CONFIG_HOME = home;
+  return home;
 }
 
 /** The first prompt in a recording. */
@@ -129,7 +144,7 @@ async function createConversation(app: App, server: Server, spec: string): Promi
   if (fixture === "past-session") {
     const { cwd, sessionFile, prompt } = app.seedSession();
     await waitListed(server, sessionFile);
-    return { id: null, fixture, cwd, sessionFile, prompt, prs: null };
+    return { id: null, fixture, cwd, sessionFile, prompt, prs: null, home };
   }
   let project: Project;
   let prompt: string | null;
@@ -148,7 +163,7 @@ async function createConversation(app: App, server: Server, spec: string): Promi
   const conversation = { ...project, id: agent.id };
   await waitReady(app, conversation);
   const { sessionFile = project.sessionFile } = (await app.snapshot(conversation)).agent;
-  return { id: agent.id, fixture, cwd, sessionFile, prompt, prs };
+  return { id: agent.id, fixture, cwd, sessionFile, prompt, prs, home };
 }
 
 // A request can go out on a kept connection as the server closes it. Nothing read it then.
@@ -161,6 +176,7 @@ globalThis.fetch = (...request) =>
   });
 
 const root = makeRoot();
+const home = makeHome(root);
 process.env.E2E_ROOT = root;
 const starting = startServer(join(root, "server"));
 

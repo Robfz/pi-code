@@ -31,6 +31,8 @@ pub struct Conversation {
     pub prompt: Option<String>,
     /// Of a `review` fixture: the file with what GitHub says of its pull requests.
     prs: Option<String>,
+    /// An empty folder, where git finds nothing of the developer's.
+    home: String,
 }
 
 impl Conversation {
@@ -49,6 +51,7 @@ impl Conversation {
             git.env_remove(name);
         }
         git.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+        git.env("HOME", &self.home).env("XDG_CONFIG_HOME", &self.home);
         git.args(["-c", "user.name=dev", "-c", "user.email=dev@example.com"]).args(args);
         printed(git.current_dir(&self.cwd))
     }

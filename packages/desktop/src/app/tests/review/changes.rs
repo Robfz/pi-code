@@ -7,6 +7,21 @@ use super::*;
 use crate::store::ReviewStale;
 use crate::views::renders::WRAPPED;
 
+/// Opens the Changes tab of the first conversation behind a proxy.
+fn open_changes<'a>(
+    harness: &Harness,
+    proxy: &Proxy,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Store>, &'a mut VisualTestContext) {
+    let id = harness.conversations[0].id();
+    harness.wait_for(id, |s| s.git_status.status().is_some());
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    select(&store, cx, id);
+    open_pane(&store, cx, Tab::Changes);
+    (store, cx)
+}
+
 /// Adds a file to the folder of a conversation.
 fn add_file(harness: &Harness, conversation: usize) {
     let folder = &harness.conversations[conversation].cwd;
@@ -42,6 +57,8 @@ fn the_diff_is_read_again_whenever_git_was_while_the_pane_is_open(cx: &mut TestA
     stale.set(false);
     let before = diffs();
     add_file(&harness, 1);
+    // No other one comes after the first.
+    proxy.stall_after(Some("\"git_status\""));
     send_prompt(&store, cx, other);
     run_until(&store, cx, |_| stale.get());
     assert_eq!(diffs(), before, "the pane is closed");
@@ -115,11 +132,7 @@ fn another_mode_starts_over_and_drops_what_was_on_its_way(cx: &mut TestAppContex
     let harness = Harness::start(&["review"]);
     let proxy = Proxy::new(&harness);
     let id = harness.conversations[0].id();
-    harness.wait_for(id, |s| s.git_status.status().is_some());
-    let (store, cx) = open_window_on(proxy.api.clone(), cx);
-    cx.simulate_resize(size(px(1200.), px(800.)));
-    select(&store, cx, id);
-    open_pane(&store, cx, Tab::Changes);
+    let (store, cx) = open_changes(&harness, &proxy, cx);
 
     // An answer for the mode left isn't shown.
     proxy.hold(Some("/git/diff?base=main"));
@@ -158,14 +171,29 @@ fn another_mode_starts_over_and_drops_what_was_on_its_way(cx: &mut TestAppContex
 }
 
 #[gpui::test]
-fn a_diff_that_is_the_same_draws_nothing_new(cx: &mut TestAppContext) {
+fn a_diff_that_is_the_same_is_neither_sent_nor_drawn_again(cx: &mut TestAppContext) {
     let harness = Harness::start(&["review"]);
-    let (_, cx) = open_review(&harness, Tab::Changes, cx);
+    let proxy = Proxy::new(&harness);
+    let (_, cx) = open_changes(&harness, &proxy, cx);
     go_to(cx, "Modified data/words.ts");
     let wrapped = WRAPPED.get();
     let place = number(cx, "data/words.ts", Side::New, 8);
-    refresh(cx);
-    assert_eq!((WRAPPED.get(), number(cx, "data/words.ts", Side::New, 8)), (wrapped, place));
+    for _ in 0..2 {
+        let unchanged = proxy.unchanged();
+        refresh(cx);
+        assert!(proxy.unchanged() > unchanged);
+        assert_eq!((WRAPPED.get(), number(cx, "data/words.ts", Side::New, 8)), (wrapped, place));
+    }
+    // What stands for one diff doesn't for another.
+    scroll_pane(cx, -1e6);
+    click_label(cx, "Branch");
+    wait(cx, |cx| shows(cx, "Go to Added src/tokens.ts"));
+    settle(cx);
+    let unchanged = proxy.unchanged();
+    click_label(cx, "Uncommitted");
+    settle(cx);
+    assert!(shows(cx, "Go to Modified data/words.ts"));
+    assert_eq!(proxy.unchanged(), unchanged);
 }
 
 #[gpui::test]
@@ -173,12 +201,7 @@ fn a_fetch_brings_new_branches_or_says_why_it_cannot(cx: &mut TestAppContext) {
     let harness = Harness::start(&["review"]);
     let conversation = &harness.conversations[0];
     let proxy = Proxy::new(&harness);
-    let id = conversation.id();
-    harness.wait_for(id, |s| s.git_status.status().is_some());
-    let (store, cx) = open_window_on(proxy.api.clone(), cx);
-    cx.simulate_resize(size(px(1200.), px(800.)));
-    select(&store, cx, id);
-    open_pane(&store, cx, Tab::Changes);
+    let (_, cx) = open_changes(&harness, &proxy, cx);
     click_label(cx, "Branch");
     wait(cx, |cx| shows(cx, "Go to Added src/tokens.ts"));
 
@@ -291,7 +314,10 @@ fn a_clean_tree_leads_to_what_the_branch_changed(cx: &mut TestAppContext) {
     let (_, cx) = open_review(&harness, Tab::Changes, cx);
     assert!(shows(cx, "No changes"));
     wait(cx, |cx| shows(cx, "Compare with main"));
-    assert!(shows(cx, "Review, 0 changed files") || shows(cx, "Review"));
+    // No file is counted. What git said last can be of before.
+    let counted =
+        cx.update(|window, _| window.find("review-toggle").label().unwrap().contains("changed file"));
+    assert!(!counted);
     click_label(cx, "Compare with main");
     wait(cx, |cx| shows(cx, "Go to Added src/tokens.ts"));
 
@@ -325,12 +351,7 @@ fn a_conversation_opened_again_has_its_mode(cx: &mut TestAppContext) {
 fn a_diff_that_cannot_be_read_again_stays_as_it_was(cx: &mut TestAppContext) {
     let harness = Harness::start(&["review"]);
     let proxy = Proxy::new(&harness);
-    let id = harness.conversations[0].id();
-    harness.wait_for(id, |s| s.git_status.status().is_some());
-    let (store, cx) = open_window_on(proxy.api.clone(), cx);
-    cx.simulate_resize(size(px(1200.), px(800.)));
-    select(&store, cx, id);
-    open_pane(&store, cx, Tab::Changes);
+    let (_, cx) = open_changes(&harness, &proxy, cx);
     go_to(cx, "Modified data/words.ts");
     scroll_pane(cx, 60.);
     let (place, wrapped) = (number(cx, "data/words.ts", Side::New, 8), WRAPPED.get());
