@@ -214,6 +214,7 @@ Limits:
 - A held Enter breaks one line in the dialogs' texts of several lines; ⇧Enter goes on.
 - With an input method, a key pressed before the pill is drawn, a frame after ⌘K, can still go to the method.
 - The pill lies over the composer's Send button while it shows.
+- The palette finds titles and names of folders, not paths or what was said.
 
 ### N4 — Tree (done)
 - The Tree tab, `/tree` and Session tree in the menu; Go here, with a summary of the branch that is left if asked for; Fork from here; branches that collapse; the arrow keys. A fork leaves the user where they went meanwhile, with its text in the draft of the conversation forked.
