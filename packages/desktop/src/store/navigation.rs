@@ -14,6 +14,10 @@ use super::{OverviewChanged, Store};
 /// Something that the user asked for in a list failed, for this reason.
 pub struct Failed(pub String);
 
+/// A new conversation, of this agent, was started here and is on screen: neither one that was there already, nor
+/// one that the user left before it came.
+pub struct Started(pub String);
+
 /// The conversation that was on screen when its agent went: closed by another client, by the server or with
 /// its worktree.
 #[derive(Clone, Debug, PartialEq)]
@@ -276,6 +280,7 @@ impl Store {
         request: Pending<AgentInfo>,
         cx: &mut Context<Self>,
     ) -> Pending<()> {
+        let is_new = opening.key.is_none();
         let resumes = |closed: &&Closed| opening.key.is_some() && opening.key == closed.session_file;
         self.reopening = self.closed.as_ref().filter(resumes).map(|closed| closed.agent.clone());
         self.opening = Some(opening);
@@ -289,17 +294,26 @@ impl Store {
             }
             this.overview_changed(cx);
             cx.notify();
-            this.show_new(result, selections, cx);
+            this.show_opened(result, is_new, selections, cx);
         })
     }
 
     /// Shows the conversation that a request opened, unless the user went to another since there were this many
     /// `selections`.
-    fn show_new(&mut self, result: &Result<AgentInfo, ApiError>, selections: u64, cx: &mut Context<Self>) {
+    fn show_opened(
+        &mut self,
+        result: &Result<AgentInfo, ApiError>,
+        is_new: bool,
+        selections: u64,
+        cx: &mut Context<Self>,
+    ) {
         if let Ok(agent) = result
             && self.selections == selections
         {
             self.select(agent.id.clone(), cx);
+            if is_new {
+                cx.emit(Started(agent.id.clone()));
+            }
         }
     }
 
@@ -516,6 +530,6 @@ impl Store {
     ) -> Pending<()> {
         let request = self.api.create_worktree(repo, name, branch);
         let selections = self.selections;
-        self.settle(request, cx, move |this, result, cx| this.show_new(result, selections, cx))
+        self.settle(request, cx, move |this, result, cx| this.show_opened(result, true, selections, cx))
     }
 }

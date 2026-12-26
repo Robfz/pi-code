@@ -49,6 +49,7 @@ mod selection;
 mod session;
 mod sessions;
 mod sidebar;
+mod starting;
 mod subagents;
 mod transcript;
 mod tree;

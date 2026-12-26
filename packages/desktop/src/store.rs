@@ -23,7 +23,7 @@ use crate::conversation::Conversation;
 use crate::drafts::Drafts;
 use crate::review::Review;
 use navigation::Ending;
-pub use navigation::{Closed, DeleteTarget, Failed};
+pub use navigation::{Closed, DeleteTarget, Failed, Started};
 use sidebar::SidebarState;
 
 /// Updates are applied at most this often: each draws the window, and text that streams at 30 frames
@@ -69,6 +69,7 @@ impl EventEmitter<OverviewChanged> for Store {}
 impl EventEmitter<Switched> for Store {}
 impl EventEmitter<TranscriptChanged> for Store {}
 impl EventEmitter<Failed> for Store {}
+impl EventEmitter<Started> for Store {}
 impl EventEmitter<PrsChanged> for Store {}
 impl EventEmitter<ReviewStale> for Store {}
 

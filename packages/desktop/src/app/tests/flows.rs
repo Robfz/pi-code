@@ -176,18 +176,16 @@ fn a_draft_goes_with_its_agent(cx: &mut TestAppContext) {
     click(cx, "Walk me through p-2, Closed");
     run_until(&store, cx, is_past_open);
     let closed = store.read_with(cx, |store, _| store.session().unwrap().agent.id.clone());
-    type_text(cx, "dropped");
-    assert_eq!(draft_text(&store, cx), "dropped");
+    type_text(cx, "unsent");
+    assert_eq!(draft_text(&store, cx), "unsent");
 
-    // Closed by another client, then resumed: another agent, without the draft.
+    // Closed by another client on screen, then resumed: another agent, which gets the draft.
     drop(harness.api.close_agent(&closed));
     run_until(&store, cx, |store| store.conversation.is_none());
     click(cx, "Walk me through p-2, Closed");
     run_until(&store, cx, is_past_open);
-    assert_eq!(draft_text(&store, cx), "");
-    // Opening it brought a new list of agents, without the closed one.
-    run_until(&store, cx, |store| store.agents.len() == 2);
-    wait(cx, |cx| store.read_with(cx, |store, cx| store.drafts.read(cx).get(&closed).is_none()));
+    assert_eq!(draft_text(&store, cx), "unsent");
+    assert!(store.read_with(cx, |store, cx| store.drafts.read(cx).get(&closed).is_none()));
 
     select(&store, cx, kept);
     assert_eq!(draft_text(&store, cx), "kept");

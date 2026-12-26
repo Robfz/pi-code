@@ -9,7 +9,7 @@ use pi_code_client::protocol::SidebarPatch;
 use super::delete::{asks, asks_nothing, can_confirm, click_confirm, confirm};
 use super::proxy::Proxy;
 use super::session::{record_notifications, was_notified};
-use super::sessions::{click, has_dialog};
+use super::sessions::{click, has_dialog, in_dialogs};
 use super::*;
 use crate::views::{TYPING_PAUSE, worktree_dialogs};
 
@@ -295,12 +295,10 @@ fn open_new(store: &Entity<Store>, cx: &mut VisualTestContext, repo: &str) {
 
 /// What a field has, and what it says without it.
 fn field(cx: &mut VisualTestContext, label: &str) -> (String, String) {
-    cx.update(|window, cx| {
-        window.render_frame(cx);
-        let field = window.find_by_label(label);
-        let text = |text: Option<&str>| text.unwrap_or_default().to_owned();
-        (text(field.value()), text(field.placeholder()))
-    })
+    cx.update(|window, cx| window.render_frame(cx));
+    let field = in_dialogs(cx, label).pop().unwrap();
+    let text = |text: Option<&str>| text.unwrap_or_default().to_owned();
+    (text(field.value()), text(field.placeholder()))
 }
 
 /// The label of the button that makes it, and whether it is off.
@@ -368,12 +366,6 @@ fn a_worktree_is_made_and_its_conversation_shown(cx: &mut TestAppContext) {
     let expected = [sent("docs", ""), sent("docs-2", ",\"branch\":\"qa/docs\"")];
     assert_eq!(proxy.requests("POST /api/worktrees"), expected);
     assert!(branches(&harness).contains(&"qa/docs".to_owned()) && exists(&made));
-    assert!(
-        !store.read_with(cx, |store, cx| {
-            store.review.read(cx).of(&store.open_agent().unwrap().id).pane_open
-        })
-    );
-
     // Empty the next time.
     open_new(&store, cx, repo);
     assert_eq!((field(cx, "Name").0, field(cx, "Branch").0), (String::new(), String::new()));

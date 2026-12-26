@@ -14,7 +14,7 @@ use crate::conversation::{Conversation, Question};
 use crate::notifier::Notifier;
 use crate::place::Place;
 use crate::review::OpenFailed;
-use crate::store::{Failed, Store};
+use crate::store::{Failed, Started, Store};
 use crate::views::panels::{Panels, is_narrow};
 use crate::views::{
     Dock, HEADER_HEIGHT, Header, JumpToEnd, Keyboard, Notices, ReviewPane, Sidebar, Transcript, closed,
@@ -98,6 +98,14 @@ impl PiCode {
         cx.observe(&review, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&store, window, |_, _, Failed(error), window, cx| {
             show_error(error, window, cx);
+        })
+        .detach();
+        // One that is new comes with its review, where there is room for both. The focus stays in the composer.
+        cx.subscribe_in(&store, window, |this, _, Started(agent), window, cx| {
+            if !is_narrow(window) {
+                let review = this.store.read(cx).review.clone();
+                review.update(cx, |review, cx| review.open_pane(agent, None, cx));
+            }
         })
         .detach();
         cx.observe_window_bounds(window, |this, window, cx| this.show_question(window, cx)).detach();
