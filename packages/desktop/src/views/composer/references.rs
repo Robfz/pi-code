@@ -15,6 +15,9 @@ use crate::visible::visible;
 /// References after these stay text: the input lays all of its units out at every keystroke, and a pasted
 /// log can have thousands.
 const MAX_UNITS: usize = 100;
+/// So do those after which their places add up to more than this, in bytes. For each unit the input reads the
+/// text from its start, which takes up to 10 ms for all of this.
+const MAX_READ: usize = 2 << 20;
 
 /// Makes units of the references in the text. One that the caret or an end of a selection is in stays text
 /// until they are out of it, and while an input method composes nothing changes: the input refuses both.
@@ -28,19 +31,39 @@ pub fn mark(input: &mut TextareaState, cx: &mut Context<TextareaState>) {
         let ends = selections.iter().flat_map(|(selection, _)| [selection.start, selection.end]);
         ends.into_iter().any(|at| range.start < at && at < range.end)
     };
+    let mut read = 0;
+    let is_near = |range: &Range<usize>| {
+        read += range.end;
+        read <= MAX_READ
+    };
     let refs = find_refs(&text).into_iter().map(|(range, _)| range);
-    let refs: Vec<_> = refs.filter(|range| !is_cut(range)).take(MAX_UNITS).collect();
+    let refs = refs.filter(|range| !is_cut(range)).take(MAX_UNITS).take_while(is_near);
+    let refs: Vec<_> = refs.filter(|range| can_be_unit(&text, range)).collect();
     if input.tokens().iter().map(|unit| unit.range()).eq(refs.iter().cloned()) {
         return;
     }
-    let content = refs.into_iter().fold(InputContent::new(text), |content, range| {
-        let text = SharedString::from(content.text()[range.clone()].to_owned());
-        let unit = InlineToken::new(text.clone(), text.clone()).with_label(visible(text));
-        // One with a tab in its path, or an accent on its last digit, can't be a unit.
-        content.clone().with_token(range, unit).unwrap_or(content)
+    let content = refs.into_iter().try_fold(InputContent::new(text.clone()), |content, range| {
+        let unit = unit(&text[range.clone()]);
+        content.with_token(range, unit)
     });
-    // It takes all that `mark` lets through, and what it refuses stays text.
-    let _ = input.set_tokens(content, cx);
+    // It takes all that is left.
+    if let Ok(content) = content {
+        let _ = input.set_tokens(content, cx);
+    }
+}
+
+fn unit(text: &str) -> InlineToken {
+    let text = SharedString::from(text.to_owned());
+    InlineToken::new(text.clone(), text.clone()).with_label(visible(text))
+}
+
+/// Whether the input takes the reference as a unit. It refuses one with a tab in its path, or an accent on its
+/// last digit, which the characters beside it tell.
+fn can_be_unit(text: &str, range: &Range<usize>) -> bool {
+    let before = text[..range.start].chars().next_back().map_or(0, char::len_utf8);
+    let after = text[range.end..].chars().next().map_or(0, char::len_utf8);
+    let around = text[range.start - before..range.end + after].to_owned();
+    InputContent::new(around).with_token(before..before + range.len(), unit(&text[range.clone()])).is_ok()
 }
 
 /// Room for the space after a reference that fills its row, which else would start the next one.
@@ -63,14 +86,14 @@ pub fn render(unit: &InlineTokenContext, window: &mut Window, cx: &mut App) -> i
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::component::input::{Textarea, TextareaState};
+    use gpui_kit::component::input::{InputContent, Textarea, TextareaState};
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{
         AppContext as _, ClipboardItem, Context, Entity, EntityInputHandler as _, IntoElement,
         ParentElement as _, Render, Styled as _, TestAppContext, VisualTestContext, Window, div, px,
     };
 
-    use super::{MAX_UNITS, mark, render};
+    use super::{MAX_READ, MAX_UNITS, can_be_unit, mark, render, unit};
     use pi_code_client::refs::find_refs;
 
     struct Input(Entity<TextareaState>);
@@ -239,6 +262,12 @@ mod tests {
         let many = "#1 ".repeat(MAX_UNITS + 50) + "|";
         set(&input, cx, &many);
         assert_eq!(input.read_with(cx, |input, _| input.tokens().len()), MAX_UNITS);
+        let far = format!("#1 {}#2 #3 #4|", " ".repeat(MAX_READ / 2 - 10));
+        set(&input, cx, &far);
+        let units = input.read_with(cx, |input, _| {
+            input.tokens().iter().map(|unit| unit.token().text().clone()).collect::<Vec<_>>()
+        });
+        assert_eq!(units, ["#1", "#2", "#3"], "the last one is read from too far");
         // Each caret counts.
         set(&input, cx, "@a.ts:1 #12|");
         input.update(cx, |input, cx| {
@@ -318,5 +347,41 @@ mod tests {
             }
             assert_eq!(input.read_with(cx, |input, _| input.value()), ends[0], "round {round}");
         }
+    }
+
+    #[test]
+    fn what_can_be_a_unit_shows_in_the_characters_beside_it() {
+        const PIECES: [&str; 14] = [
+            "@a.ts:1",
+            "#1",
+            " ",
+            "\n",
+            "\r",
+            "\u{301}",
+            "\u{200d}",
+            "\u{600}",
+            "\u{93f}",
+            "\u{fe0f}",
+            "👩",
+            "🇪",
+            "@\"a\tb\":3",
+            "@\"a\u{2028}b\":3",
+        ];
+        let mut seed = 9_u64;
+        let mut random = |below: usize| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize % below
+        };
+        let mut seen = [0, 0];
+        for _ in 0..5_000 {
+            let text: String = (0..random(8)).map(|_| PIECES[random(PIECES.len())]).collect();
+            for (range, _) in find_refs(&text) {
+                let whole =
+                    InputContent::new(text.clone()).with_token(range.clone(), unit(&text[range.clone()]));
+                assert_eq!(can_be_unit(&text, &range), whole.is_ok(), "{text:?} {range:?}");
+                seen[usize::from(whole.is_ok())] += 1;
+            }
+        }
+        assert!(seen.iter().all(|seen| *seen > 500), "{seen:?}");
     }
 }
