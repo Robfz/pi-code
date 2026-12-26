@@ -43,17 +43,21 @@ pub fn mark(input: &mut TextareaState, cx: &mut Context<TextareaState>) {
     let _ = input.set_tokens(content, cx);
 }
 
+/// Room for the space after a reference that fills its row, which else would start the next one.
+const SPACE: Pixels = px(6.);
+
 /// A reference as the text around it, but for its colour. One that is wider than the composer loses its
 /// start.
-pub fn render(unit: &InlineTokenContext, _: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
+pub fn render(unit: &InlineTokenContext, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
     let look = Look::of(cx);
     div()
-        .max_w(unit.available_width())
+        .max_w(unit.available_width() - SPACE)
         .truncate()
         .text_ellipsis_start()
         .cursor_text()
         .text_color(look.link)
-        .when(unit.is_selected(), |unit| unit.bg(look.selection))
+        // The input shows no selection either while the window isn't active.
+        .when(unit.is_selected() && window.is_window_active(), |unit| unit.bg(look.selection))
         .child(unit.token().label().clone())
 }
 

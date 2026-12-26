@@ -356,16 +356,16 @@ impl ReviewPane {
         let strip = Tabs::new("review-tabs")
             .flex()
             .gap_0p5()
-            .max_w_full()
-            .p_1()
-            .rounded_full()
-            .bg(look.chip)
+            .min_w_0()
+            .py_1()
             .overflow_x_scroll()
             .track_scroll(&self.strip)
             .children(tabs);
         // A tab that the arrow keys lead to comes into sight.
         let strip =
             Scrollbar::bind_scroll_parent(strip, Rc::new(self.strip.clone()), ScrollbarAxis::Horizontal);
+        // What scrolls is cut off at a straight edge, so that is where the round one ends.
+        let strip = h_flex().max_w_full().px_1().rounded_full().bg(look.chip).child(strip);
         let refresh = Button::new("refresh-review")
             .ghost()
             .small()
