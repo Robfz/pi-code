@@ -126,10 +126,15 @@ impl ReviewState {
     }
 }
 
-/// The pull requests that a message names, as it was typed: without attached files, and of a skill's
-/// command only what follows its name.
+/// A message that names more pull requests has none of them opened: a pasted backtrace or changelog can name
+/// hundreds, and each is a tab and a call of gh.
+const MAX_NAMED: usize = 10;
+
+/// The pull requests to open for a message, as it was typed: those it names, without attached files, and of a
+/// skill's command only what follows its name.
 pub fn prs_named(typed: &str) -> Vec<u32> {
-    pr_ref_numbers(split_skill_command(typed).map_or(typed, |(_, args)| args))
+    let numbers = pr_ref_numbers(split_skill_command(typed).map_or(typed, |(_, args)| args));
+    if numbers.len() > MAX_NAMED { Vec::new() } else { numbers }
 }
 
 /// A part of a conversation's review.
@@ -437,6 +442,13 @@ mod tests {
         assert_eq!(prs_named("/skill:review-#3 check #4"), [4]);
         assert!(prs_named("/skill:review-#3").is_empty());
         assert_eq!(prs_named("/commit #5"), [5]);
+    }
+
+    #[test]
+    fn a_message_that_names_many_pull_requests_opens_none() {
+        let frames = |count| (1..=count).map(|ix| format!("#{ix} main at a.c:3\n")).collect::<String>();
+        assert_eq!(prs_named(&frames(10).repeat(2)).len(), 10);
+        assert!(prs_named(&frames(11)).is_empty());
     }
 
     #[gpui::test]

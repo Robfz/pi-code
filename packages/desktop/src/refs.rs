@@ -2,6 +2,7 @@
 //! (`#12`). A port of `packages/protocol`'s `code-refs.ts` and `pr-refs.ts`, and of the web's
 //! `lib/refs.ts`. Ranges are in bytes.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 /// GitHub numbers issues and pull requests with 32-bit integers.
@@ -50,15 +51,12 @@ pub fn find_refs(text: &str) -> Vec<(Range<usize>, Ref)> {
 
 /// The numbers of the pull requests that `text` names, each once, in order.
 pub fn pr_ref_numbers(text: &str) -> Vec<u32> {
-    let mut numbers = Vec::new();
-    for (_, reference) in find_refs(text) {
-        if let Ref::Pr(number) = reference
-            && !numbers.contains(&number)
-        {
-            numbers.push(number);
-        }
-    }
-    numbers
+    let numbers = find_refs(text).into_iter().filter_map(|(_, reference)| match reference {
+        Ref::Pr(number) => Some(number),
+        Ref::Lines(_) => None,
+    });
+    let mut known = HashSet::new();
+    numbers.filter(|number| known.insert(*number)).collect()
 }
 
 /// The text that refers to the lines, or None for a path that can't be written: an empty one, or with a
@@ -322,6 +320,8 @@ mod tests {
     fn a_text_names_each_pull_request_once() {
         assert_eq!(pr_ref_numbers("Compare #8 with #7, @x/#2.ts:1, then #8"), [8, 7]);
         assert!(pr_ref_numbers("no refs here").is_empty());
+        let many: String = (1..=200_000).chain(1..=200_000).map(|number| format!("#{number} ")).collect();
+        assert!(pr_ref_numbers(&many).into_iter().eq(1..=200_000));
     }
 
     #[test]
