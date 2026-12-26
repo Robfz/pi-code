@@ -3,6 +3,8 @@
 use futures_lite::future::block_on;
 use gpui_kit::{ListOffset, ListState};
 
+use pi_code_client::api::DialogAnswer;
+
 use super::*;
 use crate::app::tests::dialogs::dialog;
 use crate::app::tests::recording::Recording;
@@ -97,6 +99,24 @@ fn a_question_comes_in_front_of_the_pane_in_a_narrow_window(cx: &mut TestAppCont
     cx.simulate_resize(size(px(800.), px(600.)));
     cx.run_until_parked();
     assert!(!is_open(&store, cx), "it would be hidden");
+}
+
+#[gpui::test]
+fn each_question_comes_in_front_of_the_pane_in_a_narrow_window(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review:dev/dialogs.jsonl"]);
+    let conversation = &harness.conversations[0];
+    let (store, cx) = open_review(&harness, Tab::Changes, cx);
+    cx.simulate_resize(size(px(800.), px(600.)));
+    drop(harness.api.prompt(conversation.id(), conversation.prompt(), &[], None));
+    let waiting = harness.wait_for(conversation.id(), |s| s.live.dialogs.len() == 4).live.dialogs;
+    dialog(cx, "Which environment?");
+    open_pane(&store, cx, Tab::Changes);
+    // The one that is looked into is answered elsewhere, and the next one comes up.
+    let answer =
+        harness.api.answer_dialog(conversation.id(), waiting[0].id().unwrap(), DialogAnswer::Cancelled);
+    block_on(answer).unwrap();
+    dialog(cx, "Run the migrations?");
+    assert!(!is_open(&store, cx));
 }
 
 #[gpui::test]

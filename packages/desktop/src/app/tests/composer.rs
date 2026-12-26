@@ -532,3 +532,20 @@ fn in_a_narrow_window_a_sent_message_leaves_the_conversation_in_sight(cx: &mut T
     // The pane opens on it.
     assert_eq!(review(&store, cx).tab, Tab::Pr(7));
 }
+
+#[gpui::test]
+fn a_pane_opened_while_a_message_is_sent_stays_open_in_a_narrow_window(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review:dev/composer.jsonl"]);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    cx.simulate_resize(size(px(900.), px(700.)));
+    select(&store, cx, harness.conversations[0].id());
+    proxy.hold(Some("\"type\":\"prompt\""));
+    type_text(cx, "See #7");
+    press(cx, "enter");
+    store.update(cx, |store, cx| store.open_changes(cx));
+    proxy.hold(None);
+    run_until(&store, cx, |store| prs(store) == [7]);
+    wait(cx, |cx| review(&store, cx).opening.is_empty());
+    assert_eq!(tab(&store, cx), Some(Tab::Changes));
+}

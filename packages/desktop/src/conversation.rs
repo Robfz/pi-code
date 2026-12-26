@@ -95,6 +95,15 @@ struct LivePayload {
     payload: Arc<ToolPayload>,
 }
 
+/// What a conversation asks the user.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Question {
+    /// Whether to trust the project.
+    Trust,
+    /// What an extension's dialog with this id says.
+    Dialog(Option<String>),
+}
+
 impl Conversation {
     pub fn new(agent_id: String) -> Self {
         let list = ListState::new(0, ListAlignment::Top, px(400.));
@@ -196,11 +205,17 @@ impl Conversation {
         self.answered.insert(id);
     }
 
-    /// Whether a dialog or the trust prompt waits for the user. Nothing else in the conversation
-    /// takes input meanwhile.
+    /// What waits for the user, if anything does. Nothing else in the conversation takes input meanwhile.
+    pub fn question(&self) -> Option<Question> {
+        let agent = &self.session.as_ref()?.agent;
+        if agent.status == "awaiting_trust" {
+            return Some(Question::Trust);
+        }
+        self.waiting_dialogs().next().map(|dialog| Question::Dialog(dialog.id().map(str::to_owned)))
+    }
+
     pub fn is_asking(&self) -> bool {
-        let agent = self.session.as_ref().map(|session| &session.agent);
-        agent.is_some_and(|agent| agent.status == "awaiting_trust") || self.waiting_dialogs().next().is_some()
+        self.question().is_some()
     }
 
     /// Whether there is nothing to show yet: no row, and no run about to add one.

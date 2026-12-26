@@ -198,7 +198,7 @@ fn the_pull_requests_of_a_sent_message_open_in_turn(cx: &mut TestAppContext) {
     let send = |cx: &mut VisualTestContext, numbers: &[u32]| {
         store.update(cx, |store, cx| {
             let session = store.session_file(id).map(str::to_owned);
-            store.open_sent_prs(id.to_owned(), session, numbers.to_vec(), cx);
+            store.open_sent_prs(id.to_owned(), session, numbers.to_vec(), true, cx);
         });
     };
 
@@ -243,7 +243,7 @@ fn opening_ends_when_the_agent_moves_to_another_session(cx: &mut TestAppContext)
     select(&store, cx, id);
     let session = store.read_with(cx, |store, _| store.session_file(id).map(str::to_owned));
     proxy.hold(Some("\"number\":7"));
-    store.update(cx, |store, cx| store.open_sent_prs(id.to_owned(), session.clone(), vec![7, 9], cx));
+    store.update(cx, |store, cx| store.open_sent_prs(id.to_owned(), session.clone(), vec![7, 9], true, cx));
 
     let messages = block_on(harness.api.fork_messages(id)).unwrap();
     block_on(harness.api.fork(id, &messages.last().unwrap().entry_id)).unwrap();

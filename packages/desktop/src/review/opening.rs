@@ -77,8 +77,8 @@ impl Store {
     /// Opens the pull requests that a message names (`prs_named`), once the server has the message. It was
     /// sent to the agent's session `session`.
     ///
-    /// The pane shows the last one at once, or if it can't be opened the last one that was. They are
-    /// opened in turn, those already open too. Nothing tells of a failure, as the message says what it
+    /// The pane shows the last one at once, or if it can't be opened the last one that was. Unless `shows_pane`
+    /// is set it isn't opened for that, and one that is open stays on its tab. They are opened in turn, those already open too. Nothing tells of a failure, as the message says what it
     /// says: a number that isn't a pull request's is skipped, and any other failure ends it. The server
     /// opens them in the session that the agent has by then, so when that is another one the rest is
     /// dropped.
@@ -87,12 +87,17 @@ impl Store {
         agent: String,
         session: Option<String>,
         numbers: Vec<u32>,
+        shows_pane: bool,
         cx: &mut Context<Self>,
     ) {
         let Some(last) = numbers.last().copied() else { return };
         self.review.update(cx, |review, cx| {
             review.add_opening(&agent, &numbers, cx);
-            review.open_pane(&agent, Some(Tab::Pr(last)), cx);
+            if shows_pane {
+                review.open_pane(&agent, Some(Tab::Pr(last)), cx);
+            } else if !review.of(&agent).pane_open {
+                review.set_tab(&agent, Tab::Pr(last), cx);
+            }
         });
         cx.spawn(async move |this, cx| {
             let opened = open_in_turn(&this, &agent, session.as_deref(), &numbers, cx).await;

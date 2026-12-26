@@ -9,7 +9,7 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, Theme, h_flex, v_flex}
 use gpui_kit::*;
 use pi_code_client::api::Api;
 
-use crate::conversation::Conversation;
+use crate::conversation::{Conversation, Question};
 use crate::notifier::Notifier;
 use crate::place::Place;
 use crate::review::OpenFailed;
@@ -32,8 +32,8 @@ pub struct PiCode {
     jump_to_end: Entity<JumpToEnd>,
     dock: Entity<Dock>,
     pane: Entity<ReviewPane>,
-    /// The conversation that waits for an answer in a window too narrow for the pane as well.
-    asking: Option<String>,
+    /// The conversation that waits for an answer in a window too narrow for the pane as well, and to what.
+    asking: Option<(String, Question)>,
     _notifier: Entity<Notifier>,
     _place: Entity<Place>,
 }
@@ -123,17 +123,17 @@ impl PiCode {
         }
     }
 
-    /// Closes the pane when the conversation it is in the place of begins to wait for an answer. It can be
+    /// Closes the pane when the conversation it is in the place of asks something. It can be
     /// opened again meanwhile: what is reviewed may be what the question is about.
     fn show_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let store = self.store.read(cx);
-        let asking = store.conversation.as_ref().filter(|conversation| conversation.is_asking());
-        let asking = asking.map(|conversation| conversation.agent_id.clone()).filter(|_| is_narrow(window));
+        let conversation = store.conversation.as_ref().filter(|_| is_narrow(window));
+        let asking = conversation.and_then(|open| Some((open.agent_id.clone(), open.question()?)));
         if self.asking == asking {
             return;
         }
         self.asking = asking;
-        if let Some(agent) = &self.asking {
+        if let Some((agent, _)) = &self.asking {
             store.review.clone().update(cx, |review, cx| review.close_pane(agent, cx));
         }
     }

@@ -273,8 +273,8 @@ impl Composer {
         .detach();
     }
 
-    /// Opens the pull requests that a message sent to `session` names. In a narrow window the pane stays
-    /// closed, as it would take the place of the conversation that the user writes in.
+    /// Opens the pull requests that a message sent to `session` names. In a narrow window the pane stays as it
+    /// is: opened, it would take the place of the conversation that the user writes in.
     fn open_prs(
         &self,
         agent: String,
@@ -283,16 +283,8 @@ impl Composer {
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        if numbers.is_empty() {
-            return;
-        }
-        let is_narrow = is_narrow(window);
-        self.store.update(cx, |store, cx| {
-            store.open_sent_prs(agent.clone(), session, numbers, cx);
-            if is_narrow {
-                store.review.update(cx, |review, cx| review.close_pane(&agent, cx));
-            }
-        });
+        let shows_pane = !is_narrow(window);
+        self.store.update(cx, |store, cx| store.open_sent_prs(agent, session, numbers, shows_pane, cx));
     }
 
     fn stop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
