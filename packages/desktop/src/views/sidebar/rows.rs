@@ -6,7 +6,7 @@ use std::hash::Hash;
 use std::ops::Range;
 
 use gpui_kit::*;
-use pi_code_client::overview::{Item, Key};
+use pi_code_client::overview::{Item, Key, Section};
 
 /// A conversation: two lines.
 const ROW: Pixels = px(56.);
@@ -68,9 +68,12 @@ impl Rows {
         Some((self.items.get(ix)?, &self.focus[ix]))
     }
 
-    /// Shows other items. What stays in sight stays where it is, unless the list is at its top, where what
-    /// comes first is to be seen.
-    pub fn set(&mut self, items: Vec<Item>, cx: &App) {
+    /// Shows other items, without the first heading: `section` has it. What stays in sight stays where it is,
+    /// unless the list is at its top, where what comes first is to be seen.
+    pub fn set(&mut self, mut items: Vec<Item>, cx: &App) {
+        if matches!(items.first(), Some(Item::Heading(_))) {
+            items.remove(0);
+        }
         let old_keys: Vec<Key> = self.items.iter().map(Item::key).collect();
         let keys: Vec<Key> = items.iter().map(Item::key).collect();
         let kept = kept(&old_keys, &keys);
@@ -118,6 +121,19 @@ impl Rows {
         let y = y.max(px(0.));
         let item_ix = self.tops.partition_point(|top| *top <= y) - 1;
         self.list.scroll_to(ListOffset { item_ix, offset_in_item: y - self.tops[item_ix] });
+    }
+
+    /// The section at the top of a viewport of this height, until the next heading or label is past it.
+    pub fn section(&self, viewport: Pixels) -> Option<Section> {
+        // The list is scrolled back to its end only when it is laid out.
+        let end = self.tops[self.items.len()] + FADE - viewport;
+        let top = self.scrolled().min(end).max(px(0.));
+        let first = self.tops.partition_point(|y| *y <= top) - 1;
+        let section = |ix: usize| match self.items.get(ix)? {
+            Item::Row(item) => Some(item.section),
+            Item::Heading(_) | Item::Group(_) | Item::Checkout(_) => None,
+        };
+        section(first).or_else(|| section(first.checked_sub(1)?)).flatten()
     }
 
     /// The items that are at least in part in a viewport of this height.

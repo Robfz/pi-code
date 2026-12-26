@@ -16,6 +16,7 @@ use crate::place::Place;
 use crate::review::OpenFailed;
 use crate::store::{Failed, Started, Store};
 use crate::views::panels::{Panels, is_narrow};
+use crate::views::title_bar::title_bar;
 use crate::views::{
     Dock, HEADER_HEIGHT, Header, JumpToEnd, Keyboard, Notices, ReviewPane, Sidebar, Transcript, closed,
     error_text, show_error, start_screen, window_title,
@@ -239,6 +240,8 @@ impl Render for PiCode {
             .items_start()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            // Under all that is at the top, whatever is shown there.
+            .child(title_bar(window, cx).absolute().top_0().left_0())
             .child(sidebar)
             .children(main)
             .children(pane)

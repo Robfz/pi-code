@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::data_dir;
 use crate::store::Store;
+use crate::views::title_bar;
 
 /// The window's place is recorded once it kept still for this long: on its way to filling the screen
 /// it passes through sizes nobody chose.
@@ -94,7 +95,14 @@ impl Place {
         let (display_id, bounds) = restored.map(|(id, bounds)| (Some(id), bounds)).unwrap_or_else(|| {
             (None, WindowBounds::Windowed(Bounds::centered(None, size(px(1200.), px(900.)), cx)))
         });
-        WindowOptions { window_bounds: Some(bounds), display_id, ..Default::default() }
+        WindowOptions {
+            window_bounds: Some(bounds),
+            display_id,
+            titlebar: Some(title_bar::options()),
+            // Else macOS moves the window from the controls there too, and can delay clicks on them.
+            app_owns_titlebar_drag: true,
+            ..Default::default()
+        }
     }
 
     /// Records every change of the window's place and of the store's open conversation.
@@ -149,7 +157,7 @@ impl Place {
         };
         let current = window.window_bounds().get_bounds();
         let bounds = match mode {
-            // A window is opened with the size of its content, without the title bar.
+            // A window is opened with the size of its content.
             Mode::Windowed => Bounds::new(current.origin, window.viewport_size()),
             _ => self.stored.window.as_ref().map_or(current, |place| place.bounds),
         };
