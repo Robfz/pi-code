@@ -13,7 +13,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use pi_code_client::api::{Api, ApiError};
+use pi_code_client::api::Api;
 use pi_code_client::protocol::{AgentInfo, DirSuggestion, ProjectSummary};
 
 use super::clock::now_ms;
@@ -312,11 +312,8 @@ async fn start_in(api: &Api, path: &str) -> Result<(AgentInfo, Option<String>), 
         Ok(agent) => return Ok((agent, None)),
         Err(error) => error,
     };
-    let main = match &error {
-        ApiError::Response { code, details, .. } if code == "container_folder" => details.get("main"),
-        _ => None,
-    };
-    let Some(main) = main.and_then(|main| main.as_str()) else { return Err(error.to_string()) };
+    let main = error.detail("main").filter(|_| error.code() == Some("container_folder"));
+    let Some(main) = main else { return Err(error.to_string()) };
     let agent = api.open_agent(main).await.map_err(|error| error.to_string())?;
     let warning = format!("{cwd} is a repo's container folder; opening its main checkout, {main}");
     Ok((agent, Some(warning)))

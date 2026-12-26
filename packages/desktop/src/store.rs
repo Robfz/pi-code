@@ -440,6 +440,7 @@ impl Store {
             StreamFrame::Baseline { .. } => true,
             StreamFrame::Catalog { .. }
             | StreamFrame::Branch { .. }
+            | StreamFrame::Sidebar { .. }
             | StreamFrame::Prs { .. }
             | StreamFrame::Unknown => false,
         }
@@ -467,7 +468,7 @@ impl Store {
     /// Returns what changed in the open conversation.
     fn apply_frame(&mut self, frame: StreamFrame) -> Applied {
         match frame {
-            StreamFrame::Baseline { agents, sessions, branches, prs } => {
+            StreamFrame::Baseline { agents, sessions, branches, prs, sidebar: _ } => {
                 self.agents = agents.into_iter().map(|a| (a.id.clone(), a)).collect();
                 self.set_sessions(sessions);
                 self.branches = branches;
@@ -527,6 +528,7 @@ impl Store {
             StreamFrame::Branch { cwd, branch: None } => {
                 self.branches.remove(&cwd);
             }
+            StreamFrame::Sidebar { .. } => {}
             StreamFrame::Prs { prs } => self.prs = prs,
             StreamFrame::Unknown => {}
         }
