@@ -270,10 +270,19 @@ fn without_a_default_a_base_has_to_be_picked(cx: &mut TestAppContext) {
     }
     conversation.git(&["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"]);
     conversation.git(&["branch", "-m", "main", "trunk"]);
-    let (_, cx) = open_review(&harness, Tab::Changes, cx);
+    let proxy = Proxy::new(&harness);
+    let (_, cx) = open_changes(&harness, &proxy, cx);
+    // The diff that was on its way isn't of a branch.
+    proxy.hold(Some("/git/diff"));
+    let diffs = proxy.requests("/git/diff").len();
+    cx.update(|window, cx| window.click("refresh-review", cx));
+    wait(cx, |_| proxy.requests("/git/diff").len() > diffs);
+    std::fs::write(format!("{}/another.txt", conversation.cwd), "One line\n").unwrap();
     click_label(cx, "Branch");
     wait(cx, |cx| shows(cx, "Pick a base branch to compare with."));
-    assert!(!shows(cx, "Loading"));
+    proxy.hold(None);
+    settle(cx);
+    assert!(shows(cx, "Pick a base branch to compare with."));
     click_label(cx, "Base branch: Pick a branch");
     wait(cx, |cx| shows(cx, "trunk"));
     click_label(cx, "trunk");

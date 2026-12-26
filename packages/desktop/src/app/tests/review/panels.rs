@@ -322,6 +322,28 @@ fn nothing_draws_the_pane_while_it_waits_or_is_left_alone(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn a_tab_that_is_shown_again_is_read_again_only_if_it_is_stale(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review"]);
+    let proxy = Proxy::new(&harness);
+    let id = harness.conversations[0].id();
+    harness.wait_for(id, |s| s.git_status.status().is_some());
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    select(&store, cx, id);
+    open_pane(&store, cx, Tab::Changes);
+    let diffs = || proxy.requests("/git/diff").len();
+    // The server can have something to say meanwhile.
+    wait(cx, |cx| {
+        let before = diffs();
+        for tab in ["Files", "Changes", "Files", "Changes"] {
+            click_label(cx, tab);
+        }
+        settle(cx);
+        diffs() == before
+    });
+}
+
+#[gpui::test]
 fn the_refresh_button_is_off_only_for_what_it_asked_for(cx: &mut TestAppContext) {
     let harness = Harness::start(&["review"]);
     let proxy = Proxy::new(&harness);

@@ -93,6 +93,35 @@ fn lines_around_a_change_are_shown_where_they_are_read_from_the_file_once(cx: &m
 }
 
 #[gpui::test]
+fn lines_shown_over_what_is_read_leave_it_in_place(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review"]);
+    // With enough after it to scroll.
+    let folder = &harness.conversations[0].cwd;
+    std::fs::write(format!("{folder}/zzz.txt"), "line\n".repeat(100)).unwrap();
+    let proxy = Proxy::new(&harness);
+    let (_, cx) = open_recorded(&harness, &proxy, cx);
+    go_to(cx, NAME);
+    // The strip over the hunk is the first thing in sight under the header.
+    let strip = place_of(cx, ABOVE).top();
+    scroll_pane(cx, f32::from(strip) - 60. - 36. - 2.);
+    let place = number(cx, PARSER, Side::New, 187);
+    proxy.hold(Some("/files/content"));
+    // Pressed again before the file is there, it is one press.
+    for _ in 0..2 {
+        click_first(cx, ABOVE);
+    }
+    proxy.hold(None);
+    wait(cx, |cx| {
+        scroll_pane(cx, -40.);
+        let is_shown = has_line(cx, PARSER, 186);
+        scroll_pane(cx, 40.);
+        is_shown
+    });
+    assert_eq!(number(cx, PARSER, Side::New, 187), place);
+    assert_eq!(proxy.requests("/files/content").len(), 1);
+}
+
+#[gpui::test]
 fn the_end_of_a_file_is_offered_until_it_is_shown(cx: &mut TestAppContext) {
     let harness = Harness::start(&["review"]);
     // Its hunk ends a line before the file does.

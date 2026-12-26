@@ -254,6 +254,11 @@ fn opening_ends_when_the_agent_moves_to_another_session(cx: &mut TestAppContext)
     // The server opened it in the session it found, and says so.
     run_until(&store, cx, |store| numbers(store) == [7]);
     assert_eq!(shown(&store, cx), Some(Tab::Changes));
+    // Not in the one it was asked for.
+    store.update(cx, |store, _| {
+        store.conversation.as_mut().unwrap().session.as_mut().unwrap().agent.session_file = session;
+        assert!(numbers(store).is_empty());
+    });
 }
 
 #[gpui::test]

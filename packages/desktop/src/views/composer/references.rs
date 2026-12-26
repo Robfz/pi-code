@@ -276,6 +276,15 @@ mod tests {
             mark(input, cx);
             assert_eq!((input.tokens().len(), input.tokens()[0].range()), (1, 8..11));
         });
+        // So does each end of a selection.
+        input.update(cx, |input, cx| {
+            for selection in [3..11, 0..10] {
+                input.set_tokens("@a.ts:1 #12".into(), cx).unwrap();
+                input.set_selected_range(selection, cx);
+                mark(input, cx);
+                assert_eq!(input.tokens().len(), 1);
+            }
+        });
     }
 
     #[gpui::test]

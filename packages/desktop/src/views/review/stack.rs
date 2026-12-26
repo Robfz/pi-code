@@ -596,3 +596,23 @@ impl Render for FileStack {
             .vertical_scrollbar(&self.list)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::same_line;
+    use crate::views::diff::from_patch;
+
+    #[test]
+    fn a_line_is_the_same_by_its_old_number_and_a_new_one_by_what_it_says() {
+        let lines = |patch: &str| from_patch(patch).lines("a.ts");
+        let before = lines("@@ -8,3 +8,4 @@\n a\n-b\n+B\n+c\n d\n");
+        // Two lines more before them, and one that was added is another one.
+        let after = lines("@@ -1 +1,3 @@\n x\n+y\n+z\n@@ -8,3 +10,4 @@\n a\n-b\n+B\n+C\n d\n");
+        let found: Vec<_> = (0..before.len()).map(|line| same_line(&before, line, &after)).collect();
+        assert_eq!(found, [Some(3), Some(4), None, None, Some(7)]);
+        // What has the number now says something else.
+        let new = |first: &str| lines(&format!("@@ -0,0 +1,3 @@\n+{first}\n+b\n+c\n"));
+        let found: Vec<_> = (0..3).map(|line| same_line(&new("a"), line, &new("A"))).collect();
+        assert_eq!(found, [None, Some(1), Some(2)]);
+    }
+}
