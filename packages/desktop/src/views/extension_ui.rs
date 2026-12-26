@@ -104,7 +104,7 @@ pub fn window_title(store: &Store) -> String {
     const APP: &str = "Pi Code";
     let Some(session) = store.session() else { return APP.into() };
     if let Some(title) = session.live.title.as_ref().filter(|title| !title.is_empty()) {
-        return strip_ansi(title);
+        return visible(strip_ansi(title)).into();
     }
     let agent = &session.agent;
     let folder = || agent.cwd.rsplit('/').find(|segment| !segment.is_empty());

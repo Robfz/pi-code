@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::harness::Harness;
 use super::proxy::Proxy;
+use super::recording::Recording;
 use super::*;
 use crate::views::TYPING_PAUSE;
 
@@ -97,6 +98,22 @@ fn every_recorded_dialog_is_answered(cx: &mut TestAppContext) {
     // The command is done: its result is a notice, its status and widgets are gone.
     run_until(&store, cx, |store| store.session().unwrap().live.notices.len() == 3);
     cx.update(|window, _| assert!(!has(window, "s0 status text") && !has(window, "s0 below")));
+}
+
+#[gpui::test]
+fn a_title_that_an_extension_sets_shows_what_is_in_it(cx: &mut TestAppContext) {
+    let recording = Recording::with(
+        "../../test/fixtures/extension-dialog.jsonl",
+        "s0 title",
+        "safe\u{202e}gnp\u{1b}[1m.exe",
+    );
+    let harness = Harness::start(&[recording.path()]);
+    let conversation = &harness.conversations[0];
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, conversation.id());
+    drop(harness.api.prompt(conversation.id(), conversation.prompt(), &[], None));
+    dialog(cx, "S0 pick a fruit");
+    assert_eq!(cx.window_title().as_deref(), Some("safe\\u{202e}gnp.exe"));
 }
 
 #[gpui::test]

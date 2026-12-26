@@ -17,6 +17,10 @@ use super::{OwnDialog, error_text};
 use crate::format;
 use crate::session_actions::SessionActions;
 use crate::store::Store;
+use crate::visible::{cut, visible, visible_lines};
+
+/// The most characters of a message to fork from: more than its three lines have.
+const PREVIEW: usize = 400;
 
 /// The body of a dialog.
 trait Body: Render {
@@ -266,7 +270,13 @@ pub fn open_fork(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
         cx.spawn(async move |this: WeakEntity<Fork>, cx| {
             let messages = request.await;
             let _ = this.update(cx, |this, cx| {
-                this.messages = Some(messages.map_err(|error| error.to_string().into()));
+                let preview = |message: ForkMessage| {
+                    (message.entry_id, visible_lines(&cut(message.text.trim(), PREVIEW)))
+                };
+                this.messages = Some(match messages {
+                    Ok(messages) => Ok(messages.into_iter().map(preview).collect()),
+                    Err(error) => Err(visible_lines(&error.to_string())),
+                });
                 cx.notify();
             });
         })
@@ -278,25 +288,30 @@ pub fn open_fork(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
 struct Fork {
     actions: SessionActions,
     dialog: OwnDialog,
-    /// None while they load.
-    messages: Option<Result<Vec<ForkMessage>, SharedString>>,
+    /// The entry and the start of each. None while they load.
+    messages: Option<Result<Vec<(String, SharedString)>, SharedString>>,
     busy: bool,
 }
 
 impl Body for Fork {}
 
 impl Fork {
-    fn render_message(&self, message: &ForkMessage, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let entry = message.entry_id.clone();
+    fn render_message(
+        &self,
+        entry: &str,
+        text: &SharedString,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let entry = entry.to_owned();
         Button::new(SharedString::from(entry.clone()))
             .outline()
             .disabled(self.busy)
-            .accessibility_label(message.text.clone())
+            .accessibility_label(text.clone())
             .h_auto()
             .w_full()
             .justify_start()
             .py_2()
-            .child(div().w_full().min_w_0().text_left().line_clamp(3).child(message.text.clone()))
+            .child(div().w_full().min_w_0().text_left().line_clamp(3).child(text.clone()))
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.busy = true;
                 cx.notify();
@@ -317,7 +332,7 @@ impl Render for Fork {
                 body.child(description("No messages to fork from.", cx))
             }
             Some(Ok(messages)) => {
-                body.children(messages.iter().rev().map(|message| self.render_message(message, cx)))
+                body.children(messages.iter().rev().map(|(entry, text)| self.render_message(entry, text, cx)))
             }
         }
     }
@@ -335,7 +350,7 @@ pub fn open_stats(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
             let _ = this.update(cx, |this, cx| {
                 match stats {
                     Ok(stats) => this.stats = Some(stats),
-                    Err(error) => this.error = Some(error.to_string().into()),
+                    Err(error) => this.error = Some(visible_lines(&error.to_string())),
                 }
                 cx.notify();
             });
@@ -377,7 +392,7 @@ fn stats_rows(stats: &SessionStats) -> Vec<(&'static str, String)> {
         ("Cost", format::cost(stats.cost)),
     ];
     if let Some(file) = &stats.session_file {
-        rows.insert(0, ("File", file.clone()));
+        rows.insert(0, ("File", visible(file.clone()).into()));
     }
     if let Some(usage) = &stats.context_usage {
         let window = count(usage.context_window);

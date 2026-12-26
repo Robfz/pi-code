@@ -14,7 +14,7 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, v_
 use gpui_kit::*;
 
 use super::dialogs::TYPING_PAUSE;
-use crate::visible::visible;
+use crate::visible::{cut, visible};
 
 /// A name in a title has this many characters at most. A conversation's can be a whole message.
 const NAME: usize = 160;
@@ -65,11 +65,7 @@ pub fn ask(
 
 /// A name for a title, which can be anyone's text of any length.
 pub fn name_in_title(name: &str) -> String {
-    let name = visible(name.to_owned());
-    match name.char_indices().nth(NAME) {
-        Some((end, _)) => format!("{}…", &name[..end]),
-        None => name.into(),
-    }
+    cut(&visible(name.to_owned()), NAME)
 }
 
 type Confirmed = Box<dyn FnOnce(&mut Window, &mut App)>;

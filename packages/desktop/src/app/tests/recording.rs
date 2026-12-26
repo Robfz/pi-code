@@ -32,6 +32,16 @@ impl Recording {
         recording
     }
 
+    /// The recording at `path`, from this package, with another text in the place of `text`.
+    pub fn with(path: &str, text: &str, other: &str) -> Self {
+        let recording = Self::write(&[], Vec::new());
+        let from = |text: &str| json!(text).to_string().trim_matches('"').to_owned();
+        let lines = fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap();
+        assert!(lines.contains(&from(text)));
+        fs::write(&recording.0, lines.replace(&from(text), &from(other))).unwrap();
+        recording
+    }
+
     /// An empty session that takes `name`.
     pub fn renamed(name: &str) -> Self {
         let lines = [

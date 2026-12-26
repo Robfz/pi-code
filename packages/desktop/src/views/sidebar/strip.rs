@@ -10,7 +10,7 @@ use super::Colors;
 use crate::store::Store;
 use crate::views::conversation_row::status_mark;
 use crate::views::look::{META, MICRO_LINE};
-use crate::visible::visible;
+use crate::visible::{cut, visible};
 
 /// The longest title in a tooltip, in characters: the kit's doesn't wrap.
 const LONGEST: usize = 80;
@@ -59,10 +59,7 @@ fn conversation(
 ) -> Button {
     let colors = Colors::of(cx);
     let (title, folder) = (visible(row.title.clone()), visible(folder.clone()));
-    let short = match title.char_indices().nth(LONGEST) {
-        Some((end, _)) => format!("{}…", &title[..end]),
-        None => title.to_string(),
-    };
+    let short = cut(&title, LONGEST);
     // Only what is worth a glance has a mark.
     let mark = match row.status {
         Status::Idle => div().size_4().flex_none(),
