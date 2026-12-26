@@ -23,7 +23,7 @@ use pi_code_client::live::PendingDialog;
 
 use super::clock::{countdown, next_second};
 use super::linkify::linkified;
-use super::{card, show_error};
+use super::{card, has_overlay, show_error};
 use crate::conversation::Conversation;
 use crate::store::Store;
 
@@ -208,7 +208,9 @@ impl Dialog {
     /// Takes the focus when the dialog comes up, possibly in the middle of a word.
     fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.typing = window.has_focused_input(cx).then(|| Self::wait_for_pause(window, cx));
-        self.focus_body(window, cx);
+        if !has_overlay(window, cx) {
+            self.focus_body(window, cx);
+        }
     }
 
     fn wait_for_pause(window: &Window, cx: &mut Context<Self>) -> Task<()> {

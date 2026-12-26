@@ -43,6 +43,7 @@ pub mod worktree_dialogs;
 use std::cell::Cell;
 use std::rc::Rc;
 
+use gpui_kit::base::GlobalState;
 use gpui_kit::component::dialog::DialogId;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
@@ -88,6 +89,12 @@ fn card(cx: &App) -> Div {
         .bg(theme.popover)
         .text_color(theme.popover_foreground)
         .shadow_lg()
+}
+
+/// Whether a dialog, a popover or a menu is open over the window. What comes up under it doesn't take the focus:
+/// it gets it from the dock, once that is closed. The kit counts its open popovers and menus as a deferred context.
+fn has_overlay(window: &mut Window, cx: &mut App) -> bool {
+    window.has_active_dialog(cx) || GlobalState::is_in_deferred_context(cx)
 }
 
 /// A status colour as text: the theme's are for dots and fills, too light for text on a light
