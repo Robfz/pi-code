@@ -129,6 +129,18 @@ fn the_header_says_what_the_pull_request_is_and_stays_above_its_files(cx: &mut T
 }
 
 #[gpui::test]
+fn how_much_changed_is_at_the_end_of_its_line(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review"]);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_prs(&harness, &proxy, &[7], cx);
+    for (tab, totals) in [(Tab::Pr(7), "3 files +43 −3"), (Tab::Changes, "9 files +13 −15")] {
+        open_pane(&store, cx, tab);
+        let pane = cx.update(|window, _| window.find("review-pane").bounds());
+        assert_eq!(place_of(cx, totals).right(), pane.right() - px(12.), "{tab:?}");
+    }
+}
+
+#[gpui::test]
 fn a_pull_request_that_cannot_be_opened_leaves_its_reason_and_the_changes(cx: &mut TestAppContext) {
     let harness = Harness::start(&["review"]);
     let proxy = Proxy::new(&harness);
@@ -161,7 +173,7 @@ fn a_refresh_runs_once_and_shows_the_new_commits(cx: &mut TestAppContext) {
         proxy.hold(Some("/refresh"));
         cx.update(|window, cx| window.click(button, cx));
         cx.run_until_parked();
-        assert_eq!((is_off(cx, "refresh-pr"), is_off(cx, "refresh-review")), (Some(true), Some(true)));
+        assert_eq!(is_off(cx, "refresh-pr"), Some(true));
         for button in ["refresh-pr", "refresh-review"] {
             let place = cx.update(|window, _| window.find(button).bounds().center());
             cx.simulate_click(place, Default::default());
@@ -201,7 +213,7 @@ fn the_old_diff_stays_until_the_new_one_is_there_and_so_does_its_place(cx: &mut 
     proxy.hold(Some("/git/diff?pr="));
     cx.update(|window, cx| window.click("refresh-review", cx));
     wait(cx, |_| diffs(&proxy) == 2);
-    assert!(is_reading(cx) && shows(cx, PARSER) && !shows(cx, "Loading"));
+    assert!(READING.get() && shows(cx, PARSER) && !shows(cx, "Loading"));
     assert_eq!(number(cx, "src/parser.ts", Side::Old, 180), place);
     proxy.hold(None);
     settle(cx);

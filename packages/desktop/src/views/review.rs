@@ -19,9 +19,8 @@ use std::rc::Rc;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::{Scrollbar, ScrollbarAxis, Tab as TabButton, Tabs};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::protocol::PrAttachment;
@@ -53,6 +52,7 @@ trait TabView: Render + Sized {
     fn focus(&mut self, _: &mut Window, _: &mut Context<Self>) {}
 
     /// Whether it is reading what it shows. The tab notifies when that changes, which draws the header too.
+    /// Nothing in a tab moves meanwhile: that would draw the window for as long as it takes.
     fn is_busy(&self) -> bool;
 }
 
@@ -64,6 +64,9 @@ struct OpenTab {
     view: AnyView,
     /// Whether what it shows may have changed since it was last read.
     is_stale: bool,
+    /// Whether it is reading because the Refresh button was pressed. What it reads on its own, as after every
+    /// run, leaves the button as it is.
+    is_refreshing: bool,
     reload: Action,
     refresh: Action,
     focus: Action,
@@ -77,6 +80,7 @@ impl OpenTab {
             tab,
             view: view.into(),
             is_stale: true,
+            is_refreshing: false,
             reload: Box::new(move |window, cx| reload.update(cx, |tab, cx| tab.reload(window, cx))),
             refresh: Box::new(move |window, cx| refresh.update(cx, |tab, cx| tab.refresh(window, cx))),
             focus: Box::new(move |window, cx| focus.update(cx, |tab, cx| tab.focus(window, cx))),
@@ -299,7 +303,7 @@ impl ReviewPane {
             .font_family(look.mono_font.clone())
             .when_some(pr, |tab, pr| tab.text_color(look.pr_state(pr.state)))
             .child(format!("#{number}"))
-            .when(pr.is_none(), |tab| tab.child(Spinner::new().xsmall()))
+            .when(pr.is_none(), |tab| tab.child(Icon::new(IconName::Ellipsis).xsmall()))
             .when_some(title, |tab, title| {
                 tab.tooltip(move |window, cx| Tooltip::new(title.clone()).build(window, cx))
             });
@@ -349,8 +353,14 @@ impl ReviewPane {
             None => Vec::new(),
         };
         self.reveal(shown, &tabs, window);
-        let open = self.tabs.iter().find(|tab| tab.tab == shown);
-        let is_busy = open.is_some_and(|tab| (tab.is_busy)(cx));
+        let open = self.tabs.iter_mut().find(|tab| tab.tab == shown);
+        let is_busy = open.as_ref().is_none_or(|tab| (tab.is_busy)(cx));
+        #[cfg(test)]
+        super::renders::READING.set(is_busy);
+        let can_refresh = open.is_some_and(|tab| {
+            tab.is_refreshing &= is_busy;
+            !tab.is_refreshing
+        });
         let look = Look::of(cx);
         let tabs: Vec<_> = tabs.into_iter().map(|tab| self.render_tab(tab, tab == shown, cx)).collect();
         let strip = Tabs::new("review-tabs")
@@ -371,11 +381,12 @@ impl ReviewPane {
             .small()
             .icon(IconName::RefreshCw)
             .tooltip("Refresh")
-            .loading(is_busy)
-            .disabled(is_busy || open.is_none())
+            .disabled(!can_refresh)
             .on_click(cx.listener(move |this, _, window, cx| {
-                if let Some(tab) = this.tabs.iter().find(|tab| tab.tab == shown) {
+                if let Some(tab) = this.tabs.iter_mut().find(|tab| tab.tab == shown) {
+                    tab.is_refreshing = true;
                     (tab.refresh)(window, cx);
+                    cx.notify();
                 }
             }));
         let close =

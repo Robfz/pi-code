@@ -115,6 +115,8 @@ pub mod renders {
         pub static SIDEBAR: Cell<usize> = const { Cell::new(0) };
         pub static TRANSCRIPT: Cell<usize> = const { Cell::new(0) };
         pub static REVIEW: Cell<usize> = const { Cell::new(0) };
+        /// Whether the tab that the review pane last drew was reading.
+        pub static READING: Cell<bool> = const { Cell::new(false) };
         /// The rows of a stack of files.
         pub static STACK_ROWS: Cell<usize> = const { Cell::new(0) };
         pub static ROWS: Cell<usize> = const { Cell::new(0) };

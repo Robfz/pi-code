@@ -280,7 +280,7 @@ pub enum FileStatus {
     Untracked,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FileDiff {
     /// From the conversation's folder, as every path of the review.

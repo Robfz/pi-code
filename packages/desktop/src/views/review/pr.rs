@@ -228,7 +228,7 @@ impl TabView for PrTab {
 impl Render for PrTab {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let refresh = cx.listener(|this, _, window, cx| this.refresh(window, cx));
-        let header = self.pr(cx).map(|pr| header(pr, self.refreshing.is_some(), self.is_busy(), refresh, cx));
+        let header = self.pr(cx).map(|pr| header(pr, self.is_busy(), refresh, cx));
         v_flex()
             .size_full()
             .children(header)

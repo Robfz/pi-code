@@ -1,5 +1,6 @@
 //! The room that the pane and the conversation have, and what goes from one to the other.
 
+use futures_lite::future::block_on;
 use gpui_kit::{ListOffset, ListState};
 
 use super::*;
@@ -233,4 +234,96 @@ fn the_pane_and_its_tab_belong_to_the_conversation(cx: &mut TestAppContext) {
     select(&store, cx, harness.conversations[0].id());
     draw(cx);
     assert!(shows(cx, "Close pane") && !shows(cx, "No changes"));
+}
+
+/// Waits until three seconds go by without anything that moves in the window or draws the pane. The server can
+/// have something to say meanwhile, and the caret blinks for a while.
+#[track_caller]
+fn wait_still(cx: &mut VisualTestContext) {
+    let start = Instant::now();
+    let is_still = |cx: &mut VisualTestContext| {
+        let before = REVIEW.get();
+        let mut moves = 0;
+        for _ in 0..30 {
+            cx.executor().advance_clock(Duration::from_millis(100));
+            cx.run_until_parked();
+            moves += cx.update(|window, cx| window.simulate_next_frame(cx));
+        }
+        moves == 0 && REVIEW.get() == before
+    };
+    while !is_still(cx) {
+        assert!(start.elapsed() < TIMEOUT, "something moves");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[gpui::test]
+fn nothing_draws_the_pane_while_it_waits_or_is_left_alone(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review"]);
+    let proxy = Proxy::new(&harness);
+    let id = harness.conversations[0].id();
+    harness.wait_for(id, |s| s.git_status.status().is_some());
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    select(&store, cx, id);
+    open_pane(&store, cx, Tab::Changes);
+    wait_still(cx);
+
+    // While each request is on its way, and once it was answered.
+    let is_off = |cx: &mut VisualTestContext, button: &'static str| {
+        cx.update(|window, _| window.find(button).disabled() == Some(true))
+    };
+    let hold = |cx: &mut VisualTestContext, request, act: &dyn Fn(&mut VisualTestContext), button| {
+        proxy.hold(Some(request));
+        let before = proxy.requests(request).len();
+        act(cx);
+        wait(cx, |_| proxy.requests(request).len() > before);
+        assert!(is_off(cx, button), "{button}");
+        wait_still(cx);
+        assert!(is_off(cx, button), "{button}");
+        proxy.hold(None);
+        settle(cx);
+        wait(cx, |cx| cx.update(|window, _| window.try_find(button).is_none()) || !is_off(cx, button));
+        wait_still(cx);
+    };
+    let click = |button: &'static str| {
+        move |cx: &mut VisualTestContext| cx.update(|window, cx| window.click(button, cx))
+    };
+    hold(cx, "/git/diff", &click("refresh-review"), "refresh-review");
+    click_label(cx, "Branch");
+    settle(cx);
+    hold(cx, "/git/fetch", &click("fetch-origin"), "fetch-origin");
+    let open_pr = |cx: &mut VisualTestContext| store.update(cx, |store, cx| store.open_pr(7, cx));
+    hold(cx, "\"number\":7", &open_pr, "refresh-review");
+    harness.conversations[0].push_to_pr(7);
+    block_on(harness.api.poll_prs(id)).unwrap();
+    wait(cx, |cx| shows(cx, "Outdated"));
+    hold(cx, "/refresh", &click("refresh-pr"), "refresh-pr");
+}
+
+#[gpui::test]
+fn the_refresh_button_is_off_only_for_what_it_asked_for(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review"]);
+    let proxy = Proxy::new(&harness);
+    let id = harness.conversations[0].id();
+    harness.wait_for(id, |s| s.git_status.status().is_some());
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    select(&store, cx, id);
+    open_pane(&store, cx, Tab::Changes);
+    let is_off = |cx: &mut VisualTestContext| {
+        draw(cx);
+        cx.update(|window, _| window.find("refresh-review").disabled() == Some(true))
+    };
+    let diffs = || proxy.requests("/git/diff").len();
+    let before = diffs();
+    proxy.hold(Some("/git/diff"));
+    send_prompt(&store, cx, id);
+    wait(cx, |_| diffs() > before);
+    assert!(READING.get() && !is_off(cx));
+    cx.update(|window, cx| window.click("refresh-review", cx));
+    assert!(is_off(cx));
+    proxy.hold(None);
+    settle(cx);
+    assert!(!is_off(cx));
 }

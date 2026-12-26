@@ -51,11 +51,10 @@ fn number(number: u32, url: Option<SharedString>, look: &Look) -> AnyElement {
         .into_any_element()
 }
 
-/// The pull request's line. Where there is little room its title gives way. `is_refreshing` says that it is
-/// being read again, and `is_busy` that it can't be for now.
+/// The pull request's line. Where there is little room its title gives way. `is_busy` says that it can't
+/// be read again for now.
 pub fn header(
     pr: &PrAttachment,
-    is_refreshing: bool,
     is_busy: bool,
     refresh: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     cx: &App,
@@ -92,7 +91,6 @@ pub fn header(
             .xsmall()
             .px_0()
             .label("Refresh")
-            .loading(is_refreshing)
             .disabled(is_busy)
             .on_click(refresh);
         h_flex()

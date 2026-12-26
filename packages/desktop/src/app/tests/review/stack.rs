@@ -73,10 +73,8 @@ fn what_is_read_stays_in_place_when_the_diff_changes(cx: &mut TestAppContext) {
     let wrapped = WRAPPED.get();
     refresh(cx);
     assert_eq!(number(cx, WORDS, Side::Old, 1600), place);
-    assert_eq!(
-        number(cx, WORDS, Side::New, 1602).y,
-        place.y + (number(cx, WORDS, Side::New, 1602).y - place.y)
-    );
+    // The line itself changed: as it is, it comes right after, two further than it was.
+    assert_eq!(number(cx, WORDS, Side::New, 1602).y, place.y + px(21.));
     // Only the two files that changed were laid out: 30 lines, and three hunks of 8 with 5 more.
     assert_eq!(WRAPPED.get() - wrapped, 30 + 24 + 2 + 3);
 
@@ -128,4 +126,55 @@ fn only_what_is_in_sight_of_a_large_diff_is_drawn(cx: &mut TestAppContext) {
     scroll_pane(cx, 5000.);
     assert!(STACK_ROWS.get() - rows < 20, "{}", STACK_ROWS.get() - rows);
     assert_eq!(WRAPPED.get(), wrapped);
+}
+
+#[gpui::test]
+fn a_file_that_only_git_was_told_to_delete_is_there_twice(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review"]);
+    let conversation = &harness.conversations[0];
+    let (_, cx) = open_review(&harness, Tab::Changes, cx);
+    conversation.git(&["rm", "--quiet", "--cached", "src/app.ts"]);
+    let (deleted, untracked) = ("Deleted src/app.ts", "Untracked src/app.ts");
+    for _ in 0..2 {
+        refresh(cx);
+        assert!(shows(cx, "Review, 11 changed files"));
+        go_to(cx, deleted);
+        number(cx, "deleted\0src/app.ts", Side::Old, 3);
+        go_to(cx, untracked);
+        number(cx, "diff:\0src/app.ts", Side::New, 3);
+    }
+}
+
+#[gpui::test]
+fn a_file_that_git_has_from_now_on_stays_closed(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review"]);
+    let (_, cx) = open_review(&harness, Tab::Changes, cx);
+    go_to(cx, "Untracked scratch/todo.txt");
+    click_label(cx, "Untracked scratch/todo.txt");
+    harness.conversations[0].git(&["add", "scratch/todo.txt"]);
+    refresh(cx);
+    go_to(cx, "Modified docs/release notes.md");
+    let next = header_y(cx, "Renamed src/old-name.ts → src/new-name.ts");
+    assert_eq!(next - header_y(cx, "Added scratch/todo.txt"), 37.);
+}
+
+#[gpui::test]
+fn one_file_of_many_that_changes_leaves_the_others_as_they_are(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review"]);
+    let folder = &harness.conversations[0].cwd;
+    for ix in 0..300 {
+        std::fs::write(format!("{folder}/file {ix}.txt"), format!("line of {ix}\n").repeat(20)).unwrap();
+    }
+    let (store, cx) = open_review(&harness, Tab::Changes, cx);
+    go_to(cx, "Untracked file 0.txt");
+    scroll_pane(cx, 60.);
+    let place = number(cx, "file 0.txt", Side::New, 5);
+    edit(&harness, "file 0.txt", |text| format!("{text}Another\n"));
+    let (rows, wrapped) = (STACK_ROWS.get(), WRAPPED.get());
+    cx.update(|window, cx| window.click("refresh-review", cx));
+    // Without the frames that `wait` draws.
+    run_until(&store, cx, |_| WRAPPED.get() > wrapped);
+    assert!(STACK_ROWS.get() - rows < 50, "{}", STACK_ROWS.get() - rows);
+    assert_eq!(WRAPPED.get() - wrapped, 21);
+    assert_eq!(number(cx, "file 0.txt", Side::New, 5), place);
 }

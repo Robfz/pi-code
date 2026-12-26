@@ -99,11 +99,16 @@ pub fn file_counts(file: &FileDiff, counts: Option<FileCounts>, look: &Look) -> 
     }
 }
 
-/// "5 files +17 −2".
-pub fn totals(files: usize, counts: FileCounts, look: &Look) -> Div {
+/// "5 files +17 −2", at the end of its line.
+pub fn totals(files: usize, counts: FileCounts, look: &Look) -> impl IntoElement + use<> {
     let files = crate::tools::plural(files, "file", "files");
     h_flex()
+        .id("totals")
+        .test_support()
+        .role(Role::Label)
+        .aria_label(format!("{files} +{} −{}", counts.additions, counts.deletions))
         .flex_none()
+        .ml_auto()
         .gap_2()
         .child(look.mono(div()).text_size(MICRO).text_color(look.muted).child(files))
         .child(line_counts(counts, look))

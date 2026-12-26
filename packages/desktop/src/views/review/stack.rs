@@ -23,7 +23,7 @@ use gpui_kit::component::{ActiveTheme as _, Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::patch::count_lines;
-use pi_code_client::protocol::{FileDiff, GitDiff};
+use pi_code_client::protocol::{FileDiff, FileStatus, GitDiff};
 use pi_code_client::turns::FileCounts;
 
 use self::context::Expanded;
@@ -42,12 +42,19 @@ const NAME: Pixels = px(28.);
 /// Under the last file.
 const END: Pixels = px(24.);
 
-/// Stands for a file for as long as it has the same paths.
+/// Stands for a file for as long as it has the same path. One that was taken out of git and is still on disk
+/// is there twice: deleted, and untracked.
 pub type FileKey = SharedString;
 
 fn key_of(file: &FileDiff) -> FileKey {
+    let deleted = if file.status == FileStatus::Deleted { "deleted" } else { "" };
     // No path has a zero in it.
-    format!("{}\0{}", file.old_path.as_deref().unwrap_or_default(), file.path).into()
+    format!("{deleted}\0{}", file.path).into()
+}
+
+/// What is shown of a patch, and how much it changes. In the background, as it can be long.
+fn read_patch(patch: &str) -> (Expanded, FileCounts) {
+    (context::read(patch), count_lines(patch))
 }
 
 struct StackFile {
@@ -138,8 +145,8 @@ impl FileStack {
         let patches: Vec<Option<Arc<str>>> =
             diff.files.iter().map(|file| file.patch.clone().filter(|_| !is_known(file))).collect();
         let read = cx.background_executor().spawn(async move {
-            let read = |patch: Arc<str>| (context::read(&patch), count_lines(&patch));
-            patches.into_iter().map(|patch| patch.map(read)).collect::<Vec<_>>()
+            let read = |patch: Option<Arc<str>>| patch.map(|patch| read_patch(&patch));
+            patches.into_iter().map(read).collect::<Vec<_>>()
         });
         self.reading_patches = Some(cx.spawn_in(window, async move |this, cx| {
             let read = read.await;
@@ -157,10 +164,19 @@ impl FileStack {
     ) {
         self.pin(window);
         let mut known = std::mem::take(&mut self.files);
-        self.keys = diff.files.iter().map(key_of).collect();
-        for ((key, diff), read) in self.keys.iter().zip(diff.files).zip(read) {
-            let before = known.remove(key);
+        let keys: Vec<_> = diff.files.iter().map(key_of).collect();
+        let has_same_files = keys == self.keys;
+        self.keys = keys;
+        let mut changed = Vec::new();
+        for (ix, (diff, read)) in diff.files.into_iter().zip(read).enumerate() {
+            let before = known.remove(&self.keys[ix]);
+            if before.as_ref().is_none_or(|before| before.diff != diff) {
+                changed.push(ix);
+            }
             let is_open = before.as_ref().is_none_or(|file| file.is_open);
+            // Only one of two files with the same key can go on from what was known.
+            let is_known = before.as_ref().is_some_and(|before| before.diff.patch == diff.patch);
+            let read = read.or_else(|| diff.patch.as_deref().filter(|_| !is_known).map(read_patch));
             let file = match (read, before) {
                 (Some((Expanded { diff: text, gaps }, counts)), _) => {
                     let lines = Some(Rc::new(text.lines(&diff.path)));
@@ -172,12 +188,18 @@ impl FileStack {
                     StackFile { diff, counts: None, lines: None, is_open, around: Around::default() }
                 }
             };
-            self.files.insert(key.clone(), file);
+            self.files.insert(self.keys[ix].clone(), file);
         }
         self.revs = Revs { old: diff.old_rev, new: diff.new_rev, is_pinned };
-        let place = self.list.logical_scroll_top();
-        self.list.reset(self.row_count());
-        self.list.scroll_to(place);
+        if has_same_files {
+            // What the tab puts first can have the totals.
+            self.list.remeasure_items(0..1);
+            changed.into_iter().for_each(|file| self.remeasure(file));
+        } else {
+            let place = self.list.logical_scroll_top();
+            self.list.reset(self.row_count());
+            self.list.scroll_to(place);
+        }
         cx.notify();
     }
 
@@ -214,7 +236,7 @@ impl FileStack {
                 lines.go_on_from(before);
             }
             file.lines = Some(lines);
-            self.remeasure(key);
+            self.remeasure_key(key);
             cx.notify();
         }
     }
@@ -247,10 +269,15 @@ impl FileStack {
         self.keys.iter().position(|other| other == key)
     }
 
-    fn remeasure(&self, key: &FileKey) {
+    /// Has the height of a file's lines found anew.
+    fn remeasure(&self, file: usize) {
+        let body = self.header_row(file) + 1;
+        self.list.remeasure_items(body..body + 1);
+    }
+
+    fn remeasure_key(&self, key: &FileKey) {
         if let Some(file) = self.place(key) {
-            let body = self.header_row(file) + 1;
-            self.list.remeasure_items(body..body + 1);
+            self.remeasure(file);
         }
     }
 
@@ -264,7 +291,7 @@ impl FileStack {
         if (item_ix, offset_in_item) > (header, px(0.)) {
             self.pinned = Some(vec![(Spot::Header(key.clone()), px(0.))]);
         }
-        self.remeasure(key);
+        self.remeasure_key(key);
         cx.notify();
     }
 
@@ -273,7 +300,7 @@ impl FileStack {
         if let Some(file) = self.files.get_mut(key) {
             file.is_open = true;
             self.pinned = Some(vec![(Spot::Header(key.clone()), px(0.))]);
-            self.remeasure(key);
+            self.remeasure_key(key);
             cx.notify();
         }
     }

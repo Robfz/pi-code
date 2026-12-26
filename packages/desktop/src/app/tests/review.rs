@@ -18,6 +18,7 @@ use super::*;
 use crate::review::Tab;
 use crate::views::lines::Side;
 use crate::views::lines::testing;
+use crate::views::renders::READING;
 
 /// Opens a conversation of a `review` fixture with its pane on `tab`, drawn once everything is read.
 pub fn open_review<'a>(
@@ -45,12 +46,7 @@ pub fn open_pane(store: &Entity<Store>, cx: &mut VisualTestContext, tab: Tab) {
 /// Waits until the tab has read what it shows.
 #[track_caller]
 pub fn settle(cx: &mut VisualTestContext) {
-    // The button that says so takes no click meanwhile.
-    wait(cx, |cx| shows(cx, "Close pane") && !shows(cx, "Loading") && !is_reading(cx));
-}
-
-fn is_reading(cx: &mut VisualTestContext) -> bool {
-    cx.update(|window, _| window.find("refresh-review").disabled() == Some(true))
+    wait(cx, |cx| shows(cx, "Close pane") && !shows(cx, "Loading") && !READING.get());
 }
 
 /// Presses the Refresh button, and waits until everything is read again.

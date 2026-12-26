@@ -20,7 +20,7 @@ impl Changes {
         let is_branch = self.mode(cx).branch;
         let stack = self.stack.read(cx);
         let has_files = matches!(self.state, State::Loaded(_)) && stack.len() > 0;
-        let totals = has_files.then(|| totals(stack.len(), stack.counts(), &Look::of(cx)).ml_auto());
+        let totals = has_files.then(|| totals(stack.len(), stack.counts(), &Look::of(cx)));
         h_flex()
             .w_full()
             .flex_wrap()
@@ -92,8 +92,8 @@ impl Changes {
             .icon(IconName::RefreshCw)
             .label("Fetch")
             .text_color(Look::of(cx).muted)
-            .loading(is_fetching)
             .disabled(is_fetching)
+            .when(is_fetching, |button| button.opacity(0.5))
             .on_click(cx.listener(|this, _, window, cx| this.fetch(window, cx)))
     }
 }
