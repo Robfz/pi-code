@@ -14,10 +14,14 @@ use pi_code_client::protocol::{GitBranches, GitDiff};
 
 use super::TabView;
 use super::stack::{FileStack, Outdated};
-use super::states::{EmptyState, load_error, loading, not_a_repository};
+use super::states::{EmptyState, load_error, loading, not_a_repository, reload_error};
 use crate::review::{DiffMode, Part, Review, ReviewChanged};
 use crate::store::Store;
 use crate::visible::{visible, visible_lines};
+
+/// What can fail to be read.
+const DIFF: &str = "the diff";
+const BRANCHES: &str = "the branches";
 
 enum State {
     Loading,
@@ -40,6 +44,8 @@ pub struct Changes {
     /// What the diff shown, or on its way, is of. None while there is no base.
     of: Option<DiffOf>,
     state: State,
+    /// What couldn't be read again of what is shown, and why.
+    failure: Option<(&'static str, ApiError)>,
     /// Stands for the diff shown.
     etag: Option<Etag>,
     request: Option<Task<()>>,
@@ -80,6 +86,7 @@ impl Changes {
             stack,
             of: None,
             state: State::Loading,
+            failure: None,
             etag: None,
             request: None,
             is_branch: false,
@@ -150,6 +157,9 @@ impl Changes {
     ) {
         self.request = None;
         cx.notify();
+        if result.is_ok() {
+            self.forget_failure(DIFF, window, cx);
+        }
         match result {
             Ok(Revalidated::Unchanged) => {}
             Ok(Revalidated::Changed { value, etag }) if value.files.is_empty() => {
@@ -166,13 +176,30 @@ impl Changes {
                 self.stack.update(cx, |stack, cx| stack.show(value, false, window, cx));
                 self.tell_count(cx);
             }
-            Err(error) => self.show_state(State::Failed { what: "the diff", error }, cx),
+            Err(error) => self.fail(DIFF, error, window, cx),
+        }
+    }
+
+    /// Says that `what` couldn't be read. A diff that is shown stays, unless the server says something of it.
+    fn fail(&mut self, what: &'static str, error: ApiError, window: &mut Window, cx: &mut Context<Self>) {
+        if !matches!(self.state, State::Loaded(_)) || error.is_answer() {
+            self.request = None;
+            return self.show_state(State::Failed { what, error }, cx);
+        }
+        self.failure = Some((what, error));
+        self.stack.update(cx, |stack, cx| stack.remeasure_lead(window, cx));
+    }
+
+    fn forget_failure(&mut self, what: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.failure.take_if(|(failed, _)| *failed == what).is_some() {
+            self.stack.update(cx, |stack, cx| stack.remeasure_lead(window, cx));
         }
     }
 
     /// Shows a state without files.
     fn show_state(&mut self, state: State, cx: &mut Context<Self>) {
         self.state = state;
+        self.failure = None;
         self.etag = None;
         self.stack.update(cx, |stack, cx| stack.clear(cx));
         self.tell_count(cx);
@@ -207,15 +234,13 @@ impl Changes {
         match result {
             Ok(branches) => {
                 self.branches = Some(branches);
+                self.forget_failure(BRANCHES, window, cx);
                 // The default can be another one, or the first that is known.
                 if self.of.is_none() || self.wanted(cx) != self.of {
                     self.load(window, cx);
                 }
             }
-            Err(error) if self.mode(cx).branch => {
-                self.request = None;
-                self.show_state(State::Failed { what: "the branches", error }, cx);
-            }
+            Err(error) if self.mode(cx).branch => self.fail(BRANCHES, error, window, cx),
             // A clean tree then offers to compare with a branch, without its name.
             Err(_) => {}
         }
@@ -252,10 +277,14 @@ impl Changes {
         }
         let is_branch = self.mode(cx).branch;
         let fetch_error = self.fetch_error.clone().filter(|_| is_branch);
+        let failure = self.failure.as_ref().map(|(what, error)| {
+            reload_error(what, error, cx.listener(|this, _, window, cx| this.refresh(window, cx)), cx)
+        });
         v_flex()
             .w_full()
             .child(self.render_toolbar(cx))
             .children(fetch_error.map(|error| toolbar::fetch_error(error, cx)))
+            .children(failure)
             .children(self.render_state(is_branch, cx))
             .into_any_element()
     }

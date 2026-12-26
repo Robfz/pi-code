@@ -26,6 +26,7 @@ struct Log {
     holds_streams: AtomicBool,
     requests: Mutex<Vec<String>>,
     holds: Mutex<Option<&'static str>>,
+    fails: Mutex<Option<&'static str>>,
 }
 
 pub struct Proxy {
@@ -96,6 +97,12 @@ impl Proxy {
         *self.log.holds.lock().unwrap() = text;
     }
 
+    /// Answers the requests with this text in them, as `requests` has them, that git failed, for as long as it
+    /// is the one set.
+    pub fn fail(&self, text: Option<&'static str>) {
+        *self.log.fails.lock().unwrap() = text;
+    }
+
     /// Whether the event stream is held up, after the text it was last set to if that was let through before.
     pub fn is_stalled(&self) -> bool {
         self.log.is_stalled.load(Ordering::Relaxed)
@@ -148,6 +155,12 @@ fn pass_on(mut client: TcpStream, address: &str, server: &str, log: &Log) {
     log.requests.lock().unwrap().push(whole.clone());
     while log.holds.lock().unwrap().is_some_and(|text| whole.contains(text)) {
         thread::sleep(Duration::from_millis(1));
+    }
+    if log.fails.lock().unwrap().is_some_and(|text| whole.contains(text)) {
+        let body = r#"{"error":{"code":"git_failed","message":"git failed:\nno luck"}}"#;
+        let head = format!("HTTP/1.1 502 Bad Gateway\r\nContent-Length: {}\r\n\r\n", body.len());
+        let _ = client.write_all((head + body).as_bytes());
+        return;
     }
     let is_stream = request.contains("/api/stream");
     while is_stream && log.holds_streams.load(Ordering::Relaxed) {

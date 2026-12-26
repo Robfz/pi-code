@@ -62,6 +62,12 @@ impl ApiError {
         }
     }
 
+    /// Whether the server says something of what it was asked for, such as that there is none, rather than
+    /// that it couldn't be reached or couldn't find out: what was read before may still hold then.
+    pub fn is_answer(&self) -> bool {
+        matches!(self, Self::Response { status, .. } if *status < 500)
+    }
+
     /// What to log: nothing of what was sent or received.
     pub(crate) fn kind(&self) -> String {
         match self {

@@ -1,7 +1,8 @@
 //! A file of the conversation's folder, as it is on disk or in a commit, under a row with its name.
 //!
 //! A file on disk is read again whenever it may have changed and whenever lines of it are opened. What is
-//! read stays in place then, with the lines marked (`moves.rs`). One in a commit is always the same.
+//! read stays in place then, with the lines marked (`moves.rs`), also when it can't be read. One in a commit is
+//! always the same.
 
 use std::ops::Range;
 use std::rc::Rc;
@@ -26,7 +27,7 @@ use crate::tools::plural;
 use crate::views::lines::{CodeFont, LineSelection, Lines, Side};
 use crate::views::look::{Look, MICRO, MICRO_LINE};
 use crate::views::review::references::add_reference;
-use crate::views::review::states::{load_error, loading, not_a_repository};
+use crate::views::review::states::{load_error, loading, not_a_repository, reload_error};
 use crate::visible::visible;
 
 const HEADER: Pixels = px(36.);
@@ -59,6 +60,8 @@ pub struct Viewer {
     /// From the conversation's folder, as the server has it.
     path: Option<String>,
     state: State,
+    /// Why what is shown couldn't be read again, if the last time it couldn't.
+    failure: Option<ApiError>,
     /// Stands for the file shown.
     etag: Option<Etag>,
     request: Option<Task<()>>,
@@ -90,6 +93,7 @@ impl Viewer {
             rev: file.rev,
             path: None,
             state: State::Loading,
+            failure: None,
             etag: None,
             request: None,
             target: file.target,
@@ -151,7 +155,9 @@ impl Viewer {
         cx: &mut Context<Self>,
     ) {
         self.request = None;
+        self.failure = None;
         cx.notify();
+        let shows_file = !matches!(self.state, State::Loading | State::Failed(_));
         match result {
             Ok(Revalidated::Unchanged) => {}
             Ok(Revalidated::Changed { value, etag }) => {
@@ -167,6 +173,7 @@ impl Viewer {
                 self.path = Some(value.path);
                 self.replace(state, window);
             }
+            Err(error) if shows_file && !error.is_answer() => self.failure = Some(error),
             Err(error) => {
                 self.etag = None;
                 self.replace(State::Failed(error), window);
@@ -214,7 +221,7 @@ impl Viewer {
     }
 
     /// Marks the lines that were opened and brings them to the middle, once the file is there. Of lines past
-    /// its end it says so.
+    /// its end it says so, unless the file may be longer by now.
     fn show_target(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let count = match &self.state {
             State::Text(lines) => lines.len(),
@@ -222,11 +229,14 @@ impl Viewer {
             _ => return,
         };
         let Some(target) = self.target.filter(|_| self.is_target_waiting) else { return };
-        self.is_target_waiting = false;
-        cx.notify();
         // They come from what anyone wrote.
         let start = target.start.min(target.end).max(1);
         let end = target.start.max(target.end).max(1);
+        if end as usize > count && self.failure.is_some() {
+            return;
+        }
+        self.is_target_waiting = false;
+        cx.notify();
         if end as usize > count {
             self.marked = None;
             let lines = plural(count, "line", "lines");
@@ -394,9 +404,13 @@ fn text_of(content: &str) -> SharedString {
 impl Render for Viewer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = self.render_body(cx);
+        let failure = self.failure.as_ref().map(|error| {
+            reload_error("the file", error, cx.listener(|this, _, window, cx| this.reload(window, cx)), cx)
+        });
         v_flex()
             .size_full()
             .child(self.render_header(cx))
+            .children(failure)
             .child(div().flex_1().min_h_0().w_full().child(body))
     }
 }

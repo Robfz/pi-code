@@ -105,12 +105,12 @@ impl Header {
     /// there is no room for the folder.
     fn render_place(shown: &Shown, cx: &App) -> Div {
         let muted = cx.theme().muted_foreground;
-        let part = |icon: IconName, text: SharedString| {
+        let part = |icon: IconName, name: &'static str, text: SharedString| {
             h_flex()
-                .id(icon.path())
+                .id(name)
                 .test_support()
                 .role(Role::Label)
-                .aria_label(text.clone())
+                .aria_label(format!("{name} {text}"))
                 .min_w_0()
                 .gap_1p5()
                 .child(Icon::new(icon).xsmall())
@@ -121,9 +121,9 @@ impl Header {
             .gap_2()
             .text_sm()
             .text_color(muted)
-            .when(!shown.reviewing, |el| el.child(part(IconName::Folder, shown.project.clone())))
+            .when(!shown.reviewing, |el| el.child(part(IconName::Folder, "Folder", shown.project.clone())))
             .when(!shown.reviewing && shown.branch.is_some(), |el| el.child("·"))
-            .children(shown.branch.clone().map(|branch| part(IconName::GitBranch, branch)))
+            .children(shown.branch.clone().map(|branch| part(IconName::GitBranch, "Branch", branch)))
             .when(shown.dirty, |el| el.child(div().size_1p5().flex_none().rounded_full().bg(muted)))
     }
 

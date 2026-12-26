@@ -1,14 +1,15 @@
 //! What a tab shows while it has nothing else to: that it loads, failed or is empty.
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, v_flex};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
 use pi_code_client::api::ApiError;
 
 use crate::views::error_text;
-use crate::views::look::{Look, META, MICRO, STEP, STEP_LINE};
-use crate::visible::visible_lines;
+use crate::views::look::{Look, META, MICRO, MICRO_LINE, STEP, STEP_LINE};
+use crate::visible::{visible, visible_lines};
 
 /// Three bars. They don't move, as that would draw the window for as long as it takes.
 pub fn loading(cx: &App) -> AnyElement {
@@ -107,5 +108,43 @@ pub fn load_error(
         .text_size(META)
         .child(div().w_full().min_w_0().child(error_text(text, cx)))
         .child(Button::new("retry-review").small().outline().label("Retry").on_click(retry))
+        .into_any_element()
+}
+
+/// That what is shown under it couldn't be read again, in one line with a way to ask for it. The tooltip has
+/// the whole reason.
+pub fn reload_error(
+    what: &str,
+    error: &ApiError,
+    retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> AnyElement {
+    let look = Look::of(cx);
+    let text = format!("Couldn't read {what} again: {error}");
+    let line = visible(text.split_whitespace().collect::<Vec<_>>().join(" "));
+    let whole = visible_lines(&text);
+    h_flex()
+        .flex_none()
+        .w_full()
+        .gap_2()
+        .px_3()
+        .py_1p5()
+        .border_b_1()
+        .border_color(look.hairline)
+        .text_size(MICRO)
+        .line_height(MICRO_LINE)
+        .text_color(look.muted)
+        .child(
+            div()
+                .id("reload-error")
+                .test_support()
+                .role(Role::Alert)
+                .aria_label(line.clone())
+                .min_w_0()
+                .truncate()
+                .child(line)
+                .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx)),
+        )
+        .child(Button::new("retry-reload").link().xsmall().px_0().flex_none().label("Retry").on_click(retry))
         .into_any_element()
 }

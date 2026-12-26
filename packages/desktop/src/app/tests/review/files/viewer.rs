@@ -316,3 +316,45 @@ fn only_what_is_in_sight_of_a_large_file_is_drawn(cx: &mut TestAppContext) {
     scroll_pane(cx, 300.);
     assert!(LINES.get() - drawn < 100, "{}", LINES.get() - drawn);
 }
+
+#[gpui::test]
+fn a_file_that_cannot_be_read_again_stays_as_it_was(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review"]);
+    let proxy = Proxy::new(&harness);
+    let id = harness.conversations[0].id();
+    harness.wait_for(id, |s| s.git_status.status().is_some());
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    select(&store, cx, id);
+    open_lines(&store, cx, WORDS, (1605, 1606));
+    scroll_pane(cx, 130.);
+    let (place, wrapped) = (number(cx, WORDS_VIEW, Side::New, 1605), WRAPPED.get());
+
+    let failure = "Couldn't read the file again: git failed: no luck";
+    proxy.fail(Some("/files/content?"));
+    refresh(cx);
+    let line = place_of(cx, failure).size.height + px(13.);
+    assert_eq!(number(cx, WORDS_VIEW, Side::New, 1605).y, place.y + line, "all of it is under the line");
+    assert_eq!((marked(cx, WORDS_VIEW), WRAPPED.get()), (lines(1605, 1606), wrapped));
+    // Lines that it has are gone to, and others wait for it.
+    open_lines(&store, cx, WORDS, (40, 41));
+    assert_eq!(marked(cx, WORDS_VIEW), lines(40, 41));
+    open_lines(&store, cx, WORDS, (3201, 3201));
+    assert_eq!((marked(cx, WORDS_VIEW), notifications(cx)), (lines(40, 41), 0));
+
+    proxy.fail(None);
+    write(&harness, WORDS, read(&harness, WORDS) + "// The last one\n");
+    click_label(cx, "Retry");
+    settle(cx);
+    assert!(!shows(cx, failure));
+    assert_eq!(marked(cx, WORDS_VIEW), lines(3201, 3201));
+
+    // That it is gone is true of the file.
+    std::fs::remove_file(format!("{}/{WORDS}", harness.conversations[0].cwd)).unwrap();
+    refresh(cx);
+    assert!(shows(cx, "This file no longer exists."));
+    // It isn't known to be there again.
+    proxy.fail(Some("/files/content?"));
+    refresh(cx);
+    assert!(shows(cx, "Couldn't load the file: git failed:\nno luck"));
+}

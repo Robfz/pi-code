@@ -320,3 +320,64 @@ fn a_conversation_opened_again_has_its_mode(cx: &mut TestAppContext) {
     click_label(cx, "Base branch: release/1.0");
     wait(cx, |cx| shows(cx, "main"));
 }
+
+#[gpui::test]
+fn a_diff_that_cannot_be_read_again_stays_as_it_was(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review"]);
+    let proxy = Proxy::new(&harness);
+    let id = harness.conversations[0].id();
+    harness.wait_for(id, |s| s.git_status.status().is_some());
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    select(&store, cx, id);
+    open_pane(&store, cx, Tab::Changes);
+    go_to(cx, "Modified data/words.ts");
+    scroll_pane(cx, 60.);
+    let (place, wrapped) = (number(cx, "data/words.ts", Side::New, 8), WRAPPED.get());
+    let failure = "Couldn't read the diff again: git failed: no luck";
+
+    for fails in [true, false] {
+        proxy.fail(Some("/git/diff").filter(|_| fails));
+        refresh(cx);
+        assert_eq!((number(cx, "data/words.ts", Side::New, 8), WRAPPED.get()), (place, wrapped));
+        assert!(shows(cx, "Review, 9 changed files"));
+    }
+
+    // It is said over the files, and goes on its own. What is above them has its height before it comes into
+    // sight.
+    scroll_pane(cx, -1e6);
+    let first = "Go to Modified assets/logo.png";
+    let above = f32::from(place_of(cx, first).top()) - 60.;
+    scroll_pane(cx, above);
+    let top = place_of(cx, first).top();
+    for fails in [true, false] {
+        proxy.fail(Some("/git/diff").filter(|_| fails));
+        refresh(cx);
+        assert_eq!(place_of(cx, first).top(), top);
+        scroll_pane(cx, -20.);
+        assert_eq!(place_of(cx, first).top(), top + px(20.));
+        assert_eq!(shows(cx, failure), fails);
+        scroll_pane(cx, 20.);
+    }
+    scroll_pane(cx, -1e6);
+    assert!(!shows(cx, failure));
+
+    // So does one of a branch when its branches can't be read.
+    click_label(cx, "Branch");
+    settle(cx);
+    let added = "Go to Added src/tokens.ts";
+    proxy.fail(Some("/git/branches"));
+    refresh(cx);
+    let failure = "Couldn't read the branches again: git failed: no luck";
+    assert!(shows(cx, failure) && shows(cx, added));
+    proxy.fail(None);
+    click_label(cx, "Retry");
+    settle(cx);
+    assert!(!shows(cx, failure) && shows(cx, added));
+
+    // Another diff has nothing to stay.
+    proxy.fail(Some("/git/diff"));
+    click_label(cx, "Uncommitted");
+    settle(cx);
+    assert!(shows(cx, "Couldn't load the diff: git failed:\nno luck") && !shows(cx, added));
+}

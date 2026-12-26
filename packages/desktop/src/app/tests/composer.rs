@@ -352,7 +352,7 @@ fn names_of_files_and_branches_show_what_does_not(cx: &mut TestAppContext) {
     let (store, cx) = open_window(&harness, cx);
     select(&store, cx, conversation.id());
     send_prompt(&store, cx, conversation.id());
-    wait(cx, |cx| shows(cx, "ma\\u{202e}in"));
+    wait(cx, |cx| shows(cx, "Branch ma\\u{202e}in"));
     type_text(cx, "@ces.ts");
     wait(cx, |cx| shows(cx, "od\\u{202e}d/sli\\u{200b}ces.ts"));
     press(cx, "enter");
