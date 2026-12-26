@@ -1063,9 +1063,90 @@ impl Element for LinesView {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{black, white};
+    use gpui_kit::{Empty, TestAppContext, black, px, white};
 
-    use crate::views::diff::from_patch;
+    use super::{CodeFont, Lines, MAX_ROW, expand};
+    use crate::views::diff::{from_content, from_patch};
+
+    /// More of them with `ROUNDS=1000000`.
+    #[gpui::test]
+    fn whatever_the_text_its_rows_have_all_of_it_and_places_lead_back(cx: &mut TestAppContext) {
+        const PIECES: [&str; 26] = [
+            "a",
+            "word ",
+            " ",
+            "    ",
+            "\t",
+            "\r",
+            "\n",
+            "\n",
+            "\0",
+            "\u{1b}[1m",
+            "\u{202e}",
+            "\u{2067}",
+            "\u{200d}",
+            "\u{fe0f}",
+            "\u{feff}",
+            "é",
+            "a\u{301}\u{302}",
+            "العربية",
+            "日本語",
+            "👩\u{200d}💻",
+            "👨‍👩‍👧‍👦",
+            "🇪🇸",
+            "क\u{94d}",
+            "\u{2028}",
+            "x-y_z/",
+            "\u{e0061}",
+        ];
+        cx.update(crate::app::init);
+        let (_, cx) = cx.add_window_view(|_, _| Empty);
+        let mut seed = 5_u64;
+        let mut random = |below: usize| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as usize % below
+        };
+        let rounds = std::env::var("ROUNDS").ok().and_then(|rounds| rounds.parse().ok()).unwrap_or(2_000);
+        for round in 0..rounds {
+            let mut text: String = (0..random(40)).map(|_| PIECES[random(PIECES.len())]).collect();
+            if round % 100 == 0 {
+                text += &["\u{301}", "\u{200d}👩", "x", "\t"][random(4)].repeat(MAX_ROW + random(MAX_ROW));
+            }
+            let lines = match round % 4 {
+                0 => Lines::plain(text),
+                1 => Lines::prompted("$", text),
+                2 => Lines::code(text, random(2) * u32::MAX as usize + 1, "a.rs"),
+                _ => from_content(&text).lines("a.rs"),
+            };
+            let width = px([0., 1., 30., 200., 5000.][random(5)]);
+            cx.update(|window, cx| {
+                let font = CodeFont::new(px(13.), cx);
+                let layout = lines.layout(width, &font.text_font(window), window);
+                let mut rows = layout.rows.iter().peekable();
+                for ix in 0..lines.len() {
+                    let (line, drawn) = (lines.line(ix), expand(lines.line(ix)));
+                    assert_eq!(lines.top_of(ix, width, &font, window), rows.peek().unwrap().top);
+                    let mut end = 0;
+                    while let Some(row) = rows.next_if(|row| row.line == ix) {
+                        assert!(row.range.start == end && row.range.len() <= MAX_ROW, "{line:?}");
+                        end = row.range.end;
+                        let text = layout.line_text(&lines, row);
+                        assert_eq!(text.part(row.range.clone()), drawn[row.range.clone()], "{line:?}");
+                        // Any character of the row leads to one of the line, and that to where it is drawn.
+                        let places = row.range.clone().step_by(1 + row.range.len() / 20);
+                        for at in places.filter(|at| drawn.is_char_boundary(*at)) {
+                            let source = text.to_source(at);
+                            assert!(line.is_char_boundary(source), "{line:?}");
+                            assert!(text.to_drawn(source) <= at, "{line:?}");
+                            assert_eq!(text.to_source(text.to_drawn(source)), source, "{line:?}");
+                        }
+                    }
+                    assert_eq!(end, drawn.len(), "{line:?}");
+                }
+                assert!(rows.next().is_none());
+            });
+        }
+    }
 
     #[test]
     fn lines_with_more_around_them_keep_their_colours() {

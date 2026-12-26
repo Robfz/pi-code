@@ -292,3 +292,78 @@ fn whatever_is_shown_the_diff_leads_from_one_file_to_the_other() {
         assert_eq!(inner(&alone), inner(&known));
     }
 }
+
+/// More of them with `ROUNDS=1000000`.
+#[test]
+fn no_patch_or_file_breaks_what_is_made_of_it() {
+    const PIECES: [&str; 34] = [
+        "@@ -1,3 +1,3 @@",
+        "@@ -1 +1 @@ f",
+        "@@ -0,0 +1,2 @@",
+        "@@ -5,2 +5,2 @@",
+        "@@ -9,99 +9,99 @@",
+        "@@ -4294967290,5 +4294967290,5 @@",
+        "@@ -18446744073709551615 +1 @@",
+        "@@ -4294967295 +1 @@",
+        "@@ nonsense",
+        "@@",
+        "@@ -",
+        "--- a",
+        "+++ b",
+        "diff --git a/x b/x",
+        "\\ No newline at end of file",
+        "+",
+        "-",
+        " ",
+        "a",
+        "+a",
+        "-a",
+        " a",
+        "é",
+        "a\u{301}",
+        "👩\u{200d}💻",
+        "\u{202e}",
+        "\u{85}",
+        "\0",
+        "\t",
+        "\r",
+        "\r\n",
+        "\n",
+        "\n",
+        "\n",
+    ];
+    let rounds = std::env::var("ROUNDS").ok().and_then(|rounds| rounds.parse().ok()).unwrap_or(20_000);
+    let mut random = Random(11);
+    let mut text = |length: usize| -> String {
+        (0..random.below(length)).map(|_| PIECES[random.below(PIECES.len())]).collect()
+    };
+    let check = |expanded: &Expanded| {
+        let DiffText { text, diff } = &expanded.diff;
+        let lines: Vec<_> = text.split('\n').collect();
+        assert!(lines.len() == diff.marks.len() || text.is_empty() && diff.marks.is_empty());
+        for (line, mark) in lines.iter().zip(&diff.marks) {
+            // It is on characters, or this panics.
+            mark.emphasis.clone().map(|part| &line[part]);
+            assert!(mark.numbers.iter().flatten().all(|number| u32::try_from(*number).is_ok()));
+        }
+        let places = diff.strips.iter().map(|strip| strip.line);
+        assert!(places.clone().is_sorted() && places.max().is_none_or(|last| last <= diff.marks.len()));
+        assert!(expanded.gaps.iter().all(|gap| gap.strip < diff.strips.len()));
+    };
+    for round in 0..rounds {
+        let (patch, file) = (text(30), text(12));
+        let alone = read(&patch);
+        check(&alone);
+        let mut shown = Shown::default();
+        for gap in 0..round % 4 {
+            shown.add(gap, [Direction::Down, Direction::Up, Direction::All][(round / 4 + gap) % 3]);
+        }
+        // A file that it does fit, from its own lines, when it starts at the first.
+        let own = alone.diff.text.split('\n').zip(&alone.diff.diff.marks);
+        let own = own.filter(|(_, mark)| mark.change != Some(Change::Removed));
+        let own: String = own.map(|(line, _)| format!("{line}\n")).collect();
+        for file in [file, own] {
+            expand(&patch, &file, &shown).iter().for_each(&check);
+        }
+    }
+}

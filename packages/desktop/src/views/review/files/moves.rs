@@ -90,4 +90,24 @@ mod tests {
         let (before, after) = (Lines::plain("a\nb"), Lines::plain("x\na\nb"));
         assert_eq!(Moves::new(&before, &after).line(40), 2);
     }
+
+    #[test]
+    fn every_line_has_a_place_whatever_changed() {
+        let mut seed = 3_u64;
+        let mut random = |below: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % below
+        };
+        for _ in 0..5_000 {
+            let mut text = || -> String {
+                let pieces = ["a", "b", "\n", "\n", "}", "é", "\r"];
+                (0..random(20)).map(|_| pieces[random(7) as usize]).collect()
+            };
+            let (before, after) = (Lines::plain(text()), Lines::plain(text()));
+            let moves = Moves::new(&before, &after);
+            assert!((0..before.len() + 3).all(|line| moves.line(line) < after.len()));
+            let same = Moves::new(&before, &before);
+            assert!((0..before.len()).all(|line| same.line(line) == line));
+        }
+    }
 }
