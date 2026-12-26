@@ -12,6 +12,9 @@ use crate::views::conversation_row::status_mark;
 use crate::views::look::{META, MICRO_LINE};
 use crate::visible::visible;
 
+/// The longest title in a tooltip, in characters: the kit's doesn't wrap.
+const LONGEST: usize = 80;
+
 /// The numbered conversations, which scroll when there are many.
 pub fn conversations(
     running: &[Listed],
@@ -56,6 +59,10 @@ fn conversation(
 ) -> Button {
     let colors = Colors::of(cx);
     let (title, folder) = (visible(row.title.clone()), visible(folder.clone()));
+    let short = match title.char_indices().nth(LONGEST) {
+        Some((end, _)) => format!("{}…", &title[..end]),
+        None => title.to_string(),
+    };
     // Only what is worth a glance has a mark.
     let mark = match row.status {
         Status::Idle => div().size_4().flex_none(),
@@ -73,7 +80,7 @@ fn conversation(
         .when(is_current, |button| button.bg(colors.current))
         .aria_selected(is_current)
         .accessibility_label(format!("{position} {title} ({folder}), {}", row.status.label()))
-        .tooltip(format!("{title} · {folder}"))
+        .tooltip(format!("{short} · {folder}"))
         .tooltip_placement(Placement::Right)
         .child(
             div()

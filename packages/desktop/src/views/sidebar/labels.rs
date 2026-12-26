@@ -41,7 +41,7 @@ pub fn heading(section: Section, cx: &App) -> AnyElement {
 }
 
 /// The icon, the name and the state of a label's place.
-fn title(
+fn texts(
     icon: AnyElement,
     name: &str,
     path: &str,
@@ -54,7 +54,7 @@ fn title(
         .id("name")
         .min_w_0()
         .truncate()
-        .tooltip(move |window, cx| Tooltip::new(path.clone()).build(window, cx))
+        .tooltip(move |window, cx| Tooltip::new(path.clone()).max_w(px(480.)).build(window, cx))
         .child(visible(name.to_owned()));
     let extra = || h_flex().font_weight(FontWeight::NORMAL).text_color(faint);
     let branch = branch.map(|branch| {
@@ -129,7 +129,7 @@ pub fn group(
         GroupKind::Folder => IconName::Folder,
         GroupKind::Repository => IconName::FolderGit2,
     };
-    let texts = title(
+    let texts = texts(
         icon(kind, cx),
         &group.label,
         &group.path,
@@ -226,7 +226,7 @@ pub fn checkout(
         true => status_mark(Status::Working, cx).into_any_element(),
         false => icon(IconName::GitFork, cx),
     };
-    let texts = title(
+    let texts = texts(
         lead,
         &checkout.name,
         &checkout.cwd,

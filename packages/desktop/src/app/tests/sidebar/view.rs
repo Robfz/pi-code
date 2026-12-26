@@ -70,6 +70,18 @@ fn open_small(api: Api, cx: &mut TestAppContext) -> (Entity<Store>, &mut VisualT
     (store, cx)
 }
 
+/// Sends a prompt, which puts the conversation at the top.
+#[track_caller]
+fn prompt(store: &Entity<Store>, cx: &mut VisualTestContext, id: &str) {
+    let recency = |store: &Store| store.overview().row(id).unwrap().recency;
+    let before = store.read_with(cx, |store, _| recency(store));
+    send_prompt(store, cx, id);
+    run_until(store, cx, |store| {
+        let first = store.overview().active.first().map(|listed| listed.row.key.to_string());
+        recency(store) > before && first.as_deref() == Some(id) && !store.agents[id].is_streaming
+    });
+}
+
 fn asked() -> Vec<Ask> {
     ASKED.with_borrow(Clone::clone)
 }
@@ -173,7 +185,7 @@ fn what_is_being_opened_works_and_starts_nothing_else(cx: &mut TestAppContext) {
     proxy.hold(Some("POST /api/agents {"));
     click(cx, "New conversation in p-1/docs");
     wait(cx, |cx| is_off(cx, "New conversation in p-1/main"));
-    assert_eq!(proxy.requests("POST /api/agents {").len(), 1);
+    wait(cx, |_| proxy.requests("POST /api/agents {").len() == 1);
     proxy.hold(None);
     let docs = &harness.titled("Write the docs").cwd;
     run_until(&store, cx, |store| store.session().is_some_and(|s| s.is_ready() && s.agent.cwd == *docs));
@@ -226,20 +238,53 @@ fn a_click_asks_about_what_it_was_on(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn what_is_on_its_way_out_is_not_asked_about_again(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["layout"]);
+    let proxy = Proxy::new(&harness);
+    let (store, cx) = open_listed(proxy.api.clone(), cx);
+    cx.simulate_resize(size(px(1200.), px(1200.)));
+    wait(cx, |cx| rows(cx).len() == 7);
+    let are_off = |cx: &mut VisualTestContext, labels: &[&str]| -> Vec<bool> {
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let is_off = |label: &&str| window.find_by_label(label).disabled() == Some(true);
+            labels.iter().map(is_off).collect()
+        })
+    };
+    let deletes = [
+        "Delete Fix the parser (p-1)",
+        "Delete Fix the parser (p-1/fix-parser)",
+        "Delete Write the docs (p-1/docs)",
+    ];
+    proxy.hold(Some("DELETE"));
+    let fix = row(&store, cx, "Fix the parser");
+    drop(store.update(cx, |store, cx| store.delete(&store.delete_target(&fix), cx)));
+    assert_eq!(are_off(cx, &deletes), [true, true, false]);
+
+    // One worktree at a time is removed.
+    let removes = ["Remove worktree p-1/docs", "Remove worktree p-1/gone"];
+    assert_eq!(are_off(cx, &removes), [false, false]);
+    let docs = &harness.titled("Write the docs").cwd;
+    drop(store.update(cx, |store, cx| store.remove_worktree(docs, false, cx)));
+    assert_eq!(are_off(cx, &removes), [true, true]);
+    for label in deletes.iter().take(2).chain(&removes) {
+        click(cx, label);
+    }
+    assert!(asked().is_empty());
+    proxy.hold(None);
+    // It has changes, so it stays.
+    run_until(&store, cx, |store| store.removing().is_none() && store.agents.len() == 1);
+    assert_eq!(are_off(cx, &removes), [false, false]);
+}
+
+#[gpui::test]
 fn a_click_whose_row_moves_does_nothing_to_the_one_that_came(cx: &mut TestAppContext) {
     let harness = Harness::start(&["chat:3"]);
     let proxy = Proxy::new(&harness);
     let (store, cx) = open_listed(proxy.api.clone(), cx);
     cx.simulate_resize(size(px(1200.), px(1800.)));
-    let at_top = |cx: &mut VisualTestContext, chat: usize| {
-        let conversation = &harness.conversations[chat];
-        send_prompt(&store, cx, conversation.id());
-        run_until(&store, cx, |store| {
-            let agent = &store.agents[conversation.id()];
-            let first = store.overview().active.first().map(|listed| listed.row.key.to_string());
-            first.as_deref() == Some(conversation.id()) && !agent.is_streaming
-        });
-    };
+    let at_top =
+        |cx: &mut VisualTestContext, chat: usize| prompt(&store, cx, harness.conversations[chat].id());
     let nothing_happened = |cx: &mut VisualTestContext| {
         assert!(store.read_with(cx, |store, _| store.conversation.is_none() && store.opening().is_none()));
         assert!(asked().is_empty());
@@ -308,18 +353,11 @@ fn what_is_in_sight_stays_there(cx: &mut TestAppContext) {
     let harness = Harness::start(&["past-session:100", "chat:3"]);
     let (store, cx) = open_small(harness.api.clone(), cx);
     let chat = |ix: usize| harness.conversations[100 + ix].id();
-    let prompt = |cx: &mut VisualTestContext, ix: usize| {
-        send_prompt(&store, cx, chat(ix));
-        run_until(&store, cx, |store| {
-            let first = store.overview().active.first().map(|listed| listed.row.key.to_string());
-            first.as_deref() == Some(chat(ix)) && !store.agents[chat(ix)].is_streaming
-        });
-    };
     wait(cx, |cx| rows(cx).len() > 5);
     let first = |cx: &mut VisualTestContext| rows(cx)[0].clone();
 
     // At the top, what comes first is to be seen.
-    prompt(cx, 2);
+    prompt(&store, cx, chat(2));
     assert!(first(cx).starts_with("Question 3, main · p-2"), "{}", first(cx));
 
     for _ in 0..3 {
@@ -327,7 +365,7 @@ fn what_is_in_sight_stays_there(cx: &mut TestAppContext) {
     }
     let seen = first_in_sight(cx);
     // Above it, one moves and others go and come.
-    prompt(cx, 1);
+    prompt(&store, cx, chat(1));
     assert_eq!(first_in_sight(cx), seen);
     let count = |store: &Store| store.sessions.len();
     let before = store.read_with(cx, |store, _| count(store));
@@ -414,14 +452,11 @@ fn the_keyboard_gets_to_every_conversation(cx: &mut TestAppContext) {
     let focused = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| {
             window.render_frame(cx);
-            let elements = window.within("conversations").elements().into_iter();
+            let mut elements = window.within("conversations").elements().into_iter();
             let is_control = |element: &ElementSnapshot| {
                 element.focused() == Some(true) && element.label().is_some() && element.path().len() > 1
             };
-            elements
-                .filter(is_control)
-                .last()
-                .map(|element| (element.label().unwrap().to_owned(), element.bounds()))
+            elements.rfind(is_control).map(|element| (element.label().unwrap().to_owned(), element.bounds()))
         })
     };
     // What has the focus is whole in sight, down to the end of the list and back.

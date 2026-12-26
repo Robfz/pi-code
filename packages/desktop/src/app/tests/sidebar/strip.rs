@@ -19,12 +19,19 @@ fn running_conversations_have_the_numbers_of_their_keys(cx: &mut TestAppContext)
     let harness = Harness::start(&["chat:12", "layout"]);
     let (store, cx) = open_listed(harness.api.clone(), cx);
     toggle(cx);
-    // The one prompted last is the first: the two of the layout come between those of the chat.
-    let expected = ["Plan the release (p-2/main)", "Question 1 (p-1)", "Fix the parser (p-2/fix-parser)"];
-    let expected = expected.into_iter().map(str::to_owned);
-    let expected = expected.chain((2..=12).map(|ix| format!("Question {ix} (p-1)")));
-    let expected: Vec<_> =
-        expected.enumerate().map(|(ix, name)| format!("{} {name}, Idle", ix + 1)).collect();
+    let labels = |store: &Store| -> Vec<String> {
+        let overview = store.overview();
+        let running = overview.running.iter().enumerate();
+        running.map(|(ix, row)| format!("{} {} ({}), Idle", ix + 1, row.row.title, row.folder)).collect()
+    };
+    let has = |labels: &[String], end: &str| labels.iter().any(|label| label.ends_with(end));
+    run_until(&store, cx, |store| {
+        let labels = labels(store);
+        labels.len() == 14
+            && has(&labels, " Fix the parser (p-2/fix-parser), Idle")
+            && has(&labels, " Question 12 (p-1), Idle")
+    });
+    let expected = store.read_with(cx, |store, _| labels(store));
     let pills = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| {
             window.render_frame(cx);

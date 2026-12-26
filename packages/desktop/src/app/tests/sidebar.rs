@@ -81,7 +81,8 @@ fn a_conversation_opens_its_groups_once(cx: &mut TestAppContext) {
     assert_eq!(store.read_with(cx, |store, _| collapsed(store).len()), 2);
     select(&store, cx, other);
     select(&store, cx, main);
-    assert!(store.read_with(cx, |store, _| collapsed(store).is_empty()));
+    // What the stream said before the server had the change can still come after its answer.
+    run_until(&store, cx, |store| collapsed(store).is_empty());
 }
 
 #[gpui::test]
