@@ -361,6 +361,14 @@ fn a_snapshot_that_cannot_be_read_can_be_asked_for_again(cx: &mut TestAppContext
     proxy.garble_snapshots(true);
     store.update(cx, |store, cx| store.select(harness.conversations[0].id().to_owned(), cx));
     wait(cx, |cx| shows(cx, "Try again"));
+    // The composer had the focus.
+    press(cx, "tab");
+    let has_focus = cx.update(|window, cx| {
+        window.render_frame(cx);
+        let elements = window.elements();
+        elements.iter().any(|el| el.label() == Some("Search") && el.focused() == Some(true))
+    });
+    assert!(has_focus);
     proxy.garble_snapshots(false);
     cx.update(|window, cx| window.click("retry", cx));
     run_until(&store, cx, |store| store.session().is_some());
