@@ -1,15 +1,18 @@
 //! Compares with what the TypeScript code makes of the same: every state its reducers reach
-//! (`oracle/generate.ts`), the references in texts (`oracle/refs.ts`), and the lists of conversations
-//! (`oracle/overview.ts`).
+//! (`oracle/generate.ts`), the references in texts (`oracle/refs.ts`), the lists of conversations
+//! (`oracle/overview.ts`), and the trees of sessions (`oracle/tree.ts`).
 
 use std::collections::HashMap;
 use std::process::Command;
 
 use pi_code_client::live::LiveState;
 use pi_code_client::overview::{FolderKind, GroupKind, Listed, Opening, Overview, Source, Status};
-use pi_code_client::protocol::{AgentInfo, Git, ServerEvent, SessionSummary, SidebarView, Snapshot};
+use pi_code_client::protocol::{
+    AgentInfo, Git, ServerEvent, SessionSummary, SidebarView, Snapshot, Transcript,
+};
 use pi_code_client::refs::{CodeRef, Ref, find_refs, format_code_ref, pr_ref_numbers};
 use pi_code_client::session::Session;
+use pi_code_client::tree::{Elbow, RowKind, SessionTree};
 use pi_code_client::turns::{
     ActivityKind, CallStatus, Item, Step as TurnStep, StepKind, Turn, Turns, fold_steps, group_count_label,
     group_steps, live_steps,
@@ -351,4 +354,52 @@ fn matches_the_typescript_lists_of_conversations() {
             assert_eq!(&actual[part], expected, "{part} of #{ix}");
         }
     }
+}
+
+#[derive(Deserialize)]
+struct TreeCase {
+    transcript: Transcript,
+    collapsed: Vec<String>,
+    shown: Value,
+}
+
+#[test]
+fn matches_the_typescript_trees() {
+    let cases: Vec<TreeCase> = run("oracle/tree.ts");
+    assert!(cases.len() >= 400);
+    let mut hidden = 0;
+    for (ix, TreeCase { transcript, collapsed, shown }) in cases.into_iter().enumerate() {
+        let tree = SessionTree::new(&transcript.entries, transcript.leaf_id.as_deref());
+        let rows = tree.shown(|id| collapsed.iter().any(|collapsed| collapsed == id));
+        hidden += tree.rows().len() - rows.len();
+        let row = |ix: usize| {
+            let row = &tree.rows()[ix];
+            let mut lines: Vec<bool> = tree.lines(ix).collect();
+            lines.reverse();
+            json!({
+                "id": row.id(),
+                "kind": match row.kind {
+                    RowKind::User => "user",
+                    RowKind::Assistant => "assistant",
+                    RowKind::Compaction => "compaction",
+                    RowKind::BranchSummary => "branch_summary",
+                },
+                "text": row.text(), "depth": row.depth, "children": row.children, "lines": lines,
+                "elbow": row.elbow.map(|elbow| match elbow {
+                    Elbow::First => "first",
+                    Elbow::Mid => "mid",
+                    Elbow::Last => "last",
+                }),
+                "linkUp": row.links_up, "onPath": row.on_path,
+            })
+        };
+        let actual: Vec<Value> = rows.into_iter().map(row).collect();
+        for (actual, expected) in actual.iter().zip(shown["rows"].as_array().unwrap()) {
+            assert_eq!(actual, expected, "in #{ix}");
+        }
+        assert_eq!(actual.len(), shown["rows"].as_array().unwrap().len(), "in #{ix}");
+        let current = tree.current().map(|row| tree.rows()[row].id());
+        assert_eq!(json!(current), shown["current"], "in #{ix}");
+    }
+    assert!(hidden > 100, "{hidden}");
 }

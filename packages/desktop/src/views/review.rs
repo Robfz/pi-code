@@ -50,7 +50,7 @@ trait TabView: Render + Sized {
         self.reload(window, cx);
     }
 
-    /// Gives the focus to what is typed in, if there is anything. Called when the user picks the tab.
+    /// Gives the focus to what takes keys, if there is anything. Called when the user picks the tab.
     fn focus(&mut self, _: &mut Window, _: &mut Context<Self>) {}
 
     /// Whether it is reading what it shows. The tab notifies when that changes, which draws the header too.
@@ -209,7 +209,7 @@ impl ReviewPane {
         })
     }
 
-    /// Shows the tab that the user picked, with the focus in it if it is typed in.
+    /// Shows the tab that the user picked, with the focus in it if it takes keys.
     fn pick_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         let Some(agent) = &self.agent else { return };
         self.review.update(cx, |review, cx| review.set_tab(agent, tab, cx));
@@ -410,9 +410,10 @@ impl ReviewPane {
             .border_b_1()
             .border_color(cx.theme().border)
             .child(h_flex().flex_1().min_w_0().pr_1().child(strip))
-            .child(self.font_button(false, cx))
-            .child(self.font_button(true, cx))
-            .child(refresh)
+            // The tree has no diffs, and follows the session on its own.
+            .when(shown != Tab::Tree, |header| {
+                header.child(self.font_button(false, cx)).child(self.font_button(true, cx)).child(refresh)
+            })
             .child(close)
     }
 }

@@ -15,7 +15,6 @@ mod commands;
 mod conversation;
 mod data_dir;
 mod drafts;
-mod format;
 #[allow(dead_code, reason = "views/keyboard.rs has yet to use it")]
 mod keymap;
 mod macos;
@@ -28,7 +27,6 @@ mod session_actions;
 mod slash;
 mod store;
 mod tools;
-mod tree;
 mod views;
 mod visible;
 mod web_url;
@@ -36,7 +34,7 @@ mod web_url;
 use std::path::PathBuf;
 
 use pi_code_client::api::Api;
-use pi_code_client::log;
+use pi_code_client::{format, log};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
