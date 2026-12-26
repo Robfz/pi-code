@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::harness::Harness;
 use super::proxy::Proxy;
+use super::recording::Recording;
 use super::*;
 use crate::views::TYPING_PAUSE;
 
@@ -97,6 +98,22 @@ fn every_recorded_dialog_is_answered(cx: &mut TestAppContext) {
     // The command is done: its result is a notice, its status and widgets are gone.
     run_until(&store, cx, |store| store.session().unwrap().live.notices.len() == 3);
     cx.update(|window, _| assert!(!has(window, "s0 status text") && !has(window, "s0 below")));
+}
+
+#[gpui::test]
+fn a_title_that_an_extension_sets_shows_what_is_in_it(cx: &mut TestAppContext) {
+    let recording = Recording::with(
+        "../../test/fixtures/extension-dialog.jsonl",
+        "s0 title",
+        "safe\u{202e}gnp\u{1b}[1m.exe",
+    );
+    let harness = Harness::start(&[recording.path()]);
+    let conversation = &harness.conversations[0];
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, conversation.id());
+    drop(harness.api.prompt(conversation.id(), conversation.prompt(), &[], None));
+    dialog(cx, "S0 pick a fruit");
+    assert_eq!(cx.window_title().as_deref(), Some("safe\\u{202e}gnp.exe"));
 }
 
 #[gpui::test]
@@ -292,4 +309,45 @@ fn text_typed_on_into_a_dialog_is_left_out_and_what_it_has_is_kept(cx: &mut Test
     assert_eq!(typed(cx), "v1.2");
     cx.simulate_input("!");
     assert_eq!(typed(cx), "v1.2!");
+}
+
+#[gpui::test]
+fn escape_closes_what_is_over_a_question_first(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["dev/dialogs.jsonl", "chat"]);
+    let proxy = Proxy::new(&harness);
+    let conversation = &harness.conversations[0];
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    select(&store, cx, conversation.id());
+    click(cx, "session-menu");
+    let has_menu = |window: &mut Window, _: &mut App| window.try_find("popup-menu").is_some();
+    draw_until(cx, has_menu);
+    drop(harness.api.prompt(conversation.id(), conversation.prompt(), &[], None));
+    dialog(cx, "Which environment?");
+    // The menu has the keys until it is closed.
+    press(cx, "2 escape");
+    draw_until(cx, |window, cx| !has_menu(window, cx));
+    dialog(cx, "Which environment?");
+    assert!(proxy.answers().is_empty());
+    press(cx, "2");
+    dialog(cx, "Run the migrations?");
+    assert_eq!(proxy.answers(), [json!({ "value": "production" })]);
+}
+
+#[gpui::test]
+fn a_question_takes_the_place_of_the_model_picker(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["dev/dialogs.jsonl"]);
+    let proxy = Proxy::new(&harness);
+    let conversation = &harness.conversations[0];
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    select(&store, cx, conversation.id());
+    click(cx, "model-picker");
+    draw_until(cx, |window, _| window.try_find("command").is_some());
+    drop(harness.api.prompt(conversation.id(), conversation.prompt(), &[], None));
+    dialog_comes_up(cx, "Which environment?");
+    // What is typed on is for the picker, which is gone with the composer.
+    press(cx, "2 escape");
+    dialog(cx, "Which environment?");
+    assert!(proxy.answers().is_empty());
+    press(cx, "2");
+    dialog(cx, "Run the migrations?");
 }

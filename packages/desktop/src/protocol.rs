@@ -1,9 +1,10 @@
 //! The parts of `packages/protocol` this client reads. Unknown event, entry and block types decode
 //! to an `Unknown`/`Other` variant, so a newer server doesn't break the stream.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -13,6 +14,16 @@ use crate::tool_result::{ImageData, ToolPayload, custom_details};
 /// Keeps an explicit JSON `null` as `Some(Value::Null)`, which an `Option` alone reads as `None`.
 pub fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Arc<Value>>, D::Error> {
     Arc::deserialize(d).map(Some)
+}
+
+/// The time an ISO 8601 text says, in epoch ms; 0 when it can't be read.
+pub fn epoch_ms_of(iso: &str) -> i64 {
+    iso.parse::<Timestamp>().map_or(0, Timestamp::as_millisecond)
+}
+
+fn epoch_ms<'de, D: Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
+    let time = Value::deserialize(d)?;
+    Ok(time.as_str().map_or(0, epoch_ms_of))
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -42,15 +53,75 @@ pub struct TrustPrompt {
 }
 
 /// Where a folder sits in a repo with worktrees.
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct RepoLayout {
     /// The folder holding the checkouts, or the main checkout itself.
     pub repo: String,
     /// `container`, `main` or `worktree`.
     pub role: String,
+    /// The main checkout.
+    pub main: String,
+    /// The folder where new worktrees go.
+    pub worktrees: String,
     /// The folder is gone.
     pub missing: bool,
+}
+
+/// The repositories pinned in the sidebar and the groups collapsed there, the same for every client.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SidebarView {
+    /// `RepoLayout::repo` of each.
+    pub pinned: Vec<String>,
+    /// The folders, or `RepoLayout::repo` of repositories.
+    pub collapsed: Vec<String>,
+    /// The main checkout of each pinned repository that has one.
+    pub mains: HashMap<String, String>,
+}
+
+/// Changes to a `SidebarView`: by path, whether it is pinned or collapsed from here on. The others stay.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct SidebarPatch {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pinned: BTreeMap<String, bool>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub collapsed: BTreeMap<String, bool>,
+}
+
+impl SidebarPatch {
+    pub fn pin(repo: &str, pinned: bool) -> Self {
+        Self { pinned: BTreeMap::from([(repo.to_owned(), pinned)]), ..Self::default() }
+    }
+
+    pub fn collapse(path: &str, collapsed: bool) -> Self {
+        Self { collapsed: BTreeMap::from([(path.to_owned(), collapsed)]), ..Self::default() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pinned.is_empty() && self.collapsed.is_empty()
+    }
+
+    /// Adds the changes of `later`, which win over these.
+    pub fn merge(&mut self, later: Self) {
+        self.pinned.extend(later.pinned);
+        self.collapsed.extend(later.collapsed);
+    }
+}
+
+impl SidebarView {
+    pub fn apply(&mut self, patch: &SidebarPatch) {
+        for (paths, flags) in [(&mut self.pinned, &patch.pinned), (&mut self.collapsed, &patch.collapsed)] {
+            for (path, on) in flags {
+                let at = paths.iter().position(|other| other == path);
+                match (at, on) {
+                    (None, true) => paths.push(path.clone()),
+                    (Some(at), false) => drop(paths.remove(at)),
+                    _ => {}
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -118,6 +189,20 @@ pub struct ForkResult {
     /// The message forked from, which the new session doesn't have.
     #[serde(default)]
     pub text: String,
+}
+
+/// What going to another entry of the session's tree did.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Navigated {
+    /// The leaf is where it was.
+    pub cancelled: bool,
+    #[serde(default)]
+    pub leaf_id: Option<String>,
+    /// The `seq` of the last event of the navigation: the session shows where it led once it has that one.
+    /// None from an older server.
+    #[serde(default)]
+    pub seq: Option<u64>,
 }
 
 /// A command pi runs when a prompt starts with it.
@@ -343,6 +428,9 @@ pub struct Snapshot {
 pub struct Entry {
     pub id: String,
     pub parent_id: Option<String>,
+    /// When it was made, in epoch ms; 0 when that can't be read.
+    #[serde(rename = "timestamp", default, deserialize_with = "epoch_ms")]
+    pub at: i64,
     #[serde(flatten)]
     pub body: EntryBody,
 }
@@ -594,6 +682,8 @@ pub enum StreamFrame {
         sessions: Vec<SessionSummary>,
         branches: HashMap<String, String>,
         #[serde(default)]
+        sidebar: SidebarView,
+        #[serde(default)]
         prs: PrAttachments,
     },
     Event {
@@ -616,6 +706,9 @@ pub enum StreamFrame {
     Branch {
         cwd: String,
         branch: Option<String>,
+    },
+    Sidebar {
+        sidebar: SidebarView,
     },
     Prs {
         prs: PrAttachments,
@@ -822,9 +915,34 @@ mod tests {
     }
 
     #[test]
-    fn a_baseline_without_pull_requests_is_read() {
+    fn a_baseline_without_pull_requests_and_sidebar_is_read() {
         let baseline = json!({ "type": "baseline", "agents": [], "sessions": [], "branches": {} });
         let frame = serde_json::from_value(baseline).unwrap();
-        assert!(matches!(frame, StreamFrame::Baseline { prs, .. } if prs.is_empty()));
+        let StreamFrame::Baseline { prs, sidebar, .. } = frame else { panic!("a baseline") };
+        assert!(prs.is_empty() && sidebar == SidebarView::default());
+    }
+
+    #[test]
+    fn a_patch_of_the_sidebar_changes_the_paths_it_has() {
+        let mut sidebar =
+            SidebarView { pinned: vec!["/a".into()], collapsed: vec!["/b".into()], ..Default::default() };
+        let mut patch = SidebarPatch::pin("/c", true);
+        patch.merge(SidebarPatch::pin("/a", true));
+        patch.merge(SidebarPatch::collapse("/b", true));
+        patch.merge(SidebarPatch::collapse("/b", false));
+        sidebar.apply(&patch);
+        assert_eq!(sidebar.pinned, ["/a", "/c"]);
+        assert!(sidebar.collapsed.is_empty());
+        assert_eq!(json!(SidebarPatch::pin("/c", false)), json!({ "pinned": { "/c": false } }));
+    }
+
+    #[test]
+    fn an_entry_has_its_time() {
+        let at = |time: Value| {
+            let entry = json!({ "type": "label", "id": "a", "parentId": null, "timestamp": time });
+            serde_json::from_value::<Entry>(entry).unwrap().at
+        };
+        assert_eq!(at(json!("1970-01-01T00:00:01.500Z")), 1500);
+        assert_eq!([json!("yesterday"), json!(null), json!(5)].map(at), [0; 3]);
     }
 }

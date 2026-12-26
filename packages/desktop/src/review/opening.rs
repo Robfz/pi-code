@@ -31,8 +31,13 @@ impl Store {
 
     /// Shows the changes in the pane of the open conversation.
     pub fn open_changes(&mut self, cx: &mut Context<Self>) {
+        self.open_tab(Tab::Changes, cx);
+    }
+
+    /// Shows the tab in the pane of the open conversation.
+    pub fn open_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         if let Some(agent) = self.open_id() {
-            self.review.update(cx, |review, cx| review.open_pane(&agent, Some(Tab::Changes), cx));
+            self.review.update(cx, |review, cx| review.open_pane(&agent, Some(tab), cx));
         }
     }
 

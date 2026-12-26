@@ -1,14 +1,15 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/**
- * pi's session file for a cwd:
- * `<sessions>/--<cwd with / as ->--/<ISO time with - for : and .>_<id>.jsonl`.
- */
+/** pi's folder for the sessions of a cwd: `<sessions>/--<cwd with / as ->--`. */
+export function sessionsDirFor(sessionsDir: string, cwd: string): string {
+  return join(sessionsDir, `--${cwd.replace(/^\//, "").replace(/[/\\:]/g, "-")}--`);
+}
+
+/** pi's session file for a cwd: `<sessionsDirFor>/<ISO time with - for : and .>_<id>.jsonl`. */
 export function sessionFileFor(sessionsDir: string, cwd: string, id: string, at: Date): string {
   return join(
-    sessionsDir,
-    `--${cwd.replace(/^\//, "").replace(/[/\\:]/g, "-")}--`,
+    sessionsDirFor(sessionsDir, cwd),
     `${at.toISOString().replace(/[:.]/g, "-")}_${id}.jsonl`,
   );
 }

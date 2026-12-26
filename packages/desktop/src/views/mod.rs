@@ -3,8 +3,12 @@
 mod agent_state;
 mod blocks;
 pub mod clock;
+pub mod closed;
 mod composer;
+mod confirmation;
 mod context_meter;
+mod conversation_row;
+pub mod delete_dialog;
 mod dialogs;
 pub mod diff;
 mod dock;
@@ -12,11 +16,13 @@ mod extension_ui;
 mod header;
 pub mod images;
 mod jump_to_end;
+mod keyboard;
 pub mod lines;
 mod linkify;
 pub mod look;
 pub mod markdown;
 mod model_picker;
+pub mod palette;
 pub mod panels;
 mod project_picker;
 mod queue;
@@ -24,18 +30,26 @@ mod ref_text;
 pub mod review;
 mod scroll_box;
 mod session_dialogs;
-mod session_list;
 mod session_menu;
+pub mod shortcuts_help;
 mod sidebar;
+pub mod start_screen;
 mod step_line;
 mod syntax;
 pub mod tool_line;
 mod transcript;
+pub mod worktree_dialogs;
 
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui_kit::base::GlobalState;
+use gpui_kit::component::dialog::DialogId;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
 use gpui_kit::*;
 
+use crate::visible::visible_lines;
 pub use blocks::{body_card, selectable};
 #[cfg(test)]
 pub use dialogs::TYPING_PAUSE;
@@ -43,10 +57,11 @@ pub use dock::Dock;
 pub use extension_ui::{Notices, window_title};
 pub use header::{HEADER_HEIGHT, Header};
 pub use jump_to_end::JumpToEnd;
+pub use keyboard::Keyboard;
 pub use project_picker::ProjectPicker;
 pub use review::ReviewPane;
 pub use scroll_box::ScrollBox;
-pub use sidebar::{SIDEBAR_WIDTH, SearchSessions, Sidebar};
+pub use sidebar::Sidebar;
 pub use step_line::{StepLine, working_dots};
 pub use transcript::Transcript;
 
@@ -76,6 +91,12 @@ fn card(cx: &App) -> Div {
         .shadow_lg()
 }
 
+/// Whether a dialog, a popover or a menu is open over the window. What comes up under it doesn't take the focus:
+/// it gets it from the dock, once that is closed. The kit counts its open popovers and menus as a deferred context.
+fn has_overlay(window: &mut Window, cx: &mut App) -> bool {
+    window.has_active_dialog(cx) || GlobalState::is_in_deferred_context(cx)
+}
+
 /// A status colour as text: the theme's are for dots and fills, too light for text on a light
 /// background.
 fn text_tone(color: Hsla, cx: &App) -> Hsla {
@@ -94,15 +115,27 @@ pub fn error_text(error: SharedString, cx: &App) -> impl IntoElement + Styled + 
         .child(error)
 }
 
-/// Shows a failure of something the user asked for.
-pub fn show_error(error: impl ToString, window: &mut Window, cx: &mut App) {
-    window.push_notification(Notification::error(error.to_string()), cx);
+/// The dialog that a view is in. The view closes this one, and never what came over it since, nor what is under
+/// it while it goes.
+#[derive(Clone, Default)]
+struct OwnDialog(Rc<Cell<Option<DialogId>>>);
+
+impl OwnDialog {
+    /// It has its id only once it is open.
+    fn is(&self, id: DialogId) {
+        self.0.set(Some(id));
+    }
+
+    fn close(&self, window: &mut Window, cx: &mut App) {
+        if let Some(id) = self.0.get() {
+            window.close_dialog_by_id(id, cx);
+        }
+    }
 }
 
-/// The last two segments of a path.
-pub fn folder(cwd: &str) -> String {
-    let segments: Vec<&str> = cwd.rsplit('/').filter(|s| !s.is_empty()).take(2).collect();
-    segments.into_iter().rev().collect::<Vec<_>>().join("/")
+/// Shows a failure of something the user asked for. It can quote anyone's text.
+pub fn show_error(error: impl ToString, window: &mut Window, cx: &mut App) {
+    window.push_notification(Notification::error(visible_lines(&error.to_string())), cx);
 }
 
 /// How often each of these views was rendered in this test.
@@ -113,10 +146,16 @@ pub mod renders {
     thread_local! {
         pub static HEADER: Cell<usize> = const { Cell::new(0) };
         pub static SIDEBAR: Cell<usize> = const { Cell::new(0) };
+        /// The items of the sidebar that were laid out.
+        pub static SIDEBAR_ROWS: Cell<usize> = const { Cell::new(0) };
         pub static TRANSCRIPT: Cell<usize> = const { Cell::new(0) };
         pub static REVIEW: Cell<usize> = const { Cell::new(0) };
         /// Whether the tab that the review pane last drew was reading.
         pub static READING: Cell<bool> = const { Cell::new(false) };
+        /// The Tree tab, its rows, and how often it was made of the session's entries.
+        pub static TREE: Cell<usize> = const { Cell::new(0) };
+        pub static TREE_ROWS: Cell<usize> = const { Cell::new(0) };
+        pub static TREES: Cell<usize> = const { Cell::new(0) };
         /// The rows of a stack of files.
         pub static STACK_ROWS: Cell<usize> = const { Cell::new(0) };
         pub static ROWS: Cell<usize> = const { Cell::new(0) };

@@ -7,9 +7,10 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::session_dialogs;
+use super::{delete_dialog, session_dialogs};
+use crate::review::Tab;
 use crate::session_actions::SessionActions;
-use crate::store::Store;
+use crate::store::{DeleteTarget, Store};
 
 /// The menu's button. Off while the conversation is asking.
 pub fn session_menu(store: &Entity<Store>, asking: bool) -> impl IntoElement + use<> {
@@ -51,22 +52,27 @@ fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
         move |_: &ClickEvent, window: &mut Window, cx: &mut App| run(&actions, window, cx).detach()
     };
     let start = {
-        let actions = SessionActions { store: store.clone(), agent_id: agent.id.clone() };
-        let cwd = agent.cwd.clone();
-        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-            actions.start_conversation(&cwd, window, cx).detach();
+        let (store, cwd) = (store.clone(), agent.cwd.clone());
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            store.update(cx, |store, cx| store.start_in(&cwd, cx));
         }
     };
-    let review = {
+    let review = |tab: Tab| {
         let store = store.clone();
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-            store.update(cx, |store, cx| store.open_changes(cx));
+            store.update(cx, |store, cx| store.open_tab(tab, cx));
         }
     };
+    // On its way to be closed or deleted.
+    let (overview, state) = (store.read(cx).overview(), store.read(cx));
+    let row = overview.row(&agent.id);
+    let is_ending = row.is_some_and(|row| state.is_ending(row));
+    let is_leaving = row.is_some_and(|row| state.is_leaving(row));
     // Nothing runs in a repository's container folder.
     let in_container = agent.layout.as_ref().is_some_and(|layout| layout.role == "container");
     menu.min_w(px(260.))
-        .item(item("Review changes", IconName::GitCompare).on_click(review))
+        .item(item("Review changes", IconName::GitCompare).on_click(review(Tab::Changes)))
+        .item(item("Session tree", IconName::ListTree).on_click(review(Tab::Tree)))
         .item(item("Fork", IconName::GitFork).disabled(!ready).on_click(dialog(session_dialogs::open_fork)))
         .item(item("Clone", IconName::Copy).disabled(!ready).on_click(action(SessionActions::clone_session)))
         .item(
@@ -81,14 +87,21 @@ fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
         )
         .item(
             item("New conversation in this folder", IconName::SquarePen)
-                .disabled(in_container)
+                .disabled(in_container || state.is_being_removed(&agent.cwd))
                 .on_click(start),
         )
         .separator()
         .when(agent.status == "exited", |menu| {
-            menu.item(item("Restart", IconName::RotateCcw).on_click(action(SessionActions::restart)))
+            let restart = item("Restart", IconName::RotateCcw).disabled(is_leaving);
+            menu.item(restart.on_click(action(SessionActions::restart)))
         })
-        .item(item("Close conversation", IconName::X).danger().on_click(dialog(close)))
+        .item(item("Close conversation", IconName::X).danger().disabled(is_ending).on_click(dialog(close)))
+        .item(
+            item("Delete conversation", IconName::Trash)
+                .danger()
+                .disabled(is_ending)
+                .on_click(dialog(delete)),
+        )
         .when(running, |menu| menu.separator().item(stop_item(cx).on_click(action(SessionActions::stop_run))))
 }
 
@@ -101,4 +114,11 @@ fn close(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
     session_dialogs::confirm_close(store, &agent, running, &title, window, cx, move |window, cx| {
         actions.close(window, cx).detach();
     });
+}
+
+/// Deletes the open conversation, after asking.
+fn delete(store: &Entity<Store>, window: &mut Window, cx: &mut App) {
+    let state = store.read(cx);
+    let Some(agent) = state.open_agent() else { return };
+    delete_dialog::confirm(DeleteTarget::agent(agent), state.title(agent), store, window, cx);
 }

@@ -19,7 +19,8 @@ use crate::live::Queue;
 use crate::log;
 use crate::protocol::{
     AgentInfo, CompactionResult, DirSuggestion, FileContent, ForkMessage, ForkResult, GitBranches, GitDiff,
-    Model, PrAttachment, ProjectSummary, SessionStats, SessionSummary, SlashCommand, Snapshot,
+    Model, Navigated, PrAttachment, ProjectSummary, SessionStats, SessionSummary, SidebarPatch, SidebarView,
+    SlashCommand, Snapshot,
 };
 
 /// The most bytes a pi command may take: images are sent in it.
@@ -58,6 +59,15 @@ impl ApiError {
     pub fn code(&self) -> Option<&str> {
         match self {
             Self::Response { code, .. } => Some(code),
+            Self::Network(_) | Self::Decode { .. } => None,
+        }
+    }
+
+    /// A field that errors with this code have besides, as `main` of `container_folder`: the checkout to
+    /// start conversations in.
+    pub fn detail(&self, name: &str) -> Option<&str> {
+        match self {
+            Self::Response { details, .. } => details.get(name)?.as_str(),
             Self::Network(_) | Self::Decode { .. } => None,
         }
     }
@@ -316,7 +326,8 @@ impl Api {
             request = request.timeout(GET_TIMEOUT);
         } else {
             // The server refuses other origins and content types, also without a body. No timeout: pi
-            // answers a prompt running an extension command only when the command ends.
+            // answers a prompt running an extension command only when the command ends, and removing a
+            // worktree can take the server ten minutes.
             request = request.set("Origin", &self.base).set("Content-Type", "application/json");
         }
         if let Some(Etag(etag)) = known {
@@ -379,6 +390,14 @@ impl Api {
     /// Restarts an agent whose pi exited, under the same id.
     pub fn restart_agent(&self, id: &str) -> Pending<AgentInfo> {
         self.send("POST", agent_path(id, "/restart"), Some(json!({})), agent)
+    }
+
+    /// Goes to an entry of the session's tree: to before a user message, whose text pi puts in the composer,
+    /// or to right after anything else. `summarize` leaves a summary of the branch that is left, which takes as
+    /// long as an answer. `agent_busy` during a run.
+    pub fn navigate_tree(&self, agent: &str, entry: &str, summarize: bool) -> Pending<Navigated> {
+        let body = json!({ "entryId": entry, "summarize": summarize });
+        self.send("POST", agent_path(agent, "/tree/navigate"), Some(body), decode)
     }
 
     /// Answers the project-trust prompt of an `awaiting_trust` agent.
@@ -628,6 +647,49 @@ impl Api {
 
     pub fn abort_bash(&self, agent: &str) -> Pending<()> {
         self.rpc(agent, json!({ "type": "abort_bash" }), ignore_body)
+    }
+
+    // -----------------------------------------------------------------------
+    // Sidebar, worktrees and sessions
+
+    /// Pins and collapses, for every client. Returns what that led to: a folder that is gone stays as it was.
+    pub fn patch_sidebar(&self, patch: &SidebarPatch) -> Pending<SidebarView> {
+        #[derive(Deserialize)]
+        struct Body {
+            sidebar: SidebarView,
+        }
+        self.send("PATCH", "/api/sidebar".into(), Some(json!(patch)), |response| {
+            decode::<Body>(response).map(|body| body.sidebar)
+        })
+    }
+
+    /// Makes the worktree `name` of the repository `repo` (`RepoLayout::repo`) on a new branch, named as it
+    /// unless `branch` is given, from the `main` or `master` of `origin` as that is by then, and starts a
+    /// conversation there. It can take minutes.
+    ///
+    /// `worktree_exists`, `branch_exists`, `invalid_body` for a name or a branch that can't be one,
+    /// `git_failed` with what git said. Of a failure to start the conversation the message says that the
+    /// worktree was made.
+    pub fn create_worktree(&self, repo: &str, name: &str, branch: Option<&str>) -> Pending<AgentInfo> {
+        let mut body = json!({ "repo": repo, "name": name });
+        if let Some(branch) = branch {
+            body["branch"] = json!(branch);
+        }
+        self.send("POST", "/api/worktrees".into(), Some(body), agent)
+    }
+
+    /// Removes the worktree at `path`, stops its agents and deletes its sessions; its branch stays. It can take
+    /// ten minutes. `worktree_dirty` when changes would be lost, unless `force` is set: nothing was stopped
+    /// or deleted then, unless they were made meanwhile.
+    pub fn remove_worktree(&self, path: &str, force: bool) -> Pending<()> {
+        let body = if force { json!({ "path": path, "force": true }) } else { json!({ "path": path }) };
+        self.send("DELETE", "/api/worktrees".into(), Some(body), ignore_body)
+    }
+
+    /// Moves the session's file to the Trash and stops the agents that have it. One that is gone already is
+    /// deleted. `session_not_listed` when the file isn't a session of pi's: its agents were stopped.
+    pub fn delete_session(&self, file: &str) -> Pending<()> {
+        self.send("DELETE", "/api/sessions".into(), Some(json!({ "file": file })), ignore_body)
     }
 
     // -----------------------------------------------------------------------

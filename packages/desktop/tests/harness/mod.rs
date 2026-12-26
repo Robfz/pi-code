@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -56,6 +57,16 @@ impl Conversation {
         printed(git.current_dir(&self.cwd))
     }
 
+    /// Writes a file in the conversation's folder. In a worktree, that makes it dirty.
+    pub fn write(&self, path: &str, text: &str) {
+        fs::write(Path::new(&self.cwd).join(path), text).unwrap();
+    }
+
+    /// Whether the session's file is on disk. Those that fake pi reports never are.
+    pub fn has_file(&self) -> bool {
+        Path::new(&self.session_file).exists()
+    }
+
     /// Pushes a commit to a pull request of a `review` fixture, and returns its id.
     pub fn push_to_pr(&self, number: u32) -> String {
         let mut push = Command::new("node");
@@ -104,6 +115,13 @@ impl Harness {
         let Started { url, conversations } =
             serde_json::from_str(&line).expect("the harness prints its conversations");
         Self { api: Api::new(&url), conversations, process }
+    }
+
+    /// The first conversation that starts with this message, which is its title. `dev/harness.ts` says what
+    /// those of `layout`, `dot-worktrees`, `tree` and `chat` are called.
+    pub fn titled(&self, prompt: &str) -> &Conversation {
+        let mut conversations = self.conversations.iter();
+        conversations.find(|conversation| conversation.prompt.as_deref() == Some(prompt)).expect(prompt)
     }
 
     /// Stops the server. SIGTERM, not `Child::kill`: the script has to stop its own children.

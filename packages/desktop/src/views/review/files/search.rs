@@ -12,7 +12,7 @@ use super::message;
 use crate::store::Store;
 use crate::views::error_text;
 use crate::views::look::{Look, META, MICRO, STEP};
-use crate::views::panels::is_narrow;
+use crate::views::review::leave;
 use crate::visible::visible;
 
 const DEBOUNCE: Duration = Duration::from_millis(250);
@@ -113,17 +113,6 @@ impl Search {
         review.update(cx, |review, cx| review.open_file(&self.agent, path, None, None, cx));
     }
 
-    /// Gives the focus back to the composer, which in a narrow window the pane is in the place of.
-    fn leave(&self, window: &mut Window, cx: &mut App) {
-        if is_narrow(window) {
-            let review = self.store.read(cx).review.clone();
-            review.update(cx, |review, cx| review.close_pane(&self.agent, cx));
-        } else {
-            // The dock gives it to the composer, or to the question in its place.
-            window.blur(cx);
-        }
-    }
-
     /// What is under the field while no files are.
     fn note(&self, cx: &App) -> Option<Note> {
         match &self.found {
@@ -191,7 +180,7 @@ impl Render for Search {
                 let _ = picked.update(cx, |this, cx| this.pick(ix, window, cx));
             })
             .on_cancel(move |window, cx| {
-                let _ = left.update(cx, |this, cx| this.leave(window, cx));
+                let _ = left.update(cx, |this, cx| leave(&this.store, &this.agent, window, cx));
             })
     }
 }

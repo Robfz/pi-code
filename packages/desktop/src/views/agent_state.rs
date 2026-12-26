@@ -138,6 +138,8 @@ impl AgentState {
                 .child(agent.stderr_tail.join("\n"))
         });
         let id = agent.id.clone();
+        let store = self.store.read(cx);
+        let is_leaving = store.overview().row(&id).is_some_and(|row| store.is_leaving(row));
         v_flex()
             .id("exited")
             .role(Role::Group)
@@ -157,7 +159,7 @@ impl AgentState {
                         .primary()
                         .icon(Icon::new(gpui_kit::assets::IconName::RotateCcw))
                         .label("Restart")
-                        .disabled(self.busy.as_ref() == Some(&agent.id))
+                        .disabled(is_leaving || self.busy.as_ref() == Some(&agent.id))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             let sent = this.store.read(cx).api.restart_agent(&id);
                             this.send(&id, sent, window, cx);

@@ -22,10 +22,10 @@ use super::recording::Recording;
 use super::{
     is_running, open_window, open_window_on, press, run_until, select, send_prompt, shows, type_text, wait,
 };
+use crate::commands::{self, Command};
 use crate::drafts::Draft;
 use crate::review::{ReviewState, Tab};
 use crate::store::Store;
-use crate::views::SearchSessions;
 use crate::views::renders::TRANSCRIPT;
 
 fn click(cx: &mut VisualTestContext, id: &'static str) {
@@ -320,7 +320,7 @@ fn a_failed_send_goes_ahead_of_the_next_message_without_the_focus(cx: &mut TestA
     cx.update(|window, cx| window.input("two", cx));
     cx.update(|window, cx| window.press("enter", cx));
     cx.update(|window, cx| window.input("three", cx));
-    cx.update(|window, cx| window.dispatch_action(Box::new(SearchSessions), cx));
+    cx.update(|window, cx| commands::run(Command::NewConversation, window, cx));
     wait(cx, |cx| cx.update(|window, cx| window.notifications(cx).len()) == 2);
     type_text(cx, "found");
     assert_eq!(text(&store, cx), "one\n\ntwo\n\nthree");

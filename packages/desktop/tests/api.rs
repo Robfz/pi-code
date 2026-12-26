@@ -2,16 +2,20 @@
 
 mod harness;
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::path::Path;
 use std::thread;
 
 use futures_lite::future::block_on;
 use harness::Harness;
 use pi_code_client::api::{Api, ApiError, DialogAnswer, DiffOf, Etag, Image, Revalidated, StreamingBehavior};
 use pi_code_client::client::{Client, Update};
-use pi_code_client::protocol::{FileStatus, PrState, Snapshot, StreamFrame};
+use pi_code_client::protocol::{
+    EntryBody, FileStatus, PrState, RepoLayout, SidebarPatch, SidebarView, Snapshot, StreamFrame,
+};
 
 /// The status and code of a refusal.
 fn refusal<T>(result: Result<T, ApiError>) -> (u16, String) {
@@ -206,11 +210,11 @@ fn agent_lifecycle() {
 
     fs::create_dir_all(format!("{projects}/repo/main/.git")).unwrap();
     match block_on(api.open_agent(&format!("{projects}/repo"))) {
-        Err(ApiError::Response { status: 400, code, details, .. }) => {
-            assert_eq!(code, "container_folder");
-            assert_eq!(details["main"], format!("{projects}/repo/main"));
+        Err(error) => {
+            assert_eq!(error.code(), Some("container_folder"));
+            assert_eq!(error.detail("main"), Some(format!("{projects}/repo/main").as_str()));
         }
-        other => panic!("{other:?}"),
+        Ok(agent) => panic!("{agent:?}"),
     }
 }
 
@@ -370,6 +374,149 @@ fn pull_requests() {
     assert_eq!(refusal(block_on(api.git_diff(id, &DiffOf::Pr(7), None))), (404, "pr_not_found".into()));
     conversation.git(&["remote", "remove", "origin"]);
     assert_eq!(refusal(block_on(api.open_pr(id, 7))), (400, "not_a_github_repo".into()));
+}
+
+/// What `find` finds in the next frame that has it.
+fn next<T>(updates: &async_channel::Receiver<Update>, mut find: impl FnMut(StreamFrame) -> Option<T>) -> T {
+    loop {
+        if let Update::Frame { frame, .. } = updates.recv_blocking().unwrap()
+            && let Some(found) = find(*frame)
+        {
+            return found;
+        }
+    }
+}
+
+#[test]
+fn the_sidebar_is_shared_by_every_client() {
+    let harness = Harness::start(&["layout", "history"]);
+    let api = &harness.api;
+    let main = &harness.titled("Plan the release").cwd;
+    let repo = &harness.titled("Set up the repository").cwd;
+    let (sender, updates) = async_channel::unbounded();
+    let client = Client::new(api.clone(), sender);
+    client.connect(None);
+    let (sidebar, agents) = next(&updates, |frame| match frame {
+        StreamFrame::Baseline { sidebar, agents, .. } => Some((sidebar, agents)),
+        _ => None,
+    });
+    assert_eq!(sidebar, SidebarView::default());
+    let layout = agents.iter().find(|agent| agent.cwd == *main).unwrap().layout.clone().unwrap();
+    let expected = RepoLayout {
+        repo: repo.clone(),
+        role: "main".into(),
+        main: main.clone(),
+        worktrees: repo.clone(),
+        missing: false,
+    };
+    assert_eq!(layout, expected);
+
+    let mut patch = SidebarPatch::pin(repo, true);
+    patch.merge(SidebarPatch::collapse(repo, true));
+    patch.merge(SidebarPatch::collapse("/not/there", true));
+    let changed = block_on(api.patch_sidebar(&patch)).unwrap();
+    assert_eq!((&changed.pinned, &changed.collapsed), (&vec![repo.clone()], &vec![repo.clone()]));
+    assert_eq!(changed.mains, HashMap::from([(repo.clone(), main.clone())]));
+    let told = next(&updates, |frame| match frame {
+        StreamFrame::Sidebar { sidebar } => Some(sidebar),
+        _ => None,
+    });
+    assert_eq!(told, changed);
+
+    let changed = block_on(api.patch_sidebar(&SidebarPatch::collapse(repo, false))).unwrap();
+    assert!(changed.collapsed.is_empty() && changed.pinned == [repo.clone()]);
+    let relative = block_on(api.patch_sidebar(&SidebarPatch::pin("p-1", true)));
+    assert_eq!(refusal(relative), (400, "invalid_body".into()));
+}
+
+#[test]
+fn worktrees_are_made_and_removed() {
+    let harness = Harness::start(&["layout", "dot-worktrees"]);
+    let api = &harness.api;
+    let repo = &harness.titled("Set up the repository").cwd;
+    let agent = block_on(api.create_worktree(repo, "speed", Some("dev/speed"))).unwrap();
+    assert_eq!(agent.cwd, format!("{repo}/speed"));
+    assert_eq!(agent.layout.unwrap().role, "worktree");
+    harness.wait_for(&agent.id, |s| {
+        s.agent.status == "ready"
+            && s.git_status.status().is_some_and(|git| git.branch.as_deref() == Some("dev/speed"))
+    });
+    let taken = block_on(api.create_worktree(repo, "speed", None));
+    assert_eq!(refusal(taken), (409, "worktree_exists".into()));
+    let taken = block_on(api.create_worktree(repo, "faster", Some("dev/speed")));
+    assert_eq!(refusal(taken), (409, "branch_exists".into()));
+    let odd = block_on(api.create_worktree(repo, "../out", None));
+    assert_eq!(refusal(odd), (400, "invalid_body".into()));
+
+    block_on(api.remove_worktree(&agent.cwd, false)).unwrap();
+    assert!(!Path::new(&agent.cwd).exists());
+    assert_eq!(refusal(block_on(api.ack_agent(&agent.id))), (404, "agent_not_found".into()));
+
+    // One with changes is kept, with its conversations, unless it is forced.
+    let dirty = harness.titled("Write the docs");
+    let refused = block_on(api.remove_worktree(&dirty.cwd, false));
+    assert_eq!(refusal(refused), (409, "worktree_dirty".into()));
+    assert!(dirty.has_file() && Path::new(&dirty.cwd).exists());
+    block_on(api.remove_worktree(&dirty.cwd, true)).unwrap();
+    assert!(!dirty.has_file() && !Path::new(&dirty.cwd).exists());
+    let gone = harness.titled("Try another cache");
+    assert!(gone.has_file());
+    block_on(api.remove_worktree(&gone.cwd, false)).unwrap();
+    assert!(!gone.has_file());
+    let main = &harness.titled("Plan the release").cwd;
+    assert_eq!(refusal(block_on(api.remove_worktree(main, true))), (400, "not_a_worktree".into()));
+
+    let beside = &harness.conversations.iter().rfind(|c| c.id.is_some()).unwrap().cwd;
+    let agent = block_on(api.create_worktree(beside, "speed", None)).unwrap();
+    assert_eq!(agent.cwd, format!("{beside}.worktrees/speed"));
+    harness.wait_for(&agent.id, |s| s.agent.status == "ready");
+}
+
+#[test]
+fn a_session_is_deleted_with_its_agent() {
+    let harness = Harness::start(&["chat:2", "past-session"]);
+    let api = &harness.api;
+    let [running, other, past] = [0, 1, 2].map(|ix| &harness.conversations[ix]);
+    block_on(api.delete_session(&running.session_file)).unwrap();
+    assert!(!running.has_file() && other.has_file());
+    assert_eq!(refusal(block_on(api.ack_agent(running.id()))), (404, "agent_not_found".into()));
+    block_on(api.delete_session(&past.session_file)).unwrap();
+    assert!(!past.has_file());
+    block_on(api.delete_session(&past.session_file)).unwrap();
+    let readme = format!("{}/README.md", other.cwd);
+    assert_eq!(refusal(block_on(api.delete_session(&readme))), (400, "session_not_listed".into()));
+    assert!(Path::new(&readme).exists());
+}
+
+#[test]
+fn the_leaf_goes_to_another_entry_of_the_tree() {
+    let harness = Harness::start(&["tree"]);
+    let (api, id) = (&harness.api, harness.conversations[0].id());
+    let transcript = harness.snapshot(id).transcript;
+    assert_eq!((transcript.entries.len(), transcript.leaf_id.as_deref()), (18, Some("t0000018")));
+    let times: Vec<i64> = transcript.entries.iter().map(|entry| entry.at).collect();
+    assert!(times[0] > 0 && times.is_sorted());
+
+    let there = block_on(api.navigate_tree(id, "t0000008", false)).unwrap();
+    assert_eq!((there.cancelled, there.leaf_id.as_deref()), (false, Some("t0000008")));
+    assert_eq!(harness.snapshot(id).seq, there.seq.unwrap());
+    let same = block_on(api.navigate_tree(id, "t0000008", false)).unwrap();
+    assert!(same.cancelled);
+    // To before a user message, whose text goes to the composer, with a summary of what is left.
+    let summarized = block_on(api.navigate_tree(id, "t0000012", true)).unwrap();
+    let snapshot = harness.snapshot(id);
+    let summary = snapshot.transcript.entries.last().unwrap();
+    assert!(matches!(summary.body, EntryBody::BranchSummary { .. }));
+    assert_eq!(
+        (summary.parent_id.as_deref(), &summarized.leaf_id),
+        (Some("t0000011"), &Some(summary.id.clone()))
+    );
+    assert_eq!(snapshot.live.editor_text.unwrap().text, "Bound its size");
+    assert_eq!(refusal(block_on(api.navigate_tree(id, "none", false))), (400, "invalid_body".into()));
+
+    block_on(api.prompt(id, "hang", &[], None)).unwrap();
+    harness.wait_for(id, |s| s.agent.is_streaming);
+    assert_eq!(refusal(block_on(api.navigate_tree(id, "t0000002", false))), (409, "agent_busy".into()));
 }
 
 /// The API of a server that answers one request with `response` and hangs up.

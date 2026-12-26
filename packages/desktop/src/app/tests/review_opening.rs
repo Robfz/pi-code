@@ -288,13 +288,16 @@ fn new_commits_are_looked_for_when_a_conversation_shows_pull_requests(cx: &mut T
 fn the_review_of_a_closed_conversation_is_forgotten(cx: &mut TestAppContext) {
     let harness = Harness::start(&["history"]);
     let id = harness.conversations[0].id();
-    let (store, cx) = open_window(&harness, cx);
+    let proxy = Proxy::new(&harness);
+    proxy.hold_streams(true);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
     store.update(cx, |store, cx| {
         store.review.update(cx, |review, cx| {
             review.open_pane(id, None, cx);
             review.open_pane("gone", None, cx);
         });
     });
+    proxy.hold_streams(false);
     run_until(&store, cx, |store| store.agents.contains_key(id));
     assert!(review(&store, cx, id).pane_open && !review(&store, cx, "gone").pane_open);
 }
