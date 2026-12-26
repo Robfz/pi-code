@@ -20,7 +20,7 @@ const B: u16 = 11;
 const K: u16 = 40;
 
 /// Presses a key as macOS tells of it, or has it repeat.
-fn press_key(cx: &mut VisualTestContext, keys: &str, code: u16, is_held: bool) {
+pub fn press_key(cx: &mut VisualTestContext, keys: &str, code: u16, is_held: bool) {
     PRESSED.set(Some((Physical { code, shift: false }, is_held)));
     press(cx, keys);
     PRESSED.set(None);
@@ -400,21 +400,23 @@ fn another_window_has_its_keys(cx: &mut TestAppContext) {
     assert!(sidebar_is_open(&store, cx));
 }
 
+/// Has an input method compose `text` in the composer, or end.
+pub fn compose(cx: &mut VisualTestContext, text: Option<&str>) {
+    cx.update(|window, cx| {
+        let Some(AnyInputState::Textarea(input)) = window.focused_input(cx) else { panic!() };
+        input.update(cx, |input, cx| match text {
+            Some(text) => input.replace_and_mark_text_in_range(None, text, None, window, cx),
+            None => input.unmark_text(window, cx),
+        });
+    });
+    cx.run_until_parked();
+}
+
 #[gpui::test]
 fn an_input_method_keeps_its_keys_and_gets_none_after_the_leader(cx: &mut TestAppContext) {
     let harness = Harness::start(&["chat"]);
     let (store, cx) = open_listed(harness.api.clone(), cx);
     select(&store, cx, harness.conversations[0].id());
-    let compose = |cx: &mut VisualTestContext, text: Option<&str>| {
-        cx.update(|window, cx| {
-            let Some(AnyInputState::Textarea(input)) = window.focused_input(cx) else { panic!() };
-            input.update(cx, |input, cx| match text {
-                Some(text) => input.replace_and_mark_text_in_range(None, text, None, window, cx),
-                None => input.unmark_text(window, cx),
-            });
-        });
-        cx.run_until_parked();
-    };
     compose(cx, Some("に"));
     press(cx, "cmd-k cmd-b");
     assert_eq!(sign(cx), None);

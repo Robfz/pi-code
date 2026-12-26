@@ -294,8 +294,7 @@ impl Dialog {
             self.typing = Some(Self::wait_for_pause(window, cx));
             return cx.stop_propagation();
         }
-        // A key held since the previous dialog isn't for this one.
-        if event.keystroke.modifiers.modified() || (event.is_held && event.keystroke.key == "escape") {
+        if event.keystroke.modifiers.modified() {
             return;
         }
         let key = event.keystroke.key.as_str();
@@ -310,6 +309,7 @@ impl Dialog {
                     "home" => 0,
                     "end" => last,
                     _ => {
+                        // One held since the previous dialog isn't for this one.
                         let number = key.parse().ok().filter(|_| !event.is_held);
                         let option = number.and_then(|number: usize| options.get(number.checked_sub(1)?));
                         if let Some((option, _)) = option {

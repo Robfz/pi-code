@@ -32,6 +32,7 @@ mod composer;
 mod delete;
 mod dialogs;
 mod flows;
+mod held_keys;
 mod images;
 mod keyboard;
 mod live_output;

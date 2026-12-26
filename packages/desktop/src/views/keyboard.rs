@@ -1,5 +1,6 @@
 //! The keyboard shortcuts of the window: `keymap::Leader` gets every key before anything else does, and a pill
-//! shows that the leader was pressed, or why the key after it did nothing.
+//! shows that the leader was pressed, or why the key after it did nothing. Escape and Enter count once, however
+//! long they are held.
 
 use std::ops::Range;
 use std::time::Duration;
@@ -84,7 +85,11 @@ impl Keyboard {
 fn intercept(this: &Entity<Keyboard>, keystroke: &Keystroke, window: &mut Window, cx: &mut App) {
     let (physical, is_held) =
         macos::pressed_key().map_or((None, false), |(physical, is_held)| (Some(physical), is_held));
-    let press = Press { keystroke, physical, is_held, is_composing: is_composing(window, cx) };
+    let is_composing = is_composing(window, cx);
+    if is_held && !is_composing && acts_once(keystroke, window, cx) {
+        return cx.stop_propagation();
+    }
+    let press = Press { keystroke, physical, is_held, is_composing };
     let overlay = overlay(window, cx);
     let reaction = this.update(cx, |this, cx| {
         let reaction = this.leader.press(&press, overlay);
@@ -100,6 +105,22 @@ fn intercept(this: &Entity<Keyboard>, keystroke: &Keystroke, window: &mut Window
     }
     if reaction.is_swallowed() {
         cx.stop_propagation();
+    }
+}
+
+/// Whether nothing comes of the key's repeats. What Escape or Enter did when it was pressed can have moved the
+/// focus, and there the one would stop a run or cancel a question, and the other send or confirm. Only ⇧Enter goes
+/// on, in a text of several lines, where it breaks the line. The event of gpui doesn't tell the repeats of keys
+/// that macOS gives to the text field first, such as Escape, so this can't be left to who gets them.
+fn acts_once(keystroke: &Keystroke, window: &mut Window, cx: &mut App) -> bool {
+    match &*keystroke.key {
+        "escape" => true,
+        "enter" => {
+            let breaks_line = keystroke.modifiers == Modifiers::shift()
+                && matches!(window.focused_input(cx), Some(AnyInputState::Textarea(_)));
+            !breaks_line
+        }
+        _ => false,
     }
 }
 

@@ -177,8 +177,7 @@ impl Tree {
     }
 
     fn on_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        // Holding it doesn't leave: in the composer it stops the run.
-        if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() && !event.is_held {
+        if event.keystroke.key == "escape" && !event.keystroke.modifiers.modified() {
             leave(&self.store, &self.agent, window, cx);
             return cx.stop_propagation();
         }

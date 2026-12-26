@@ -34,7 +34,7 @@ fn click_first(cx: &mut VisualTestContext, label: &str) {
     cx.run_until_parked();
 }
 
-fn has(cx: &mut VisualTestContext, id: &'static str) -> bool {
+pub fn has(cx: &mut VisualTestContext, id: &'static str) -> bool {
     cx.update(|window, cx| {
         window.render_frame(cx);
         !window.find_all(id).is_empty()
