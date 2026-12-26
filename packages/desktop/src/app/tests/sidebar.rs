@@ -62,6 +62,54 @@ fn a_change_shows_at_once_and_is_undone_when_it_is_refused(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn a_change_is_told_once(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["layout", "history"]);
+    let [repo, folder] = [4, 5].map(|ix| harness.conversations[ix].cwd.as_str());
+    let (store, cx) = open_listed(harness.api.clone(), cx);
+    block_on(harness.api.patch_sidebar(&SidebarPatch::collapse(folder, true))).unwrap();
+    run_until(&store, cx, |store| collapsed(store) == ["p-2"]);
+    let changes = count_events::<OverviewChanged>(&store, cx);
+    let before = |cx: &mut VisualTestContext| store.read_with(cx, |store, _| store.overview());
+    let mut expected = 0;
+    for is_collapsed in [true, false] {
+        store.update(cx, |store, cx| store.set_collapsed(repo, is_collapsed, cx));
+        // Neither for the answer nor for the frame.
+        expected += 1;
+        let made = before(cx);
+        run_until(&store, cx, Store::is_idle);
+        // One of another client's comes after both.
+        assert!(Rc::ptr_eq(&made, &before(cx)));
+        block_on(harness.api.patch_sidebar(&SidebarPatch::collapse(folder, !is_collapsed))).unwrap();
+        run_until(&store, cx, |store| collapsed(store).contains(&"p-2".to_owned()) != is_collapsed);
+        expected += 1;
+        assert_eq!(changes.get(), expected);
+    }
+    // As it is already.
+    store.update(cx, |store, cx| store.set_collapsed(repo, false, cx));
+    run_until(&store, cx, Store::is_idle);
+    assert_eq!(changes.get(), expected);
+}
+
+#[gpui::test]
+fn what_another_client_undid_while_the_stream_was_lost_is_undone(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat", "history"]);
+    let proxy = Proxy::new(&harness);
+    let [folder, other] = [0, 1].map(|ix| harness.conversations[ix].cwd.as_str());
+    let (store, cx) = open_listed(proxy.api.clone(), cx);
+    proxy.refuse_streams(true);
+    // The stream ends with what it says of this.
+    block_on(harness.api.patch_sidebar(&SidebarPatch::collapse(other, true))).unwrap();
+    run_until(&store, cx, |store| store.connection == Connection::Reconnecting);
+    store.update(cx, |store, cx| store.set_collapsed(folder, true, cx));
+    run_until(&store, cx, Store::is_idle);
+    assert_eq!(store.read_with(cx, |store, _| collapsed(store)), ["p-1"]);
+    block_on(harness.api.patch_sidebar(&SidebarPatch::collapse(folder, false))).unwrap();
+    proxy.refuse_streams(false);
+    run_until(&store, cx, |store| store.connection == Connection::Live);
+    run_until(&store, cx, |store| collapsed(store) == ["p-2"]);
+}
+
+#[gpui::test]
 fn a_conversation_opens_its_groups_once(cx: &mut TestAppContext) {
     let harness = Harness::start(&["layout", "history"]);
     let [main, other] = [0, 5].map(|ix| harness.conversations[ix].id());

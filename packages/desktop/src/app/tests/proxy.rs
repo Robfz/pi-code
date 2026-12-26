@@ -24,6 +24,7 @@ struct Log {
     is_stalled: AtomicBool,
     let_through: AtomicUsize,
     holds_streams: AtomicBool,
+    refuses_streams: AtomicBool,
     requests: Mutex<Vec<String>>,
     holds: Mutex<Option<&'static str>>,
     holds_answers: Mutex<Option<&'static str>>,
@@ -85,6 +86,11 @@ impl Proxy {
     /// Whether to keep the streams asked for from now on waiting.
     pub fn hold_streams(&self, hold: bool) {
         self.log.holds_streams.store(hold, Ordering::Relaxed);
+    }
+
+    /// Whether to hang up on the streams, on the one there is at its next line.
+    pub fn refuse_streams(&self, refuse: bool) {
+        self.log.refuses_streams.store(refuse, Ordering::Relaxed);
     }
 
     /// The requests so far with this text in them, in order, each as `POST /api/agents/<id>/prs {"number":7}`.
@@ -179,6 +185,9 @@ fn pass_on(mut client: TcpStream, address: &str, server: &str, log: &Log) {
     while is_stream && log.holds_streams.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(1));
     }
+    if is_stream && log.refuses_streams.load(Ordering::Relaxed) {
+        return;
+    }
     let mut server_side = TcpStream::connect(server).unwrap();
     server_side.write_all(head.replace(address, server).as_bytes()).unwrap();
     server_side.write_all(&body).unwrap();
@@ -202,6 +211,9 @@ fn pass_on_events(server: TcpStream, mut client: &TcpStream, log: &Log) -> io::R
     let mut ended = false;
     for line in BufReader::new(server).split(b'\n') {
         let mut line = line?;
+        if log.refuses_streams.load(Ordering::Relaxed) {
+            break;
+        }
         // An event ends with an empty line. One that ends a chunk of the response is read with the end of
         // the chunk.
         let is_chunks_end = line == b"\r";

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gpui_kit::{Context, SharedString};
 use pi_code_client::api::{ApiError, Pending};
 use pi_code_client::overview::{Opening, Overview, Row, Source, is_live};
-use pi_code_client::protocol::{AgentInfo, SidebarPatch};
+use pi_code_client::protocol::{AgentInfo, SidebarPatch, SidebarView};
 
 use super::{OverviewChanged, Store};
 
@@ -101,7 +101,7 @@ impl Store {
     // Pins and collapsed groups
 
     #[cfg(test)]
-    pub fn sidebar(&self) -> &pi_code_client::protocol::SidebarView {
+    pub fn sidebar(&self) -> &SidebarView {
         self.sidebar.view()
     }
 
@@ -116,9 +116,17 @@ impl Store {
     }
 
     fn change_sidebar(&mut self, patch: SidebarPatch, is_asked_for: bool, cx: &mut Context<Self>) {
+        let before = self.sidebar.view().clone();
         self.sidebar.change(patch, is_asked_for);
         self.send_sidebar(cx);
-        self.overview_changed(cx);
+        self.sidebar_changed(&before, cx);
+    }
+
+    /// Tells of another view of the sidebar than the one `before`.
+    fn sidebar_changed(&mut self, before: &SidebarView, cx: &mut Context<Self>) {
+        if self.sidebar.view() != before {
+            self.overview_changed(cx);
+        }
     }
 
     fn send_sidebar(&mut self, cx: &mut Context<Self>) {
@@ -131,12 +139,13 @@ impl Store {
                     Ok(answer) => (Some(answer), None),
                     Err(error) => (None, Some(error)),
                 };
+                let before = this.sidebar.view().clone();
                 let is_asked_for = this.sidebar.answered(answer);
                 if let Some(error) = error.filter(|_| is_asked_for) {
                     cx.emit(Failed(error.to_string()));
                 }
                 this.send_sidebar(cx);
-                this.overview_changed(cx);
+                this.sidebar_changed(&before, cx);
             });
         })
         .detach();
@@ -363,7 +372,8 @@ impl Store {
     /// Whether nothing is being opened, closed, deleted or removed.
     #[cfg(test)]
     pub fn is_idle(&self) -> bool {
-        self.opening.is_none() && self.endings.is_empty() && self.removing.is_none()
+        let is_changing = self.sidebar.is_sending();
+        self.opening.is_none() && self.endings.is_empty() && self.removing.is_none() && !is_changing
     }
 
     /// Moves the conversation's session to the Trash and stops its agent; one without a session is closed. On

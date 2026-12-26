@@ -333,7 +333,6 @@ impl Store {
         let superseded = conversation.refetching;
         if let Some(session) = &conversation.session {
             self.client.connect(Some((&conversation.agent_id, session.seq)));
-            self.sidebar.expect_all();
         }
         self.conversation = Some(conversation);
         if superseded {
@@ -409,18 +408,28 @@ impl Store {
         let mut stale = None;
         for update in updates {
             match update {
-                Update::Frame { generation, frame } if self.client.is_current_stream(generation) => {
+                Update::Frame { generation, asked_at, frame }
+                    if self.client.is_current_stream(generation) =>
+                {
                     self.connection = Connection::Live;
                     conversation_changed |= self.concerns_open(&frame);
                     overview_changed |= !matches!(
                         *frame,
                         StreamFrame::Event { .. }
                             | StreamFrame::Resync { .. }
+                            | StreamFrame::Sidebar { .. }
                             | StreamFrame::Prs { .. }
                             | StreamFrame::Unknown
                     );
                     let is_baseline = matches!(*frame, StreamFrame::Baseline { .. });
+                    if is_baseline {
+                        self.sidebar.restart(asked_at);
+                    }
+                    // What the user changed here comes back in a frame, which changes nothing more.
+                    let sidebar = matches!(*frame, StreamFrame::Sidebar { .. });
+                    let sidebar = sidebar.then(|| self.sidebar.view().clone());
                     let applied = self.apply_frame(*frame);
+                    overview_changed |= sidebar.is_some_and(|before| before != *self.sidebar.view());
                     transcript_changed |= applied.transcript;
                     if applied.git {
                         stale = self.conversation.as_ref().map(|c| c.agent_id.clone());
@@ -431,7 +440,6 @@ impl Store {
                     }
                 }
                 Update::Lost { generation } if self.client.is_current_stream(generation) => {
-                    self.sidebar.expect_all();
                     if self.connection == Connection::Live {
                         self.connection = Connection::Reconnecting;
                     }
@@ -443,7 +451,6 @@ impl Store {
                         continue;
                     };
                     self.client.connect(Some((&snapshot.agent.id, snapshot.seq)));
-                    self.sidebar.expect_all();
                     conversation.refetching = false;
                     conversation.session = Some(match conversation.session.take() {
                         Some(session) => session.replaced_by(*snapshot),

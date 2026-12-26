@@ -5,7 +5,7 @@ use std::io::{BufRead, BufReader};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use async_channel::Sender;
 use serde::Deserialize;
@@ -21,6 +21,8 @@ const STALE_AFTER: Duration = Duration::from_secs(35);
 pub enum Update {
     Frame {
         generation: u64,
+        /// When its stream was asked for. The baseline has what the server answered before that.
+        asked_at: Instant,
         frame: Box<StreamFrame>,
     },
     /// The stream was lost and is being retried.
@@ -119,6 +121,7 @@ impl Client {
                 if !last_id.is_empty() {
                     request = request.set("Last-Event-ID", &last_id);
                 }
+                let asked_at = Instant::now();
                 match request.call() {
                     Ok(response) => {
                         failures = 0;
@@ -126,7 +129,7 @@ impl Client {
                         read_events(reader, &mut last_id, is_current, |data| {
                             if let Some(frame) = decode_frame(data) {
                                 let frame = Box::new(frame);
-                                let _ = updates.send_blocking(Update::Frame { generation, frame });
+                                let _ = updates.send_blocking(Update::Frame { generation, asked_at, frame });
                             }
                         });
                     }

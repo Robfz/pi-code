@@ -4,8 +4,11 @@
 //!
 //! The server tells of a change in the stream before it answers, but the two come over connections of their own,
 //! so the answer can be here first. What the stream says until then is older than the change, and doesn't undo it.
+//! It never says so when another client undid the change while there was no stream. But a stream that was asked for
+//! after the answer begins with what the change became.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::time::Instant;
 
 use pi_code_client::protocol::{SidebarPatch, SidebarView};
 
@@ -15,8 +18,9 @@ pub struct SidebarState {
     known: SidebarView,
     /// `known` with the changes that it has yet to have.
     view: SidebarView,
-    /// Changes that the server made, by its answers, and that the stream has yet to tell of, in their order.
-    made: VecDeque<SidebarPatch>,
+    /// Changes that the server made, by its answers, with when those came, and that the stream has yet to tell of,
+    /// in their order.
+    made: VecDeque<(Instant, SidebarPatch)>,
     sending: Option<Sending>,
     waiting: Change,
 }
@@ -44,7 +48,7 @@ impl SidebarState {
         if let Some(sending) = &mut self.sending {
             sending.is_told |= has(&known, &sending.change.patch);
         }
-        while self.made.front().is_some_and(|patch| has(&known, patch)) {
+        while self.made.front().is_some_and(|(_, patch)| has(&known, patch)) {
             self.made.pop_front();
         }
         if !self.made.is_empty() {
@@ -54,11 +58,10 @@ impl SidebarState {
         self.show();
     }
 
-    /// Another stream is asked for, whose baseline has every change answered so far.
-    pub fn expect_all(&mut self) {
-        for patch in self.made.drain(..) {
-            self.known.apply(&patch);
-        }
+    /// What comes next, for `set`, is the baseline of a stream that was asked for then. It has the changes answered
+    /// before, and what became of them.
+    pub fn restart(&mut self, asked_at: Instant) {
+        self.made.retain(|(answered_at, _)| *answered_at >= asked_at);
     }
 
     /// Shows a change that is to be sent.
@@ -77,6 +80,11 @@ impl SidebarState {
         let patch = change.patch.clone();
         self.sending = Some(Sending { change, is_told: false });
         Some(patch)
+    }
+
+    #[cfg(test)]
+    pub fn is_sending(&self) -> bool {
+        self.sending.is_some()
     }
 
     /// Takes the answer to the changes that were sent, or None when they were refused. Returns whether the user
@@ -100,7 +108,7 @@ impl SidebarState {
             };
             // The stream doesn't tell of what was so before.
             if !self.made.is_empty() || !has(&self.known, &made) {
-                self.made.push_back(made);
+                self.made.push_back((Instant::now(), made));
             }
             self.known.mains.extend(answer.mains);
         }
@@ -110,7 +118,7 @@ impl SidebarState {
 
     fn show(&mut self) {
         self.view = self.known.clone();
-        for patch in &self.made {
+        for (_, patch) in &self.made {
             self.view.apply(patch);
         }
         if let Some(sending) = &self.sending {
@@ -227,15 +235,33 @@ mod tests {
     }
 
     #[test]
-    fn a_new_stream_begins_after_the_answers() {
+    fn a_stream_asked_for_after_an_answer_has_the_word() {
         let mut state = SidebarState::default();
         collapse(&mut state, "/a", true);
         state.answered(Some(collapsed(&["/a"])));
-        state.expect_all();
-        assert_eq!(shown(&state), ["/a"]);
-        // Another client opened it before the baseline.
+        let between = Instant::now();
+        collapse(&mut state, "/b", true);
+        state.answered(Some(collapsed(&["/a", "/b"])));
+        assert_eq!(shown(&state), ["/a", "/b"]);
+        // Another client opened the first before the baseline, which can be older than the second.
+        state.restart(between);
+        state.set(SidebarView::default());
+        assert_eq!(shown(&state), ["/b"]);
+        // And then that one, while there was no stream again.
+        state.restart(Instant::now());
         state.set(SidebarView::default());
         assert!(shown(&state).is_empty());
+    }
+
+    #[test]
+    fn a_change_on_its_way_outlasts_the_stream() {
+        let mut state = SidebarState::default();
+        collapse(&mut state, "/a", true);
+        state.restart(Instant::now());
+        state.set(SidebarView::default());
+        assert_eq!(shown(&state), ["/a"]);
+        state.answered(Some(collapsed(&["/a"])));
+        assert_eq!(shown(&state), ["/a"]);
     }
 
     #[test]
