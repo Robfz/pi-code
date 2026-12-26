@@ -311,7 +311,8 @@ impl Store {
             && self.selections == selections
         {
             self.select(agent.id.clone(), cx);
-            if is_new {
+            // Unless it is on its way out already.
+            if is_new && self.is_open(&agent.id) {
                 cx.emit(Started(agent.id.clone()));
             }
         }

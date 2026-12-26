@@ -9,7 +9,6 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, WindowExt as _, v_flex};
 use gpui_kit::*;
-
 use pi_code_client::overview::base_name;
 
 use super::confirmation::{Question, ask, name_in_title};
