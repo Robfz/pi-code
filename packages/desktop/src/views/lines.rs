@@ -651,7 +651,6 @@ impl LinesView {
     }
 
     /// Marks lines, rather than those picked last.
-    #[allow(dead_code, reason = "for the lines of a file")]
     pub fn marked(mut self, lines: Option<LineSelection>) -> Self {
         self.marked = lines;
         self
@@ -1019,9 +1018,9 @@ impl Element for LinesView {
         window.set_cursor_style(CursorStyle::IBeam, &prepared.hitbox);
 
         let look = Look::of(cx);
-        #[cfg(test)]
-        testing::drawn(&self.id, &self.lines, &layout, bounds, mask);
         let mut marked = self.marked.or(self.lines.picked.get());
+        #[cfg(test)]
+        testing::drawn(&self.id, &self.lines, &layout, bounds, mask, marked);
         let mut hovered = None;
         if let Some((on_pick, numbers)) = self.on_pick.clone().zip(prepared.numbers.as_ref()) {
             let picking = window.use_keyed_state("picking", cx, |_, _| Picking::default());
