@@ -33,7 +33,8 @@ use self::tree::Tree;
 use super::look::{Look, META};
 use super::panels::is_narrow;
 use super::{HEADER_HEIGHT, show_error};
-use crate::review::{DiffFontChanged, Part, Review, ReviewChanged, Tab};
+use crate::preferences::{DiffFontChanged, Preferences};
+use crate::review::{Part, Review, ReviewChanged, Tab};
 use crate::store::{PrsChanged, ReviewStale, Store, Switched};
 use crate::visible::{visible, visible_lines};
 
@@ -105,6 +106,7 @@ impl OpenTab {
 pub struct ReviewPane {
     store: Entity<Store>,
     review: Entity<Review>,
+    preferences: Entity<Preferences>,
     /// The conversation whose tabs these are.
     agent: Option<String>,
     tabs: Vec<OpenTab>,
@@ -138,10 +140,12 @@ impl ReviewPane {
             }
         })
         .detach();
-        cx.subscribe(&review, |_, _, _: &DiffFontChanged, cx| cx.notify()).detach();
+        let preferences = store.read(cx).preferences.clone();
+        cx.subscribe(&preferences, |_, _, _: &DiffFontChanged, cx| cx.notify()).detach();
         let mut this = Self {
             store,
             review,
+            preferences,
             agent: None,
             tabs: Vec::new(),
             revealed: None,
@@ -335,7 +339,7 @@ impl ReviewPane {
 
     /// Makes the text of diffs larger or smaller.
     fn font_button(&self, larger: bool, cx: &mut Context<Self>) -> Button {
-        let review = self.review.read(cx);
+        let preferences = self.preferences.read(cx);
         let (id, icon, label) = match larger {
             true => ("larger-diff-text", IconName::AArrowUp, "Larger diff text"),
             false => ("smaller-diff-text", IconName::AArrowDown, "Smaller diff text"),
@@ -345,10 +349,10 @@ impl ReviewPane {
             .small()
             .icon(icon)
             .accessibility_label(label)
-            .tooltip(format!("{label} ({}px)", f32::from(review.diff_font_size())))
-            .disabled(!review.can_step_diff_font(larger))
+            .tooltip(format!("{label} ({}px)", f32::from(preferences.diff_font_size())))
+            .disabled(!preferences.can_step_diff_font(larger))
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.review.update(cx, |review, cx| review.step_diff_font(larger, cx));
+                this.preferences.update(cx, |preferences, cx| preferences.step_diff_font(larger, cx));
             }))
     }
 

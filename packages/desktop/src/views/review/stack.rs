@@ -371,7 +371,7 @@ impl FileStack {
     /// Brings the list up to the width it is about to be drawn in, and puts what was pinned in its place.
     fn settle(this: &Entity<Self>, width: Pixels, window: &mut Window, cx: &mut App) {
         let place = this.update(cx, |this, cx| {
-            let font = CodeFont::new(this.store.read(cx).review.read(cx).diff_font_size(), cx);
+            let font = CodeFont::new(this.store.read(cx).preferences.read(cx).diff_font_size(), cx);
             if this.laid.as_ref() != Some(&(width, font.clone())) {
                 this.pin(window);
                 this.laid = Some((width, font.clone()));
@@ -510,7 +510,7 @@ impl FileStack {
         lines: &Rc<Lines>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let font = CodeFont::new(self.store.read(cx).review.read(cx).diff_font_size(), cx);
+        let font = CodeFont::new(self.store.read(cx).preferences.read(cx).diff_font_size(), cx);
         let this = cx.weak_entity();
         let buttons = {
             let (this, key) = (this.clone(), key.clone());

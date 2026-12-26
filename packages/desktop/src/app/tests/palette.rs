@@ -58,11 +58,12 @@ fn open_palette(cx: &mut VisualTestContext) {
     assert!(has_dialog(cx) && shows(cx, "Search or jump"));
 }
 
-const COMMANDS: [&str; 5] = [
+const COMMANDS: [&str; 6] = [
     "New conversation",
     "Previous conversation",
     "Next conversation",
     "Toggle sidebar",
+    "Settings",
     "Keyboard shortcuts",
 ];
 

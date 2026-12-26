@@ -304,6 +304,18 @@ impl Api {
         &self.base
     }
 
+    /// The version of the pi that the server runs.
+    pub fn pi_version(&self) -> Pending<String> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Health {
+            pi_version: String,
+        }
+        self.send("GET", "/api/health".into(), None, |response| {
+            decode::<Health>(response).map(|health| health.pi_version)
+        })
+    }
+
     /// The stream carrying the events of `open`'s agent after its seq, if any.
     pub(crate) fn stream_url(&self, open: Option<(&str, u64)>) -> String {
         let cursor = open.map(|(agent, seq)| format!("{agent}:{seq}")).unwrap_or_default();

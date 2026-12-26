@@ -115,6 +115,12 @@ fn slash_commands_and_new_sessions() {
 }
 
 #[test]
+fn the_version_of_pi() {
+    let harness = Harness::start(&["chat"]);
+    assert!(!block_on(harness.api.pi_version()).unwrap().is_empty());
+}
+
+#[test]
 fn compact() {
     let harness = Harness::start(&["compaction"]);
     let (api, conversation) = (&harness.api, &harness.conversations[0]);

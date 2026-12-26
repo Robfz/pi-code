@@ -5,14 +5,15 @@ use std::time::Duration;
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::spinner::Spinner;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _, Theme, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, Theme, ThemeMode, h_flex, v_flex};
 use gpui_kit::*;
 use pi_code_client::api::Api;
 
-use crate::commands;
+use crate::commands::{self, Command};
 use crate::conversation::{Conversation, Question};
 use crate::notifier::Notifier;
 use crate::place::Place;
+use crate::preferences::{Preferences, ThemeChanged, ThemeChoice};
 use crate::review::OpenFailed;
 use crate::store::{Failed, Started, Store};
 use crate::views::panels::{Panels, is_narrow};
@@ -25,7 +26,7 @@ use crate::views::{
 #[cfg(test)]
 mod tests;
 
-actions!(app, [Quit]);
+actions!(app, [OpenSettings, Quit]);
 
 pub struct PiCode {
     store: Entity<Store>,
@@ -53,9 +54,33 @@ pub fn init(cx: &mut App) {
     // Every blink draws the window, and while it is drawn macOS keeps over 100 MB of graphics memory.
     theme.cursor_blink = theme.cursor_blink.with_idle_timeout(CARET_IDLE);
     cx.on_action(|_: &Quit, cx| cx.quit());
-    cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-    // The menu shows the key that is bound by now.
-    cx.set_menus([Menu::new("Pi Code").items([MenuItem::action("Quit Pi Code", Quit)])]);
+    cx.on_action(|_: &OpenSettings, cx| commands::run_from_menu(Command::Settings, cx));
+    cx.bind_keys([KeyBinding::new("cmd-q", Quit, None), KeyBinding::new("cmd-,", OpenSettings, None)]);
+    // The menu shows the keys that are bound by now.
+    cx.set_menus([Menu::new("Pi Code").items([
+        MenuItem::action("Settings…", OpenSettings),
+        MenuItem::separator(),
+        MenuItem::action("Quit Pi Code", Quit),
+    ])]);
+}
+
+/// Shows the theme that is chosen, and the next one when that or macOS changes.
+fn follow_theme(preferences: &Entity<Preferences>, window: &mut Window, cx: &mut App) {
+    fn show(preferences: &Entity<Preferences>, window: &mut Window, cx: &mut App) {
+        match preferences.read(cx).theme() {
+            ThemeChoice::System => Theme::sync_system_appearance(Some(window), cx),
+            ThemeChoice::Light => Theme::change(ThemeMode::Light, Some(window), cx),
+            ThemeChoice::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
+        }
+    }
+    show(preferences, window, cx);
+    let chosen = preferences.clone();
+    window.observe_window_appearance(move |window, cx| show(&chosen, window, cx)).detach();
+    window
+        .subscribe(preferences, cx, |preferences, _: &ThemeChanged, window, cx| {
+            show(&preferences, window, cx)
+        })
+        .detach();
 }
 
 /// Opens the window where it was, on the conversation of `agent` or else on the one last open.
@@ -66,10 +91,6 @@ pub fn open(
 ) -> Task<Result<(AnyWindowHandle, Entity<PiCode>)>> {
     let place = Place::read(api.base(), cx);
     gpui_kit::open_window(place.window_options(cx), cx, move |window, cx| {
-        Theme::sync_system_appearance(Some(window), cx);
-        window
-            .observe_window_appearance(|window, cx| Theme::sync_system_appearance(Some(window), cx))
-            .detach();
         window.set_window_title("Pi Code");
         cx.new(|cx| PiCode::new(api, agent, place, window, cx))
     })
@@ -85,6 +106,7 @@ impl PiCode {
     ) -> Self {
         let store = cx.new(|cx| Store::new(api, cx));
         commands::init(&store, cx);
+        follow_theme(&store.read(cx).preferences.clone(), window, cx);
         store.update(cx, |store, cx| store.set_window_active(window.is_window_active(), cx));
         store.update(cx, |store, _| store.restore(place.conversation()));
         if let Some(id) = agent {

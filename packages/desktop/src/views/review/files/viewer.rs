@@ -252,7 +252,7 @@ impl Viewer {
     }
 
     fn font(&self, cx: &App) -> CodeFont {
-        CodeFont::new(self.store.read(cx).review.read(cx).diff_font_size(), cx)
+        CodeFont::new(self.store.read(cx).preferences.read(cx).diff_font_size(), cx)
     }
 
     /// Brings the list up to the size it is about to be drawn in, and puts what was pinned in its place.

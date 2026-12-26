@@ -19,6 +19,7 @@ mod macos;
 mod notifications;
 mod notifier;
 mod place;
+mod preferences;
 mod review;
 mod rows;
 mod session_actions;

@@ -5,7 +5,7 @@ use gpui_kit::{App, Entity, Global, WeakEntity, Window};
 use pi_code_client::overview::Row;
 
 use crate::store::Store;
-use crate::views::{ProjectPicker, palette, shortcuts_help};
+use crate::views::{ProjectPicker, has_overlay, palette, settings, shortcuts_help};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Command {
@@ -16,6 +16,7 @@ pub enum Command {
     /// To the running conversation at this position of `Overview::running`, from 1 to 9.
     GoToConversation(u8),
     ToggleSidebar,
+    Settings,
     KeyboardShortcuts,
 }
 
@@ -74,7 +75,7 @@ const fn listing(
     Listing { command, title, section, after_leader, direct }
 }
 
-pub static COMMANDS: [Listing; 7] = {
+pub static COMMANDS: [Listing; 8] = {
     use Command::*;
     use Section::*;
     [
@@ -84,6 +85,7 @@ pub static COMMANDS: [Listing; 7] = {
         listing(NextConversation, "Next conversation", Conversations, "]", None),
         listing(GoToConversation(1), "Go to conversation 1–9", Conversations, "1–9", Some("⌘1–9")),
         listing(ToggleSidebar, "Toggle sidebar", View, "B", Some("⌘B")),
+        listing(Settings, "Settings", View, "S", Some("⌘,")),
         listing(KeyboardShortcuts, "Keyboard shortcuts", Help, "H", None),
     ]
 };
@@ -113,6 +115,7 @@ pub fn is_available(command: Command, cx: &App) -> bool {
             Command::SearchOrJump
             | Command::NewConversation
             | Command::ToggleSidebar
+            | Command::Settings
             | Command::KeyboardShortcuts => true,
         }
     })
@@ -124,6 +127,7 @@ pub fn run(command: Command, window: &mut Window, cx: &mut App) {
         Command::SearchOrJump => return palette::toggle(&store, window, cx),
         Command::NewConversation => return ProjectPicker::open(store, window, cx),
         Command::ToggleSidebar => return store.update(cx, |store, cx| store.toggle_sidebar(cx)),
+        Command::Settings => return settings::toggle(&store, window, cx),
         Command::KeyboardShortcuts => return shortcuts_help::toggle(window, cx),
         Command::PreviousConversation => neighbour(store.read(cx), false),
         Command::NextConversation => neighbour(store.read(cx), true),
@@ -132,6 +136,19 @@ pub fn run(command: Command, window: &mut Window, cx: &mut App) {
     if let Some(agent) = conversation {
         store.update(cx, |store, cx| store.select(agent, cx));
     }
+}
+
+/// Runs it from the menu of the app, unless something is open over the window.
+pub fn run_from_menu(command: Command, cx: &mut App) {
+    // The window is busy while it handles the menu's key.
+    cx.defer(move |cx| {
+        let Some(window) = cx.windows().into_iter().next() else { return };
+        let _ = window.update(cx, |_, window, cx| {
+            if !has_overlay(window, cx) {
+                run(command, window, cx);
+            }
+        });
+    });
 }
 
 /// The row's agent, if it runs and isn't on its way out.

@@ -138,6 +138,7 @@ fn commands_go_by_their_title() {
         "Previous conversation",
         "Next conversation",
         "Toggle sidebar",
+        "Settings",
         "Keyboard shortcuts",
     ];
     assert_eq!(titles(""), all);

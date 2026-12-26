@@ -546,6 +546,7 @@ fn the_help_has_every_command_with_its_keys(cx: &mut TestAppContext) {
         "Next conversation: ⌘K ]",
         "Go to conversation 1–9: ⌘K 1–9, ⌘1–9",
         "Toggle sidebar: ⌘K B, ⌘B",
+        "Settings: ⌘K S, ⌘,",
         "Keyboard shortcuts: ⌘K H",
     ];
     assert_eq!(listed, expected);

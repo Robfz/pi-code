@@ -31,6 +31,7 @@ pub mod review;
 mod scroll_box;
 mod session_dialogs;
 mod session_menu;
+pub mod settings;
 pub mod shortcuts_help;
 mod sidebar;
 pub mod start_screen;
@@ -94,7 +95,7 @@ fn card(cx: &App) -> Div {
 
 /// Whether a dialog, a popover or a menu is open over the window. What comes up under it doesn't take the focus:
 /// it gets it from the dock, once that is closed. The kit counts its open popovers and menus as a deferred context.
-fn has_overlay(window: &mut Window, cx: &mut App) -> bool {
+pub fn has_overlay(window: &mut Window, cx: &mut App) -> bool {
     window.has_active_dialog(cx) || GlobalState::is_in_deferred_context(cx)
 }
 
