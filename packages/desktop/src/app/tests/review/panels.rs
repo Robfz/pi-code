@@ -117,10 +117,14 @@ fn neither_typing_nor_a_streamed_word_renders_the_pane(cx: &mut TestAppContext) 
         run_until(&store, cx, |store| seq(store) > shown);
     };
     run_until(&store, cx, |store| store.session().unwrap().live.streaming.is_some());
-    // The first word of a text draws the whole window, as does the first key after the pointer moved.
-    next_word(cx);
+    // The first key after the pointer moved draws the whole window, to hide the pointer.
     cx.simulate_input("It ");
     draw(cx);
+    // So does a text that comes into the transcript, once: a selection goes through the texts of the window in
+    // the order they are painted, which the kit learns from a frame that paints them all.
+    let before = REVIEW.get();
+    next_word(cx);
+    assert!(REVIEW.get() - before <= 1, "the text may have been there before its first word was awaited");
     let before = (REVIEW.get(), TRANSCRIPT.get());
     for _ in 0..10 {
         next_word(cx);
