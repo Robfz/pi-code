@@ -354,6 +354,7 @@ fn a_worktree_is_made_and_its_conversation_shown(cx: &mut TestAppContext) {
     proxy.hold(Some("docs-2"));
     press(cx, "enter enter escape");
     wait(cx, |cx| create(cx) == ("Fetching…".into(), true));
+    assert!(comes_to_rest(cx));
     click(cx, "Close");
     press(cx, "escape enter");
     assert!(shows(cx, "Fetching…"));

@@ -161,9 +161,9 @@ impl Render for NewWorktree {
         let label = if self.busy { "Fetching…" } else { "Create worktree" };
         let create = Button::new("create")
             .primary()
-            .icon(IconName::GitBranchPlus)
+            // A mark that turns would draw the window for as long as git fetches.
+            .icon(if self.busy { IconName::LoaderCircle } else { IconName::GitBranchPlus })
             .label(label)
-            .loading(self.busy)
             .disabled(self.busy || self.written(cx).is_none())
             .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
         let cancel = Button::new("cancel").label("Cancel").disabled(self.busy).on_click(cx.listener(

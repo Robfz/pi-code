@@ -22,9 +22,8 @@ pub fn render(closed: &Closed, store: &Entity<Store>, cx: &App) -> AnyElement {
         Button::new("reopen")
             .primary()
             .small()
-            .icon(IconName::RotateCcw)
+            .icon(if is_reopening { IconName::LoaderCircle } else { IconName::RotateCcw })
             .label("Reopen")
-            .loading(is_reopening)
             .disabled(opening.is_some())
             .on_click(move |_, _, cx| store.update(cx, |store, cx| store.reopen(cx)))
     });

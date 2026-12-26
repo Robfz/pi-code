@@ -110,6 +110,25 @@ fn wait(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext)
     }
 }
 
+/// Whether nothing in the window moves, once what opened, closed or scrolled has. Some of that goes by the time of
+/// the machine.
+fn comes_to_rest(cx: &mut VisualTestContext) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) {
+        cx.executor().advance_clock(Duration::from_millis(500));
+        cx.run_until_parked();
+        let moving = cx.update(|window, cx| {
+            window.render_frame(cx);
+            window.simulate_next_frame(cx)
+        });
+        if moving == 0 {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
 /// Presses keys, one after the other.
 fn press(cx: &mut VisualTestContext, keys: &str) {
     for key in keys.split(' ') {

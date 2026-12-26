@@ -8,15 +8,14 @@ mod builtin;
 mod completion;
 mod references;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::base::input::{Enter, Escape, IndentInline, MoveDown, MoveUp, OutdentInline};
 use gpui_kit::component::attachment::{
     Attachment as AttachmentCard, AttachmentContent, AttachmentMedia, AttachmentTitle,
 };
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Textarea, TextareaState};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _, h_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::api::{Pending, RPC_BODY_LIMIT, StreamingBehavior};
@@ -466,8 +465,8 @@ impl Composer {
             Button::new(id).size(BUTTON).p_0().rounded(BUTTON / 2.).accessibility_label(title).tooltip(title)
         };
         let send = |id, title| {
-            let button = round(id, title).icon(IconName::ArrowUp).disabled(!can_send);
-            let button = button.loading(self.is_attaching());
+            let icon = if self.is_attaching() { IconName::LoaderCircle } else { IconName::ArrowUp };
+            let button = round(id, title).icon(icon).disabled(!can_send);
             let button = if can_send { button.primary() } else { button.secondary() };
             button.on_click(cx.listener(|this, _, window, cx| this.send(false, window, cx)))
         };

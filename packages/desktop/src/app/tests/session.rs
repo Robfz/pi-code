@@ -8,6 +8,7 @@ use gpui_kit::component::notification::NotificationDelivery;
 use gpui_kit::component::{Theme, WindowExt as _};
 use pi_code_client::protocol::{AgentInfo, Entry, EntryBody, Message};
 
+use super::proxy::Proxy;
 use super::recording::Recording;
 use super::*;
 
@@ -112,8 +113,9 @@ fn model_thinking_level_and_name(cx: &mut TestAppContext) {
 #[gpui::test]
 fn compacting(cx: &mut TestAppContext) {
     let harness = Harness::start(&["compaction"]);
+    let proxy = Proxy::new(&harness);
     let id = harness.conversations[0].id();
-    let (store, cx) = open_window(&harness, cx);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
     record_notifications(cx);
     let answers = |store: &Store| {
         let entries = &store.session().unwrap().transcript.entries;
@@ -146,7 +148,11 @@ fn compacting(cx: &mut TestAppContext) {
     choose_in_menu(cx, "Compact");
     click(cx, "Instructions (optional)");
     cx.simulate_input("Keep the codeword.");
+    proxy.hold(Some("\"compact\""));
     click(cx, "Compact");
+    wait(cx, |cx| cx.update(|window, _| window.find("compact").disabled() == Some(true)));
+    assert!(comes_to_rest(cx));
+    proxy.hold(None);
     wait(cx, |cx| was_notified(cx, "Context compacted"));
     wait(cx, |cx| !dialog_is_open(cx));
     run_until(&store, cx, |store| {

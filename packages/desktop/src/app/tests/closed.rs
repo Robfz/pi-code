@@ -111,6 +111,7 @@ fn it_says_so_and_offers_what_there_is(cx: &mut TestAppContext) {
     proxy.hold(Some("POST /api/agents {"));
     click(cx, "Reopen");
     click(cx, "Reopen");
+    assert!(comes_to_rest(cx));
     proxy.hold(None);
     run_until(&store, cx, |store| store.session().is_some());
     wait(cx, |cx| !is_shown(cx));

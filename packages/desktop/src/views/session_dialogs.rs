@@ -3,6 +3,7 @@
 use std::cell::OnceCell;
 use std::rc::Rc;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::description_list::DescriptionList;
 use gpui_kit::component::dialog::DialogFooter;
@@ -248,7 +249,9 @@ impl Body for Compact {
 
 impl Render for Compact {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let compact = Button::new("compact").label("Compact").loading(self.busy);
+        let compact = Button::new("compact").label("Compact").disabled(self.busy);
+        // One that turns would draw the window for minutes.
+        let compact = if self.busy { compact.icon(IconName::LoaderCircle) } else { compact };
         v_flex()
             .gap_4()
             .child(description("Summarizes the conversation so far to free up context.", cx))
