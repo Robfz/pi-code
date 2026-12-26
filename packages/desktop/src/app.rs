@@ -9,6 +9,7 @@ use gpui_kit::component::{ActiveTheme as _, Sizable as _, Theme, h_flex, v_flex}
 use gpui_kit::*;
 use pi_code_client::api::Api;
 
+use crate::commands;
 use crate::conversation::{Conversation, Question};
 use crate::notifier::Notifier;
 use crate::place::Place;
@@ -16,8 +17,8 @@ use crate::review::OpenFailed;
 use crate::store::{Failed, Store};
 use crate::views::panels::{Panels, is_narrow};
 use crate::views::{
-    Dock, HEADER_HEIGHT, Header, JumpToEnd, Notices, ProjectPicker, ReviewPane, SIDEBAR_WIDTH,
-    SearchSessions, Sidebar, Transcript, error_text, show_error, window_title,
+    Dock, HEADER_HEIGHT, Header, JumpToEnd, Keyboard, Notices, ReviewPane, SearchSessions, Sidebar,
+    Transcript, closed, error_text, show_error, start_screen, window_title,
 };
 use crate::visible::visible_lines;
 
@@ -32,6 +33,7 @@ pub struct PiCode {
     jump_to_end: Entity<JumpToEnd>,
     dock: Entity<Dock>,
     pane: Entity<ReviewPane>,
+    keyboard: Entity<Keyboard>,
     /// The conversation that waits for an answer in a window too narrow for the pane as well, and to what.
     asking: Option<(String, Question)>,
     _notifier: Entity<Notifier>,
@@ -76,6 +78,7 @@ impl PiCode {
         cx: &mut Context<Self>,
     ) -> Self {
         let store = cx.new(|cx| Store::new(api, cx));
+        commands::init(&store, cx);
         store.update(cx, |store, cx| store.set_window_active(window.is_window_active(), cx));
         store.update(cx, |store, _| store.restore(place.conversation()));
         if let Some(id) = agent {
@@ -120,6 +123,7 @@ impl PiCode {
             jump_to_end: cx.new(|_| JumpToEnd::new(store.clone())),
             dock: cx.new(|cx| Dock::new(store.clone(), window, cx)),
             pane: cx.new(|cx| ReviewPane::new(store.clone(), window, cx)),
+            keyboard: cx.new(|cx| Keyboard::new(store.clone(), window, cx)),
             asking: None,
             _notifier: cx.new(|cx| Notifier::new(store.clone(), window, cx)),
             _place: cx.new(|cx| place.follow(&store, window, cx)),
@@ -156,17 +160,10 @@ impl PiCode {
         let muted = cx.theme().muted_foreground;
         let header = self.header.clone().cached(fixed().w_full().h(HEADER_HEIGHT));
         match &store.conversation {
-            None => main.child(
-                v_flex()
-                    .flex_1()
-                    .items_center()
-                    .justify_center()
-                    .gap_4()
-                    .text_sm()
-                    .text_color(muted)
-                    .child("Pick a conversation or start a new one")
-                    .child(ProjectPicker::button("start-conversation", self.store.clone())),
-            ),
+            None => main.child(match &store.closed {
+                Some(closed) => closed::render(closed, &self.store, cx),
+                None => start_screen::render(&self.store, cx),
+            }),
             Some(Conversation { error: Some(error), .. }) => main.child(
                 v_flex()
                     .flex_1()
@@ -219,9 +216,9 @@ fn fixed() -> StyleRefinement {
 
 impl Render for PiCode {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let panels = Panels::of(window, self.shows_pane(cx));
+        let panels = Panels::of(window, self.store.read(cx).sidebar_open, self.shows_pane(cx));
         cx.set_global(panels);
-        let sidebar = self.sidebar.clone().cached(fixed().w(SIDEBAR_WIDTH).h_full());
+        let sidebar = self.sidebar.clone().cached(fixed().w(panels.sidebar).h_full());
         // A selection of text stays on the side it started on.
         let main = panels.main.map(|width| {
             let main = div().flex_none().w(width).h_full().child(self.render_main(cx));
@@ -242,5 +239,6 @@ impl Render for PiCode {
             .child(sidebar)
             .children(main)
             .children(pane)
+            .child(self.keyboard.clone())
     }
 }

@@ -1,5 +1,5 @@
-//! The review pane, beside the conversation: a tab for what changed in its folder, one for its files, and
-//! one for each of its pull requests.
+//! The review pane, beside the conversation: a tab for what changed in its folder, one for its files, one for
+//! the session's tree, and one for each of its pull requests.
 //!
 //! The pane has the header and says which tab is shown. A tab is an entity in a file of its own
 //! (`TabView`), made when it is first shown and kept while the conversation is open: its place and what is
@@ -13,6 +13,7 @@ mod pr;
 pub mod references;
 pub mod stack;
 mod states;
+mod tree;
 
 use std::rc::Rc;
 
@@ -28,6 +29,7 @@ use pi_code_client::protocol::PrAttachment;
 use self::changes::Changes;
 use self::files::Files;
 use self::pr::PrTab;
+use self::tree::Tree;
 use super::look::{Look, META};
 use super::panels::is_narrow;
 use super::{HEADER_HEIGHT, show_error};
@@ -199,6 +201,7 @@ impl ReviewPane {
         Some(match tab {
             Tab::Changes => OpenTab::new(tab, cx.new(|cx| Changes::new(store, agent, window, cx))),
             Tab::Files => OpenTab::new(tab, cx.new(|cx| Files::new(store, agent, window, cx))),
+            Tab::Tree => OpenTab::new(tab, cx.new(|cx| Tree::new(store, agent, window, cx))),
             Tab::Pr(number) => {
                 store.read(cx).open_prs().iter().find(|pr| pr.number == number)?;
                 OpenTab::new(tab, cx.new(|cx| PrTab::new(store, agent, number, window, cx)))
@@ -263,6 +266,7 @@ impl ReviewPane {
         let (label, is_off) = match tab {
             Tab::Changes => ("Changes", !self.store.read(cx).in_repository()),
             Tab::Files => ("Files", false),
+            Tab::Tree => ("Tree", false),
             Tab::Pr(number) => return self.render_pr_tab(number, pill(div().id(id)), button, cx),
         };
         let button = button

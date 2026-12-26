@@ -1,13 +1,14 @@
-//! New conversation, over the list of every conversation and the state of the connection.
+//! New conversation, over the list of every conversation and the state of the connection. Closed
+//! (`Store::sidebar_open`), it is a strip.
 
-use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
 
 use super::project_picker::ProjectPicker;
 use super::session_list::SessionList;
+use crate::commands::{self, Command};
 use crate::store::{Connection, OverviewChanged, Store};
-
-pub const SIDEBAR_WIDTH: Pixels = px(280.);
 
 actions!(
     sidebar,
@@ -25,12 +26,32 @@ pub struct Sidebar {
 impl Sidebar {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.subscribe(&store, |_, _, _: &OverviewChanged, cx| cx.notify()).detach();
+        let mut is_open = store.read(cx).sidebar_open;
+        cx.observe(&store, move |_, store, cx| {
+            if std::mem::replace(&mut is_open, store.read(cx).sidebar_open) != is_open {
+                cx.notify();
+            }
+        })
+        .detach();
         let sessions = cx.new(|cx| SessionList::new(store.clone(), window, cx));
         Self { store, sessions }
     }
 
     pub fn focus_search(&self, window: &mut Window, cx: &mut App) {
         self.sessions.update(cx, |sessions, cx| sessions.focus_search(window, cx));
+    }
+
+    /// What it is while it is closed.
+    fn render_strip(&self, cx: &App) -> Div {
+        let open = Button::new("open-sidebar")
+            .ghost()
+            .small()
+            .icon(IconName::PanelLeftOpen)
+            .tooltip("Toggle sidebar")
+            .on_click(|_, window, cx| commands::run(Command::ToggleSidebar, window, cx));
+        let theme = cx.theme();
+        let strip = v_flex().size_full().bg(theme.sidebar).border_r_1().border_color(theme.border);
+        strip.items_center().pt_3().child(open)
     }
 
     /// The connection, over how many agents run.
@@ -71,6 +92,9 @@ impl Render for Sidebar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(test)]
         super::renders::count(&super::renders::SIDEBAR);
+        if !self.store.read(cx).sidebar_open {
+            return self.render_strip(cx);
+        }
         let sidebar = cx.theme().sidebar;
         // The list fades out over the footer.
         let fade = div().absolute().bottom_0().left_0().right_0().h_6().bg(linear_gradient(

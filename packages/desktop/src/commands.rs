@@ -1,0 +1,167 @@
+//! What the shortcuts, the palette, the menus and the buttons run: the commands with their titles and keys, and
+//! `run`. `keymap.rs` says which keys run them. A port of the web's `keyboard/{commands,shell-commands}`.
+
+use gpui_kit::{App, Entity, Global, WeakEntity, Window};
+use pi_code_client::overview::Row;
+
+use crate::store::Store;
+use crate::views::{ProjectPicker, palette, shortcuts_help};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Command {
+    SearchOrJump,
+    NewConversation,
+    PreviousConversation,
+    NextConversation,
+    /// To the running conversation at this position of `Overview::running`, from 1 to 9.
+    GoToConversation(u8),
+    ToggleSidebar,
+    KeyboardShortcuts,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Section {
+    Conversations,
+    View,
+    Help,
+}
+
+impl Section {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Conversations => "Conversations",
+            Self::View => "View",
+            Self::Help => "Help",
+        }
+    }
+}
+
+/// A command as the help and the palette list it. The one that goes to a conversation stands for its nine
+/// positions, so only the help has it.
+pub struct Listing {
+    pub command: Command,
+    pub title: &'static str,
+    pub section: Section,
+    /// What is pressed after the leader.
+    after_leader: &'static str,
+    /// What does the same at once.
+    direct: Option<&'static str>,
+}
+
+/// The leader as it is shown.
+pub const LEADER: &str = "⌘K";
+
+impl Listing {
+    /// Its shortcuts, each as the keys to press in turn: `[["⌘K", "P"], ["⌘P"]]`.
+    pub fn shortcuts(&self) -> Vec<Vec<&'static str>> {
+        let direct = self.direct.map(|key| vec![key]);
+        [vec![LEADER, self.after_leader]].into_iter().chain(direct).collect()
+    }
+
+    /// The shortest of them, for where there is room for one.
+    pub fn shortcut(&self) -> Vec<&'static str> {
+        self.direct.map_or_else(|| vec![LEADER, self.after_leader], |key| vec![key])
+    }
+}
+
+const fn listing(
+    command: Command,
+    title: &'static str,
+    section: Section,
+    after_leader: &'static str,
+    direct: Option<&'static str>,
+) -> Listing {
+    Listing { command, title, section, after_leader, direct }
+}
+
+pub static COMMANDS: [Listing; 7] = {
+    use Command::*;
+    use Section::*;
+    [
+        listing(SearchOrJump, "Search or jump", Conversations, "P", Some("⌘P")),
+        listing(NewConversation, "New conversation", Conversations, "C", None),
+        listing(PreviousConversation, "Previous conversation", Conversations, "[", None),
+        listing(NextConversation, "Next conversation", Conversations, "]", None),
+        listing(GoToConversation(1), "Go to conversation 1–9", Conversations, "1–9", Some("⌘1–9")),
+        listing(ToggleSidebar, "Toggle sidebar", View, "B", Some("⌘B")),
+        listing(KeyboardShortcuts, "Keyboard shortcuts", Help, "H", None),
+    ]
+};
+
+/// The store that the commands are about.
+struct Target(WeakEntity<Store>);
+
+impl Global for Target {}
+
+/// Has the commands act on this store.
+pub fn init(store: &Entity<Store>, cx: &mut App) {
+    cx.set_global(Target(store.downgrade()));
+}
+
+fn store(cx: &App) -> Option<Entity<Store>> {
+    cx.try_global::<Target>()?.0.upgrade()
+}
+
+/// Whether the command would do something. One that wouldn't can be run all the same.
+pub fn is_available(command: Command, cx: &App) -> bool {
+    store(cx).is_some_and(|store| {
+        let store = store.read(cx);
+        match command {
+            Command::PreviousConversation => neighbour(store, false).is_some(),
+            Command::NextConversation => neighbour(store, true).is_some(),
+            Command::GoToConversation(position) => at_position(store, position).is_some(),
+            Command::SearchOrJump
+            | Command::NewConversation
+            | Command::ToggleSidebar
+            | Command::KeyboardShortcuts => true,
+        }
+    })
+}
+
+pub fn run(command: Command, window: &mut Window, cx: &mut App) {
+    let Some(store) = store(cx) else { return };
+    let conversation = match command {
+        Command::SearchOrJump => return palette::toggle(&store, window, cx),
+        Command::NewConversation => return ProjectPicker::open(store, window, cx),
+        Command::ToggleSidebar => return store.update(cx, |store, cx| store.toggle_sidebar(cx)),
+        Command::KeyboardShortcuts => return shortcuts_help::toggle(window, cx),
+        Command::PreviousConversation => neighbour(store.read(cx), false),
+        Command::NextConversation => neighbour(store.read(cx), true),
+        Command::GoToConversation(position) => at_position(store.read(cx), position),
+    };
+    if let Some(agent) = conversation {
+        store.update(cx, |store, cx| store.select(agent, cx));
+    }
+}
+
+fn agent(row: &Row) -> Option<&str> {
+    row.agent.as_ref().filter(|agent| agent.live).map(|agent| &*agent.id)
+}
+
+/// The running conversation before or after the open one in its folder, in the order of the sidebar and around
+/// its ends. From one that doesn't run it is the last or the first.
+fn neighbour(store: &Store, forward: bool) -> Option<String> {
+    let open = store.open_agent()?;
+    let overview = store.overview();
+    let running: Vec<&str> = overview.folder(&open.cwd)?.rows.iter().filter_map(|row| agent(row)).collect();
+    let last = running.len().checked_sub(1)?;
+    let next = match running.iter().position(|id| *id == open.id) {
+        Some(at) if forward => {
+            if at == last {
+                0
+            } else {
+                at + 1
+            }
+        }
+        Some(at) => at.checked_sub(1).unwrap_or(last),
+        None if forward => 0,
+        None => last,
+    };
+    Some(running[next]).filter(|id| *id != open.id).map(str::to_owned)
+}
+
+fn at_position(store: &Store, position: u8) -> Option<String> {
+    let overview = store.overview();
+    let row = &overview.running.get(usize::from(position).checked_sub(1)?)?.row;
+    agent(row).map(str::to_owned)
+}

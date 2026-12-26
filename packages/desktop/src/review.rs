@@ -30,6 +30,8 @@ pub enum Tab {
     #[default]
     Changes,
     Files,
+    /// The branches of the session.
+    Tree,
     /// The pull request with this number.
     Pr(u32),
 }
@@ -40,6 +42,7 @@ impl Tab {
         let number = |name: &str| name.strip_prefix("pr:")?.parse().ok();
         match name {
             "files" => Self::Files,
+            "tree" => Self::Tree,
             _ => number(name).map_or(Self::Changes, Self::Pr),
         }
     }
@@ -48,6 +51,7 @@ impl Tab {
         match self {
             Self::Changes => "changes".into(),
             Self::Files => "files".into(),
+            Self::Tree => "tree".into(),
             Self::Pr(number) => format!("pr:{number}"),
         }
     }
@@ -115,7 +119,7 @@ impl ReviewState {
     pub fn tabs(&self, prs: &[PrAttachment]) -> Vec<Tab> {
         let opening = self.opening.iter().filter(|number| prs.iter().all(|pr| pr.number != **number));
         let numbers = prs.iter().map(|pr| pr.number).chain(opening.copied());
-        [Tab::Changes, Tab::Files].into_iter().chain(numbers.map(Tab::Pr)).collect()
+        [Tab::Changes, Tab::Files, Tab::Tree].into_iter().chain(numbers.map(Tab::Pr)).collect()
     }
 
     /// The tab to show: the one picked, or Changes when its pull request is neither open nor opening.
@@ -421,9 +425,9 @@ mod tests {
     fn the_tabs_are_the_open_pull_requests_then_those_being_opened() {
         let state = |tab, opening: &[u32]| ReviewState { tab, opening: opening.into(), ..Default::default() };
         let prs = [pr(12), pr(7)];
-        let fixed = [Tab::Changes, Tab::Files];
+        let fixed = [Tab::Changes, Tab::Files, Tab::Tree];
         assert_eq!(state(Tab::Changes, &[]).tabs(&[]), fixed);
-        let tabs = [Tab::Changes, Tab::Files, Tab::Pr(12), Tab::Pr(7), Tab::Pr(3)];
+        let tabs = [Tab::Changes, Tab::Files, Tab::Tree, Tab::Pr(12), Tab::Pr(7), Tab::Pr(3)];
         assert_eq!(state(Tab::Changes, &[3, 12]).tabs(&prs), tabs);
 
         assert_eq!(state(Tab::Files, &[]).tab_of(&[], true), Tab::Files);
@@ -579,7 +583,7 @@ mod tests {
         let _folder = TestDir::new("reviews-unknown", cx);
         let file = cx.update(|cx| data_dir::file("reviews", ORIGIN, cx)).unwrap();
         fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(&file, r#"{ "a": "tree", "b": "pr:x", "c": "pr:12", "d": "" }"#).unwrap();
+        fs::write(&file, r#"{ "a": "outline", "b": "pr:x", "c": "pr:12", "d": "" }"#).unwrap();
         review(cx).read_with(cx, |review, _| {
             let shown = |agent| (review.of(agent).pane_open, review.of(agent).tab);
             assert_eq!(["a", "b", "d"].map(shown), [(true, Tab::Changes); 3]);

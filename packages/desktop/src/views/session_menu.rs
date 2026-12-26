@@ -8,6 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::session_dialogs;
+use crate::review::Tab;
 use crate::session_actions::SessionActions;
 use crate::store::Store;
 
@@ -56,16 +57,17 @@ fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
             store.update(cx, |store, cx| store.start_in(&cwd, cx));
         }
     };
-    let review = {
+    let review = |tab: Tab| {
         let store = store.clone();
         move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-            store.update(cx, |store, cx| store.open_changes(cx));
+            store.update(cx, |store, cx| store.open_tab(tab, cx));
         }
     };
     // Nothing runs in a repository's container folder.
     let in_container = agent.layout.as_ref().is_some_and(|layout| layout.role == "container");
     menu.min_w(px(260.))
-        .item(item("Review changes", IconName::GitCompare).on_click(review))
+        .item(item("Review changes", IconName::GitCompare).on_click(review(Tab::Changes)))
+        .item(item("Session tree", IconName::ListTree).on_click(review(Tab::Tree)))
         .item(item("Fork", IconName::GitFork).disabled(!ready).on_click(dialog(session_dialogs::open_fork)))
         .item(item("Clone", IconName::Copy).disabled(!ready).on_click(action(SessionActions::clone_session)))
         .item(

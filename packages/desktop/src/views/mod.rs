@@ -3,9 +3,12 @@
 mod agent_state;
 mod blocks;
 pub mod clock;
+pub mod closed;
 mod composer;
 mod context_meter;
 mod conversation_row;
+#[allow(dead_code, reason = "the sidebar has yet to ask")]
+pub mod delete_dialog;
 mod dialogs;
 pub mod diff;
 mod dock;
@@ -13,11 +16,13 @@ mod extension_ui;
 mod header;
 pub mod images;
 mod jump_to_end;
+mod keyboard;
 pub mod lines;
 mod linkify;
 pub mod look;
 pub mod markdown;
 mod model_picker;
+pub mod palette;
 pub mod panels;
 mod project_picker;
 mod queue;
@@ -27,11 +32,15 @@ mod scroll_box;
 mod session_dialogs;
 mod session_list;
 mod session_menu;
+pub mod shortcuts_help;
 mod sidebar;
+pub mod start_screen;
 mod step_line;
 mod syntax;
 pub mod tool_line;
 mod transcript;
+#[allow(dead_code, reason = "the sidebar has yet to ask")]
+pub mod worktree_dialogs;
 
 use gpui_kit::component::notification::Notification;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, v_flex};
@@ -44,10 +53,11 @@ pub use dock::Dock;
 pub use extension_ui::{Notices, window_title};
 pub use header::{HEADER_HEIGHT, Header};
 pub use jump_to_end::JumpToEnd;
+pub use keyboard::Keyboard;
 pub use project_picker::ProjectPicker;
 pub use review::ReviewPane;
 pub use scroll_box::ScrollBox;
-pub use sidebar::{SIDEBAR_WIDTH, SearchSessions, Sidebar};
+pub use sidebar::{SearchSessions, Sidebar};
 pub use step_line::{StepLine, working_dots};
 pub use transcript::Transcript;
 
