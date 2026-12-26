@@ -91,9 +91,7 @@ fn build(menu: PopupMenu, store: &Entity<Store>, cx: &App) -> PopupMenu {
         .when(agent.status == "exited", |menu| {
             menu.item(item("Restart", IconName::RotateCcw).on_click(action(SessionActions::restart)))
         })
-        .item(
-            item("Close conversation", IconName::X).danger().disabled(is_ending).on_click(dialog(close)),
-        )
+        .item(item("Close conversation", IconName::X).danger().disabled(is_ending).on_click(dialog(close)))
         .item(
             item("Delete conversation", IconName::Trash)
                 .danger()

@@ -6,7 +6,7 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::{HEADER_HEIGHT, ProjectPicker};
+use super::{HEADER_HEIGHT, ProjectPicker, column};
 use crate::store::{Closed, Store};
 use crate::visible::visible;
 
@@ -29,7 +29,9 @@ pub fn render(closed: &Closed, store: &Entity<Store>, cx: &App) -> AnyElement {
             .on_click(move |_, _, cx| store.update(cx, |store, cx| store.reopen(cx)))
     });
     let start = ProjectPicker::button("start-conversation", store.clone());
-    let title = div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD);
+    let title =
+        div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).child(visible(closed.title.clone()));
+    let state = div().flex_none().text_sm().text_color(theme.muted_foreground).child("Conversation closed");
     v_flex()
         .size_full()
         .child(
@@ -37,18 +39,9 @@ pub fn render(closed: &Closed, store: &Entity<Store>, cx: &App) -> AnyElement {
                 .flex_none()
                 .w_full()
                 .h(HEADER_HEIGHT)
-                .px_6()
-                .gap_4()
                 .border_b_1()
                 .border_color(theme.border)
-                .child(title.child(visible(closed.title.clone())))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child("Conversation closed"),
-                ),
+                .child(column(h_flex().min_w_0().gap_4().child(title).child(state))),
         )
         .child(
             v_flex()
@@ -66,11 +59,9 @@ pub fn render(closed: &Closed, store: &Entity<Store>, cx: &App) -> AnyElement {
                 .child(Icon::new(IconName::MessageSquareOff).size_8().text_color(theme.muted_foreground))
                 .child(div().font_weight(FontWeight::MEDIUM).child("This conversation is no longer running"))
                 .child(
-                    div()
-                        .max_w(px(400.))
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child("It was stopped elsewhere, closed after being idle, or its worktree was removed."),
+                    div().max_w(px(400.)).text_sm().text_color(theme.muted_foreground).child(
+                        "It was stopped elsewhere, closed after being idle, or its worktree was removed.",
+                    ),
                 )
                 .child(
                     h_flex()

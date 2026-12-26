@@ -20,13 +20,7 @@ use crate::visible::{visible, visible_lines};
 
 /// Asks for the name and branch of a new worktree in the repository `repo` (`Group::path`), called `label`, makes
 /// it and shows the conversation that starts there.
-pub fn open_new(
-    repo: String,
-    label: SharedString,
-    store: &Entity<Store>,
-    window: &mut Window,
-    cx: &mut App,
-) {
+pub fn open_new(repo: String, label: SharedString, store: &Entity<Store>, window: &mut Window, cx: &mut App) {
     open_new_over(None, repo, label, store, window, cx);
 }
 
@@ -111,8 +105,7 @@ impl NewWorktree {
 
     /// The name and the branch, unless the name can't be one.
     fn written(&self, cx: &App) -> Option<(String, Option<String>)> {
-        let [name, branch] =
-            [&self.name, &self.branch].map(|input| input.read(cx).value().trim().to_owned());
+        let [name, branch] = [&self.name, &self.branch].map(|input| input.read(cx).value().trim().to_owned());
         let is_name = !name.is_empty() && name_problem(&name).is_none();
         is_name.then(|| (name, Some(branch).filter(|branch| !branch.is_empty())))
     }

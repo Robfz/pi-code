@@ -165,9 +165,8 @@ impl ProjectPicker {
         let query = self.command.read(cx).query(cx);
         let query = query.trim();
         let matching = query.to_lowercase();
-        let is_match = |project: &&Project| {
-            is_path(query) || project.summary.cwd.to_lowercase().contains(&matching)
-        };
+        let is_match =
+            |project: &&Project| is_path(query) || project.summary.cwd.to_lowercase().contains(&matching);
         let mut projects = Vec::new();
         for entry in self.projects.iter().flatten() {
             let mut found = entry.projects.iter().filter(is_match).peekable();
@@ -236,21 +235,19 @@ impl ProjectPicker {
         cx.spawn_in(window, async move |this, cx| {
             // Goes on when the dialog is closed meanwhile.
             let result = start_in(&store, &path, cx).await;
-            cx.update(|window, cx| {
-                match result {
-                    Ok(()) => {
-                        if let Some(id) = this.read_with(cx, |this, _| this.dialog).ok().flatten() {
-                            window.close_dialog_by_id(id, cx);
-                        }
+            cx.update(|window, cx| match result {
+                Ok(()) => {
+                    if let Some(id) = this.read_with(cx, |this, _| this.dialog).ok().flatten() {
+                        window.close_dialog_by_id(id, cx);
                     }
-                    Err(error) => {
-                        let _ = this.update(cx, |this, cx| {
-                            this.starting = false;
-                            this.error = Some(visible_lines(&error));
-                            this.command.update(cx, |command, cx| command.set_loading(false, window, cx));
-                            cx.notify();
-                        });
-                    }
+                }
+                Err(error) => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.starting = false;
+                        this.error = Some(visible_lines(&error));
+                        this.command.update(cx, |command, cx| command.set_loading(false, window, cx));
+                        cx.notify();
+                    });
                 }
             })
         })

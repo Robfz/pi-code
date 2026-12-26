@@ -123,16 +123,15 @@ impl Render for Answer {
             .label("Cancel")
             .track_focus(&self.cancel)
             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
-        let confirm = Button::new("confirm")
-            .danger()
-            .label(self.confirm)
-            .disabled(self.waiting.is_some())
-            .on_click(cx.listener(|this, _, window, cx| {
-                this.close(window, cx);
-                if let Some(confirmed) = this.confirmed.take() {
-                    confirmed(window, cx);
-                }
-            }));
+        let confirm =
+            Button::new("confirm").danger().label(self.confirm).disabled(self.waiting.is_some()).on_click(
+                cx.listener(|this, _, window, cx| {
+                    this.close(window, cx);
+                    if let Some(confirmed) = this.confirmed.take() {
+                        confirmed(window, cx);
+                    }
+                }),
+            );
         div()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, _, window, cx| {

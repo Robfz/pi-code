@@ -13,12 +13,13 @@ pub struct Repository {
     pub label: String,
 }
 
-/// Where a project is in its repository.
+/// Where a project is in its repository, in the order of its rows. The container leads to the main checkout, so it
+/// comes after that: the first row is the one that Enter picks.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Place {
+    Main,
     /// A folder on its own, or the one that holds the checkouts.
     Folder,
-    Main,
     Worktree,
 }
 
@@ -31,7 +32,7 @@ pub struct Project {
     pub place: Place,
 }
 
-/// A folder, or a repository with its container, its main checkout and then its worktrees.
+/// A folder, or a repository with its main checkout, its container and then its worktrees.
 pub struct Entry {
     pub repository: Option<Repository>,
     pub projects: Vec<Project>,
@@ -47,9 +48,8 @@ fn place(project: &ProjectSummary) -> Place {
 
 /// The projects in their groups, both the latest first.
 pub fn entries(mut projects: Vec<ProjectSummary>) -> Vec<Entry> {
-    projects.sort_by_key(|project| {
-        Reverse(Recency::new(project.last_prompt_at.as_deref(), &project.created_at))
-    });
+    projects
+        .sort_by_key(|project| Reverse(Recency::new(project.last_prompt_at.as_deref(), &project.created_at)));
     // By whether it is a repository, and its path.
     let mut groups: Vec<((bool, String), Vec<ProjectSummary>)> = Vec::new();
     for project in projects {
@@ -126,7 +126,7 @@ mod tests {
         assert_eq!(
             shown,
             [
-                (Some("/dev/app"), vec!["app", "app/main", "app/docs", "app/fix"]),
+                (Some("/dev/app"), vec!["app/main", "app", "app/docs", "app/fix"]),
                 (Some("/dev/lib"), vec!["lib/main"]),
                 (None, vec!["dev/notes"]),
                 (None, vec!["old/notes"]),

@@ -278,12 +278,7 @@ impl Store {
 
     /// Shows the conversation that a request opened, unless the user went to another since there were this many
     /// `selections`.
-    fn show_new(
-        &mut self,
-        result: &Result<AgentInfo, ApiError>,
-        selections: u64,
-        cx: &mut Context<Self>,
-    ) {
+    fn show_new(&mut self, result: &Result<AgentInfo, ApiError>, selections: u64, cx: &mut Context<Self>) {
         if let Ok(agent) = result
             && self.selections == selections
         {
