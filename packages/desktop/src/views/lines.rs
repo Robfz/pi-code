@@ -205,11 +205,12 @@ impl Lines {
 
     /// The numbers of a line, before and after the change. A file has the latter only.
     pub fn numbers(&self, line: usize) -> [Option<u32>; 2] {
-        match &self.gutter {
+        let numbers = match &self.gutter {
             Gutter::None | Gutter::Prompt(_) => [None, None],
-            Gutter::Numbers(first) => [None, Some((first + line) as u32)],
-            Gutter::Diff(diff) => diff.marks[line].numbers.map(|number| number.map(|number| number as u32)),
-        }
+            Gutter::Numbers(first) => [None, Some(first + line)],
+            Gutter::Diff(diff) => diff.marks[line].numbers,
+        };
+        numbers.map(|number| number.and_then(|number| number.try_into().ok()))
     }
 
     /// Goes on from `before`, whose lines are all in this one: those picked stay marked, and what had
