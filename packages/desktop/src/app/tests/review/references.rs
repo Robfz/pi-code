@@ -106,6 +106,19 @@ fn a_link_to_a_pull_request_opens_it_here_and_its_icon_on_github(cx: &mut TestAp
 }
 
 #[gpui::test]
+fn a_link_that_names_something_else_than_it_opens_says_what_it_opens(cx: &mut TestAppContext) {
+    let link = |label: &str| format!("[{label}](https://github.com/octo/repo/pull/8)");
+    let labels = ["#7", "@src/app.ts:3", "the fix of #7", "#8 and #7"];
+    let said = labels.map(link).join(", ") + ", " + &link("PR #8");
+    let (_harness, _, cx) = open(&[user("Go"), self::said(&said)], cx);
+    for label in labels {
+        assert!(!shows(cx, label), "{label}");
+    }
+    let count = cx.update(|window, _| window.find_all_by_label("#8").len());
+    assert_eq!((count, shows(cx, "PR #8")), (labels.len(), true));
+}
+
+#[gpui::test]
 fn a_drag_over_references_selects_them(cx: &mut TestAppContext) {
     let (_harness, store, cx) = open(&[user("See @src/app.ts:3 there"), said("In @src/app.ts:4, there")], cx);
     for (label, text) in

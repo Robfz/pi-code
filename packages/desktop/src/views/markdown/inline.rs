@@ -11,6 +11,7 @@ use gpui_kit::component::text::{
     InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext,
     MarkdownPlugin,
 };
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex};
 use gpui_kit::*;
 use pi_code_client::refs::{Ref, find_refs, pr_of_url};
@@ -100,7 +101,9 @@ impl MarkdownPlugin for Chips {
                 let number = pr_of_url(&link.url, self.repo.as_ref()?)?;
                 let text: String = link.children.iter().map(Node::to_string).collect();
                 let is_bare = text.trim_end_matches('/') == link.url.trim_end_matches('/');
-                let label = if is_bare { format!("#{number}") } else { text.clone() };
+                // It opens what the link leads to, whatever else its text names.
+                let names_another = find_refs(&text).iter().any(|(_, named)| *named != Ref::Pr(number));
+                let label = if is_bare || names_another { format!("#{number}") } else { text.clone() };
                 if label.len() > MAX_LABEL {
                     return None;
                 }
@@ -140,6 +143,11 @@ impl MarkdownPlugin for Chips {
             let chip = chip.font_family(look.mono_font.clone()).text_size(size).line_height(line);
             chip.text_color(look.link).cursor_pointer().hover(|chip| chip.bg(look.link.opacity(0.2)))
         };
+        // The label can be any words, and lose its start.
+        let opens = match reference {
+            Ref::Pr(number) => format!("Open #{number}").into(),
+            Ref::Lines(_) => label.clone(),
+        };
         let (store, reference) = (self.store.clone(), reference.clone());
         let reference = chip("reference")
             .aria_label(label.clone())
@@ -154,10 +162,13 @@ impl MarkdownPlugin for Chips {
             .max_w(crate::views::column_width(window, cx))
             .truncate()
             .text_ellipsis_start()
-            .child(label.clone());
+            .child(label.clone())
+            .tooltip(move |window, cx| Tooltip::new(opens.clone()).build(window, cx));
         let link = url.clone().map(|(number, url)| {
+            let label = SharedString::from(format!("Open #{number} on GitHub"));
             chip("open-pr")
-                .aria_label(format!("Open #{number} on GitHub"))
+                .aria_label(label.clone())
+                .tooltip(move |window, cx| Tooltip::new(label.clone()).build(window, cx))
                 .flex()
                 .items_center()
                 .px(size * 0.3)
