@@ -233,9 +233,7 @@ impl Changes {
                 match result {
                     Ok(()) => this.refresh(window, cx),
                     // It can quote git and the URL of the origin.
-                    Err(error) => {
-                        this.fetch_error = Some(visible_lines(&format!("Couldn't fetch: {error}")))
-                    }
+                    Err(error) => this.fetch_error = Some(visible_lines(&format!("Couldn't fetch: {error}"))),
                 }
                 cx.notify();
             });
