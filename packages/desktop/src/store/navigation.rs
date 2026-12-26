@@ -332,6 +332,12 @@ impl Store {
         self.endings.iter().any(|ending| ending.what.is(agent, row.session_file.as_deref()))
     }
 
+    /// Whether nothing is being opened, closed, deleted or removed.
+    #[cfg(test)]
+    pub fn is_idle(&self) -> bool {
+        self.opening.is_none() && self.endings.is_empty() && self.removing.is_none()
+    }
+
     /// Moves the conversation's session to the Trash and stops its agent; one without a session is closed. On
     /// screen, it gives way to the start screen. Nothing happens when the target is gone or its deletion is
     /// already on its way. The request goes on if the answer is dropped.

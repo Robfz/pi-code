@@ -23,7 +23,7 @@ fn click_id(cx: &mut VisualTestContext, id: &'static str) {
 }
 
 #[track_caller]
-fn choose_in_menu(cx: &mut VisualTestContext, label: &str) {
+pub fn choose_in_menu(cx: &mut VisualTestContext, label: &str) {
     click_id(cx, "session-menu");
     let item = |window: &mut Window| {
         window.try_find("popup-menu")?;
