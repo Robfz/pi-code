@@ -194,7 +194,7 @@ pub fn asks(cx: &mut VisualTestContext, title: &str) {
 pub fn can_confirm(cx: &mut VisualTestContext, title: &str) {
     asks(cx, title);
     cx.executor().advance_clock(TYPING_PAUSE);
-    wait(cx, |cx| confirms(cx).iter().all(|confirm| confirm.disabled() != Some(true)));
+    wait(cx, |cx| confirms(cx).last().is_some_and(|confirm| confirm.disabled() != Some(true)));
 }
 
 /// Waits until no question does.
@@ -373,6 +373,42 @@ fn two_questions_are_each_about_their_own_and_ask_once(cx: &mut TestAppContext) 
     run_until(&store, cx, |store| store.agents.len() == 1 && store.is_idle());
     assert!(!first.has_file() && !second.has_file() && third.has_file());
     assert_eq!(proxy.requests("DELETE").len(), 2);
+}
+
+#[gpui::test]
+fn a_question_waits_again_once_nothing_is_over_it(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat:2"]);
+    let proxy = Proxy::new(&harness);
+    let [first, second] = [0, 1].map(|ix| &harness.conversations[ix]);
+    let (store, cx) = open_listed(proxy.api.clone(), cx);
+    ask(&store, cx, first.id());
+    can_confirm(cx, "Delete Question 1?");
+    ask(&store, cx, second.id());
+    can_confirm(cx, "Delete Question 2?");
+    // One is a bit lower than the other.
+    let buttons = confirms(cx);
+    let on_both = buttons[0].bounds().intersect(&buttons[1].bounds()).center();
+    assert!(buttons.iter().all(|button| button.bounds().contains(&on_both)));
+    // A double click, with the window drawn between the two.
+    for _ in 0..2 {
+        cx.simulate_click(on_both, Default::default());
+        asks(cx, "Delete Question 1?");
+    }
+    cx.executor().advance_clock(TYPING_PAUSE / 2);
+    click_confirm(cx);
+    asks(cx, "Delete Question 1?");
+    wait(cx, |_| proxy.requests("DELETE").len() == 1);
+    // Nor does what closes another dialog confirm it.
+    can_confirm(cx, "Delete Question 1?");
+    press(cx, "cmd-k h");
+    wait(cx, |cx| shows(cx, "Keyboard shortcuts: ⌘K H"));
+    press(cx, "escape");
+    click_confirm(cx);
+    asks(cx, "Delete Question 1?");
+    assert!(first.has_file() && proxy.requests("DELETE").len() == 1);
+    confirm(cx, "Delete Question 1?");
+    asks_nothing(cx);
+    wait(cx, |_| proxy.requests("DELETE").len() == 2);
 }
 
 #[gpui::test]

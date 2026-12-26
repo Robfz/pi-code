@@ -3,7 +3,8 @@
 //!
 //! It can come up while the user does something else, as the second question about a worktree does. So it can only
 //! be cancelled until no key came for a moment: neither what is typed, nor a double click on what led to it, nor a
-//! click meant for what was there before answers it. Enter confirms only on the button itself.
+//! click meant for what was there before answers it. It is the same again once a dialog over it is closed. Enter
+//! confirms only on the button itself.
 
 use std::cell::Cell;
 
@@ -55,7 +56,11 @@ pub fn ask(
             alert.title(title.clone()).child(text).footer(answer.clone()).on_ok(|_, _, _| false)
         }
     });
-    answer.update(cx, |answer, _| answer.dialog = Some(id));
+    answer.update(cx, |answer, cx| {
+        answer.dialog = Some(id);
+        // The dialog has it from the start.
+        answer.surface = window.focused(cx);
+    });
 }
 
 /// A name for a title, which can be anyone's text of any length.
@@ -75,6 +80,9 @@ struct Answer {
     /// None once it was confirmed.
     confirmed: Option<Confirmed>,
     dialog: Option<DialogId>,
+    /// Of the dialog. What has the focus is in the one on top.
+    surface: Option<FocusHandle>,
+    is_on_top: bool,
     /// Has the focus while it waits.
     focus: FocusHandle,
     cancel: FocusHandle,
@@ -88,6 +96,8 @@ impl Answer {
             confirm,
             confirmed: Some(confirmed),
             dialog: None,
+            surface: None,
+            is_on_top: true,
             focus: cx.focus_handle(),
             cancel: cx.focus_handle(),
             waiting: Some(Self::wait(window, cx)),
@@ -115,20 +125,25 @@ impl Answer {
 }
 
 impl Render for Answer {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let is_on_top = self.surface.as_ref().is_none_or(|surface| surface.contains_focused(window, cx));
+        if is_on_top && !self.is_on_top {
+            self.waiting = Some(Self::wait(window, cx));
+        }
+        self.is_on_top = is_on_top;
+        let can_confirm = is_on_top && self.waiting.is_none();
         let cancel = Button::new("cancel")
             .label("Cancel")
             .track_focus(&self.cancel)
             .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
-        let confirm =
-            Button::new("confirm").danger().label(self.confirm).disabled(self.waiting.is_some()).on_click(
-                cx.listener(|this, _, window, cx| {
-                    this.close(window, cx);
-                    if let Some(confirmed) = this.confirmed.take() {
-                        confirmed(window, cx);
-                    }
-                }),
-            );
+        let confirm = Button::new("confirm").danger().label(self.confirm).disabled(!can_confirm).on_click(
+            cx.listener(|this, _, window, cx| {
+                this.close(window, cx);
+                if let Some(confirmed) = this.confirmed.take() {
+                    confirmed(window, cx);
+                }
+            }),
+        );
         div()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, _, window, cx| {
