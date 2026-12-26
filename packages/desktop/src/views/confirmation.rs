@@ -1,9 +1,9 @@
 //! The question before something is lost: the kit's alert, over whatever is on screen by the time it is
 //! answered.
 //!
-//! It takes the place of what the user was doing, also on its own accord. So it can only be cancelled until
-//! no key came for a moment: a double click on what opened it, or a click meant for what was there before,
-//! doesn't confirm it, nor does what is typed answer it. Enter confirms only on the button itself.
+//! It can come up while the user does something else, as the second question about a worktree does. So it can only
+//! be cancelled until no key came for a moment: neither what is typed, nor a double click on what led to it, nor a
+//! click meant for what was there before answers it. Enter confirms only on the button itself.
 
 use std::cell::Cell;
 
