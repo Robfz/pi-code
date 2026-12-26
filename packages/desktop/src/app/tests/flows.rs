@@ -2,7 +2,7 @@
 //! and notifications.
 
 use super::dialogs::{dialog, draw_until, no_dialog};
-use super::sessions::{click, has_dialog, wait_for_rows};
+use super::sessions::{click, has_dialog};
 use super::*;
 use crate::store::Connection;
 
@@ -117,9 +117,10 @@ fn slash_commands_open_what_the_menus_do(cx: &mut TestAppContext) {
     wait(cx, |cx| !has_dialog(cx));
 
     // Each gave the focus back to the composer.
+    wait(cx, |cx| shows(cx, "Walk me through p-2, p-2, Closed"));
     run_command(cx, "/resume");
+    wait(cx, has_dialog);
     type_text(cx, "walk me");
-    wait_for_rows(cx, &["Walk me through p-2, p-2, Closed"]);
     press(cx, "enter");
     let past = &harness.conversations[1].session_file;
     run_until(&store, cx, |store| {

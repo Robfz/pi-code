@@ -157,6 +157,8 @@ fn a_held_key_acts_once() {
     assert!(leader.is_pending());
     assert_eq!(react(&mut leader, "[", Overlay::None), Reaction::Run(Command::PreviousConversation));
     assert_eq!(held(&mut leader, "["), Reaction::Swallow);
+    // A modifier let go in between, as ⌘, is no key.
+    assert_eq!(react(&mut leader, "shift", Overlay::None), Reaction::Pass);
     assert_eq!(held(&mut leader, "["), Reaction::Swallow);
     // Another key is typed, also held.
     assert_eq!(held(&mut leader, "a"), Reaction::Pass);

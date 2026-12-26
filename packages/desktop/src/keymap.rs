@@ -124,6 +124,9 @@ impl Leader {
         if press.is_composing {
             return self.blur();
         }
+        if press.is_modifier() {
+            return Reaction::Pass;
+        }
         let identity = press.identity();
         if self.taken.take().is_some_and(|taken| press.is_held && taken == identity) {
             self.taken = Some(identity);
@@ -156,9 +159,6 @@ impl Leader {
 
     /// Takes the key after the leader.
     fn follow(&mut self, press: &Press, identity: Identity, overlay: Overlay) -> Reaction {
-        if press.is_modifier() {
-            return Reaction::Pass;
-        }
         if press.is_held && press.is_leader() {
             return Reaction::Swallow;
         }
