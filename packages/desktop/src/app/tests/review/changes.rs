@@ -367,7 +367,7 @@ fn a_diff_that_cannot_be_read_again_stays_as_it_was(cx: &mut TestAppContext) {
     let failure = "Couldn't read the diff again: git failed: no luck";
 
     for fails in [true, false] {
-        proxy.fail(Some("/git/diff").filter(|_| fails));
+        proxy.fail(fails.then_some("/git/diff"));
         refresh(cx);
         assert_eq!((number(cx, "data/words.ts", Side::New, 8), WRAPPED.get()), (place, wrapped));
         assert!(shows(cx, "Review, 9 changed files"));
@@ -381,7 +381,7 @@ fn a_diff_that_cannot_be_read_again_stays_as_it_was(cx: &mut TestAppContext) {
     scroll_pane(cx, above);
     let top = place_of(cx, first).top();
     for fails in [true, false] {
-        proxy.fail(Some("/git/diff").filter(|_| fails));
+        proxy.fail(fails.then_some("/git/diff"));
         refresh(cx);
         assert_eq!(place_of(cx, first).top(), top);
         scroll_pane(cx, -20.);
