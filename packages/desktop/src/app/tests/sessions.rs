@@ -4,8 +4,11 @@ use std::fs;
 
 use futures_lite::future::block_on;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
-use gpui_kit::{MouseButton, Role, SystemNotificationResponse, TestAppContext, VisualTestContext};
+use gpui_kit::test::{ElementSnapshot, TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
+use gpui_kit::{
+    ElementId, MouseButton, Pixels, Point, Role, SystemNotificationResponse, TestAppContext,
+    VisualTestContext,
+};
 
 use super::harness::Harness;
 use super::proxy::Proxy;
@@ -28,8 +31,28 @@ pub fn wait_for_rows(cx: &mut VisualTestContext, expected: &[&str]) {
 /// Clicks the last element named `label` once there is one: a dialog's come after the sidebar's.
 pub fn click(cx: &mut VisualTestContext, label: &str) {
     wait(cx, |cx| shows(cx, label));
+    let position = cx.update(|window, _| window.find_all_by_label(label).last().unwrap().bounds().center());
+    click_at(cx, position);
+}
+
+/// Clicks the last element named `label` in a dialog, once there is one.
+#[track_caller]
+pub fn click_in_dialog(cx: &mut VisualTestContext, label: &str) {
+    wait(cx, |cx| !in_dialogs(cx, label).is_empty());
+    let position = in_dialogs(cx, label).last().unwrap().bounds().center();
+    click_at(cx, position);
+}
+
+/// The elements named `label` in dialogs, those of the one on top last.
+pub fn in_dialogs(cx: &mut VisualTestContext, label: &str) -> Vec<ElementSnapshot> {
+    let named = cx.update(|window, _| window.find_all_by_label(label));
+    let is_in_dialog =
+        |element: &ElementSnapshot| element.path().iter().any(|id| *id == ElementId::from("surface"));
+    named.into_iter().filter(is_in_dialog).collect()
+}
+
+fn click_at(cx: &mut VisualTestContext, position: Point<Pixels>) {
     cx.update(|window, cx| {
-        let position = window.find_all_by_label(label).last().unwrap().bounds().center();
         window.pointer_move(position, None, cx);
         window.pointer_down(position, MouseButton::Left, cx);
         window.pointer_up(position, MouseButton::Left, cx);

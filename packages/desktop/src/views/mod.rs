@@ -114,15 +114,11 @@ pub fn show_error(error: impl ToString, window: &mut Window, cx: &mut App) {
 pub mod renders {
     use std::cell::{Cell, RefCell};
 
-    pub use super::sidebar::Ask;
-
     thread_local! {
         pub static HEADER: Cell<usize> = const { Cell::new(0) };
         pub static SIDEBAR: Cell<usize> = const { Cell::new(0) };
         /// The items of the sidebar that were laid out.
         pub static SIDEBAR_ROWS: Cell<usize> = const { Cell::new(0) };
-        /// What the clicks in the sidebar asked about.
-        pub static ASKED: RefCell<Vec<Ask>> = const { RefCell::new(Vec::new()) };
         pub static TRANSCRIPT: Cell<usize> = const { Cell::new(0) };
         pub static REVIEW: Cell<usize> = const { Cell::new(0) };
         /// Whether the tab that the review pane last drew was reading.

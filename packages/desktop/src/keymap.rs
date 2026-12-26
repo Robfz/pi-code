@@ -110,6 +110,7 @@ pub struct Leader {
 }
 
 impl Leader {
+    #[cfg(test)]
     pub fn is_pending(&self) -> bool {
         self.is_pending
     }

@@ -7,7 +7,7 @@ use std::rc::Rc;
 use gpui_kit::{Context, SharedString};
 use pi_code_client::api::{ApiError, Pending};
 use pi_code_client::overview::{Opening, Overview, Row, Source, is_live};
-use pi_code_client::protocol::{AgentInfo, SidebarPatch, SidebarView};
+use pi_code_client::protocol::{AgentInfo, SidebarPatch};
 
 use super::{OverviewChanged, Store};
 
@@ -100,7 +100,8 @@ impl Store {
     // -----------------------------------------------------------------------
     // Pins and collapsed groups
 
-    pub fn sidebar(&self) -> &SidebarView {
+    #[cfg(test)]
+    pub fn sidebar(&self) -> &pi_code_client::protocol::SidebarView {
         self.sidebar.view()
     }
 

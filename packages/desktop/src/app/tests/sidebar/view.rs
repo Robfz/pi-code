@@ -6,10 +6,10 @@ use gpui_kit::test::TestEventExt as _;
 use gpui_kit::{MouseButton, PlatformInput, Role, ScrollDelta, ScrollEvent, point, px, size};
 use pi_code_client::protocol::SidebarPatch;
 
-use super::super::sessions::{click, rows};
+use super::super::delete::{asks, asks_nothing};
+use super::super::sessions::{click, has_dialog, rows};
 use super::*;
-use crate::store::DeleteTarget;
-use crate::views::renders::{ASKED, Ask, SIDEBAR, SIDEBAR_ROWS};
+use crate::views::renders::{SIDEBAR, SIDEBAR_ROWS};
 
 /// The headings, labels and conversations drawn, from top to bottom.
 fn elements(cx: &mut VisualTestContext) -> Vec<ElementSnapshot> {
@@ -80,10 +80,6 @@ fn prompt(store: &Entity<Store>, cx: &mut VisualTestContext, id: &str) {
         let first = store.overview().active.first().map(|listed| listed.row.key.to_string());
         recency(store) > before && first.as_deref() == Some(id) && !store.agents[id].is_streaming
     });
-}
-
-fn asked() -> Vec<Ask> {
-    ASKED.with_borrow(Clone::clone)
 }
 
 #[gpui::test]
@@ -207,10 +203,6 @@ fn a_click_asks_about_what_it_was_on(cx: &mut TestAppContext) {
     let harness = Harness::start(&["layout"]);
     let (store, cx) = open_listed(harness.api.clone(), cx);
     cx.simulate_resize(size(px(1200.), px(1200.)));
-    let target = |cx: &mut VisualTestContext, title: &str| {
-        let row = row(&store, cx, title);
-        store.read_with(cx, |store, _| store.delete_target(&row))
-    };
     // The same conversation in both places, by the label of where it is, and one that can't be opened.
     let expected = [
         ("Delete Fix the parser (p-1)", "Fix the parser"),
@@ -220,16 +212,18 @@ fn a_click_asks_about_what_it_was_on(cx: &mut TestAppContext) {
     ];
     for (label, title) in expected {
         click(cx, label);
-        let target: DeleteTarget = target(cx, title);
-        assert_eq!(asked().pop(), Some(Ask::Delete(target, title.into())), "{label}");
+        asks(cx, &format!("Delete {title}?"));
+        press(cx, "escape");
+        asks_nothing(cx);
     }
-    assert_eq!(asked().len(), 4);
-    let gone = &*harness.titled("Try another cache").cwd;
     click(cx, "Remove worktree p-1/gone");
-    assert_eq!(asked().pop(), Some(Ask::RemoveWorktree(gone.into(), "gone".into())));
-    let repo = &*harness.titled("Set up the repository").cwd;
+    asks(cx, "Remove gone?");
+    press(cx, "escape");
+    asks_nothing(cx);
     click(cx, "New worktree in p-1");
-    assert_eq!(asked().pop(), Some(Ask::NewWorktree(repo.into(), "p-1".into())));
+    wait(cx, |cx| shows(cx, "Create worktree"));
+    press(cx, "escape");
+    wait(cx, |cx| !shows(cx, "Create worktree"));
     // None of it opened or started anything.
     assert!(store.read_with(cx, |store, _| store.conversation.is_none() && store.opening().is_none()));
 
@@ -270,7 +264,7 @@ fn what_is_on_its_way_out_is_not_asked_about_again(cx: &mut TestAppContext) {
     for label in deletes.iter().take(2).chain(&removes) {
         click(cx, label);
     }
-    assert!(asked().is_empty());
+    assert!(!has_dialog(cx));
     proxy.hold(None);
     // It has changes, so it stays.
     run_until(&store, cx, |store| store.removing().is_none() && store.agents.len() == 1);
@@ -287,7 +281,7 @@ fn a_click_whose_row_moves_does_nothing_to_the_one_that_came(cx: &mut TestAppCon
         |cx: &mut VisualTestContext, chat: usize| prompt(&store, cx, harness.conversations[chat].id());
     let nothing_happened = |cx: &mut VisualTestContext| {
         assert!(store.read_with(cx, |store, _| store.conversation.is_none() && store.opening().is_none()));
-        assert!(asked().is_empty());
+        assert!(!has_dialog(cx));
         assert!(proxy.requests("PATCH").is_empty() && proxy.requests("DELETE").is_empty());
     };
     at_top(cx, 0);
@@ -335,7 +329,7 @@ fn a_click_whose_label_moves_pins_and_starts_nothing(cx: &mut TestAppContext) {
         release_mouse(cx, at);
         patch(SidebarPatch::pin(beside, false));
     }
-    assert!(proxy.requests("PATCH").is_empty() && asked().is_empty());
+    assert!(proxy.requests("PATCH").is_empty() && !has_dialog(cx));
     assert!(store.read_with(cx, |store, _| store.opening().is_none()));
 }
 

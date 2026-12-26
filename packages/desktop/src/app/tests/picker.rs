@@ -5,7 +5,7 @@ use gpui_kit::Role;
 
 use super::proxy::Proxy;
 use super::session::{record_notifications, was_notified};
-use super::sessions::{click, has_dialog};
+use super::sessions::{click, click_in_dialog, has_dialog};
 use super::*;
 
 /// The rows, and whether each is on.
@@ -73,13 +73,13 @@ fn a_repository_offers_a_new_worktree(cx: &mut TestAppContext) {
     let harness = Harness::start(&["layout"]);
     let (store, cx) = open_listed(harness.api.clone(), cx);
     open(cx);
-    click(cx, "New worktree in p-1");
+    click_in_dialog(cx, "New worktree in p-1");
     wait(cx, |cx| shows(cx, "Create worktree"));
     // Left, the projects are there still.
     press(cx, "escape");
     wait(cx, |cx| !shows(cx, "Create worktree"));
     assert!(has_dialog(cx) && shows(cx, "p-1/main"));
-    click(cx, "New worktree in p-1");
+    click_in_dialog(cx, "New worktree in p-1");
     wait(cx, |cx| shows(cx, "Create worktree"));
     type_text(cx, "new");
     press(cx, "enter");

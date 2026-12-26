@@ -20,7 +20,6 @@ use crate::views::{
     Dock, HEADER_HEIGHT, Header, JumpToEnd, Keyboard, Notices, ReviewPane, Sidebar, Transcript, closed,
     error_text, show_error, start_screen, window_title,
 };
-use crate::visible::visible_lines;
 
 #[cfg(test)]
 mod tests;
@@ -93,13 +92,12 @@ impl PiCode {
         .detach();
         let review = store.read(cx).review.clone();
         cx.subscribe_in(&review, window, |_, _, OpenFailed(error), window, cx| {
-            // It can quote git and GitHub.
-            show_error(visible_lines(error), window, cx);
+            show_error(error, window, cx);
         })
         .detach();
         cx.observe(&review, |_, _, cx| cx.notify()).detach();
         cx.subscribe_in(&store, window, |_, _, Failed(error), window, cx| {
-            show_error(visible_lines(error), window, cx);
+            show_error(error, window, cx);
         })
         .detach();
         cx.observe_window_bounds(window, |this, window, cx| this.show_question(window, cx)).detach();

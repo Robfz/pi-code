@@ -242,7 +242,7 @@ fn ask_to_remove(
                     Err(error) if !is_dirty && error.code() == Some("worktree_dirty") => {
                         ask_to_remove(path, label, true, store, window, cx);
                     }
-                    Err(error) => show_error(visible_lines(&error.to_string()), window, cx),
+                    Err(error) => show_error(error, window, cx),
                 });
             })
             .detach();

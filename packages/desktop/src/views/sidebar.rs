@@ -55,8 +55,8 @@ pub struct Sidebar {
 }
 
 /// What a click asks the user about.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Ask {
+#[derive(Clone)]
+enum Ask {
     /// Whether to delete the conversation with this title.
     Delete(DeleteTarget, SharedString),
     /// For a worktree in the repository at this path, with this name.
@@ -67,8 +67,6 @@ pub enum Ask {
 
 impl Ask {
     fn open(self, store: &Entity<Store>, window: &mut Window, cx: &mut App) {
-        #[cfg(test)]
-        super::renders::ASKED.with_borrow_mut(|asked| asked.push(self.clone()));
         match self {
             Self::Delete(target, title) => delete_dialog::confirm(target, title, store, window, cx),
             Self::NewWorktree(repo, label) => {

@@ -10,12 +10,10 @@ extern crate gpui_kit as gpui;
 mod ansi;
 mod app;
 mod attachments;
-#[allow(dead_code, reason = "the help and the palette have yet to list them")]
 mod commands;
 mod conversation;
 mod data_dir;
 mod drafts;
-#[allow(dead_code, reason = "views/keyboard.rs has yet to use it")]
 mod keymap;
 mod macos;
 mod notifications;

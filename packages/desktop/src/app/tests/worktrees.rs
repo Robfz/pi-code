@@ -288,9 +288,9 @@ fn a_worktree_can_have_any_name_and_its_path_is_whole(cx: &mut TestAppContext) {
 
 fn open_new(store: &Entity<Store>, cx: &mut VisualTestContext, repo: &str) {
     // The one before can be on its way out.
-    wait(cx, |cx| !shows(cx, "New worktree in p-1"));
+    wait(cx, |cx| !shows(cx, "Create worktree"));
     cx.update(|window, cx| worktree_dialogs::open_new(repo.to_owned(), "p-1".into(), store, window, cx));
-    wait(cx, |cx| shows(cx, "New worktree in p-1"));
+    wait(cx, |cx| shows(cx, "Create worktree"));
 }
 
 /// What a field has, and what it says without it.
@@ -356,7 +356,7 @@ fn a_worktree_is_made_and_its_conversation_shown(cx: &mut TestAppContext) {
     wait(cx, |cx| create(cx) == ("Fetching…".into(), true));
     click(cx, "Close");
     press(cx, "escape enter");
-    assert!(shows(cx, "New worktree in p-1"));
+    assert!(shows(cx, "Fetching…"));
     proxy.hold(None);
     let made = format!("{repo}/docs-2");
     run_until(&store, cx, |store| store.open_agent().is_some_and(|agent| agent.cwd == made));

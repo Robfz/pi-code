@@ -117,7 +117,7 @@ fn slash_commands_open_what_the_menus_do(cx: &mut TestAppContext) {
     wait(cx, |cx| !has_dialog(cx));
 
     // Each gave the focus back to the composer.
-    wait(cx, |cx| shows(cx, "Walk me through p-2, p-2, Closed"));
+    wait(cx, |cx| shows(cx, "Walk me through p-2, Closed"));
     run_command(cx, "/resume");
     wait(cx, has_dialog);
     type_text(cx, "walk me");

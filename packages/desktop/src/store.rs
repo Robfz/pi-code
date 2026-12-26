@@ -2,7 +2,6 @@
 //! Views hold the store, observe it, and send requests through `api` from their own tasks; the
 //! results come back as stream events. `store/navigation.rs` has what the lists of conversations do.
 
-#[allow(dead_code, reason = "the views have yet to use some of it")]
 mod navigation;
 mod sidebar;
 
