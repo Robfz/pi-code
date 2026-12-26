@@ -71,7 +71,7 @@ impl SessionActions {
     }
 
     /// Moves the conversation to a new session that ends before the user message `entry`, whose
-    /// text goes to the composer.
+    /// text goes to its composer. The user stays where they are by then.
     pub fn fork(&self, entry: &str, window: &Window, cx: &App) -> Task<bool> {
         let request = self.api(cx).fork(&self.agent_id, entry);
         let Self { store, agent_id } = self.clone();
@@ -80,10 +80,8 @@ impl SessionActions {
                 window.push_notification(Notification::info("Fork cancelled"), cx);
                 return false;
             }
-            store.update(cx, |store, cx| {
-                store.drafts.update(cx, |drafts, cx| drafts.replace(&agent_id, fork.text, cx));
-                store.select(agent_id, cx);
-            });
+            let drafts = store.read(cx).drafts.clone();
+            drafts.update(cx, |drafts, cx| drafts.replace(&agent_id, fork.text, cx));
             window.push_notification(Notification::success("Forked into a new session"), cx);
             true
         })

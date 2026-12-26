@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 
 use super::recording::Recording;
 use super::review::{open_pane, place_of, scroll_pane, settle};
-use super::session::{record_notifications, was_notified};
-use super::sessions::click;
+use super::session::{choose_in_menu, record_notifications, was_notified};
+use super::sessions::{click, click_in_dialog};
 use super::transcript::draw;
 use super::*;
 use crate::review::Tab;
@@ -494,6 +494,41 @@ fn a_message_is_forked_from(cx: &mut TestAppContext) {
     assert_eq!(draft_text(&store, cx), "Share it");
     type_text(cx, "d");
     assert_eq!(draft_text(&store, cx), "Share itd");
+}
+
+#[gpui::test]
+fn a_fork_leaves_the_user_where_they_went(cx: &mut TestAppContext) {
+    // Fake pi has the messages that the menu offers.
+    let harness = Harness::start(&["tree", "dev/session.jsonl", "chat"]);
+    let proxy = Proxy::new(&harness);
+    let [tree, recorded, chat] = [0, 1, 2].map(|ix| harness.conversations[ix].id());
+    let (store, cx) = open_tree(&harness, &proxy.api, 0, cx);
+    let draft_of = |cx: &mut VisualTestContext, id: &str| {
+        store.read_with(cx, |store, cx| store.drafts.read(cx).get(id).map(|draft| draft.text.clone()))
+    };
+    let reviewed = "Fix it, and have a reviewer look at the change.";
+    for (ix, (id, message)) in [(tree, ROWS[11]), (recorded, reviewed)].into_iter().enumerate() {
+        select(&store, cx, id);
+        proxy.hold_answers(Some("\"fork\""));
+        if id == tree {
+            click_label(cx, message);
+            click_label(cx, "Fork from here");
+        } else {
+            choose_in_menu(cx, "Fork");
+            click_in_dialog(cx, message);
+        }
+        wait(cx, |_| proxy.requests("\"fork\"").len() == ix + 1);
+        select(&store, cx, chat);
+        type_text(cx, "mine");
+        proxy.hold_answers(None);
+        wait(cx, |cx| draft_of(cx, id).as_deref() == Some(message));
+        assert!(store.read_with(cx, |store, _| store.is_open(chat)));
+        assert_eq!(draft_text(&store, cx), "mine".repeat(ix + 1));
+        wait(cx, |cx| !has_dialog(cx));
+    }
+    // It is there when they come back.
+    select(&store, cx, tree);
+    assert_eq!(draft_text(&store, cx), ROWS[11]);
 }
 
 #[gpui::test]
