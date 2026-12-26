@@ -38,6 +38,9 @@ use super::syntax::{self, Colors, Source};
 
 /// What the rows a line wraps into are moved in by, past where its code starts: in characters.
 const HANG: u32 = 2;
+/// A row has no more than this, in bytes, which is more than any window shows of a text that wraps. One
+/// character with marks without end never wraps, and would be shaped whole at every frame.
+const MAX_ROW: usize = 4096;
 /// A strip between lines, with the space around it.
 const STRIP: Pixels = px(28.);
 const BAR: Pixels = px(3.);
@@ -464,12 +467,13 @@ impl Layout {
             let (mut start, mut hang) = (0, 0);
             if !text.is_ascii() || widest * text.len() as f32 > room {
                 for boundary in wrapper.wrap_line(&[LineFragment::text(&text)], room, indent) {
-                    layout.push_row(line, start..boundary.ix, hang, true);
+                    layout.push_rows(line, &text, start..boundary.ix, hang, true);
                     (start, hang) = (boundary.ix, boundary.next_indent);
                 }
             }
-            layout.push_row(line, start..text.len(), hang, start > 0);
-            if start > 0 && matches!(text, Cow::Owned(_)) {
+            layout.push_rows(line, &text, start..text.len(), hang, start > 0);
+            let wraps = layout.rows.last().is_some_and(|row| row.wraps);
+            if wraps && matches!(text, Cow::Owned(_)) {
                 layout.expanded.insert(line, Rc::new(Expanded::new(&lines.text[range.clone()])));
             }
         }
@@ -480,6 +484,17 @@ impl Layout {
     fn push_strip(&mut self, ix: usize) {
         self.strips.push((ix, self.height));
         self.height += STRIP;
+    }
+
+    /// Adds a row, or as many as it takes with `MAX_ROW`.
+    fn push_rows(&mut self, line: usize, text: &str, range: Range<usize>, indent: u32, mut wraps: bool) {
+        let mut start = range.start;
+        while range.end - start > MAX_ROW {
+            let end = text.floor_char_boundary(start + MAX_ROW);
+            self.push_row(line, start..end, indent, true);
+            (start, wraps) = (end, true);
+        }
+        self.push_row(line, start..range.end, indent, wraps);
     }
 
     fn push_row(&mut self, line: usize, range: Range<usize>, indent: u32, wraps: bool) {

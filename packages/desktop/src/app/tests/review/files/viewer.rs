@@ -315,6 +315,15 @@ fn only_what_is_in_sight_of_a_large_file_is_drawn(cx: &mut TestAppContext) {
     let drawn = LINES.get();
     scroll_pane(cx, 300.);
     assert!(LINES.get() - drawn < 100, "{}", LINES.get() - drawn);
+
+    // And one that is a single character.
+    for text in ["a".to_owned() + &"\u{301}".repeat(200_000), "👩\u{200d}".repeat(50_000) + "👩"] {
+        write(&harness, "line.js", &text);
+        refresh(cx);
+        let drawn = LINES.get();
+        draw(cx);
+        assert!((30..100).contains(&(LINES.get() - drawn)), "{}", LINES.get() - drawn);
+    }
 }
 
 #[gpui::test]
