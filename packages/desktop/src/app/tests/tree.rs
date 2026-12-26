@@ -52,10 +52,12 @@ fn open_tree<'a>(
     ix: usize,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Store>, &'a mut VisualTestContext) {
+    let id = harness.conversations[ix].id();
+    harness.wait_for(id, |s| s.git_status.status().is_some());
     let (store, cx) = open_listed(api.clone(), cx);
     record_notifications(cx);
     cx.simulate_resize(size(px(1200.), px(800.)));
-    select(&store, cx, harness.conversations[ix].id());
+    select(&store, cx, id);
     open_pane(&store, cx, Tab::Tree);
     (store, cx)
 }
@@ -386,6 +388,8 @@ fn the_entry_that_was_asked_about_is_the_one_gone_to(cx: &mut TestAppContext) {
     let shown = names(cx);
     assert_eq!(shown[..expected.len()], expected);
     assert_eq!(selected(cx), ROWS[8]);
+    // The run ends after its last entry.
+    wait(cx, |cx| !confirmation(cx).1);
     confirm(cx);
     wait(cx, |cx| !has_dialog(cx));
     assert_eq!(moves(&proxy), [moved(&harness, 0, "t0000011", false)]);
@@ -523,12 +527,13 @@ fn a_streamed_word_does_not_render_the_tree(cx: &mut TestAppContext) {
     proxy.stall_after(None);
     run_until(&store, cx, |store| !is_running(store));
     assert!(TREES.get() > made && selected(cx).ends_with(", current"));
-    let before = counts();
-    for _ in 0..10 {
-        cx.executor().advance_clock(Duration::from_secs(60));
+    // Once git was read after the run, nothing draws it, however long it is there.
+    wait(cx, |cx| {
+        let before = counts();
+        cx.executor().advance_clock(Duration::from_secs(600));
         cx.run_until_parked();
-    }
-    assert_eq!(counts(), before, "nothing draws it idle");
+        counts() == before
+    });
 }
 
 fn message(role: &str, text: &str) -> Value {

@@ -80,7 +80,8 @@ function typed(): string {
     const skill = '<skill name="review" location="/s/SKILL.md">\nSteps\n</skill>';
     return args === "" ? skill : `${skill}\n\n${args}`;
   }
-  while (chance(20)) blocks.push(formatFileBlock({ name: pick(["a.ts", "/w/b.md", "docs/", "/"]), text: words() }));
+  while (chance(20))
+    blocks.push(formatFileBlock({ name: pick(["a.ts", "/w/b.md", "docs/", "/"]), text: words() }));
   if (chance(10)) {
     const state = "open" as const;
     const pr = { number: 12, title: `Speed ${words()}`, state, url: "u", text: "context" };

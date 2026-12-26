@@ -50,7 +50,7 @@ trait TabView: Render + Sized {
         self.reload(window, cx);
     }
 
-    /// Gives the focus to what is typed in, if there is anything. Called when the user picks the tab.
+    /// Gives the focus to what takes keys, if there is anything. Called when the user picks the tab.
     fn focus(&mut self, _: &mut Window, _: &mut Context<Self>) {}
 
     /// Whether it is reading what it shows. The tab notifies when that changes, which draws the header too.
@@ -209,7 +209,7 @@ impl ReviewPane {
         })
     }
 
-    /// Shows the tab that the user picked, with the focus in it if it is typed in.
+    /// Shows the tab that the user picked, with the focus in it if it takes keys.
     fn pick_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         let Some(agent) = &self.agent else { return };
         self.review.update(cx, |review, cx| review.set_tab(agent, tab, cx));
