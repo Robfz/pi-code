@@ -1,6 +1,6 @@
 import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { ICON_VARIANTS, renderAppIcons } from "./app-icons";
+import { ICON_VARIANTS, renderAppIcons, renderMacIcon } from "./app-icons";
 
 /** The alpha channel of an 8-bit RGBA PNG with filter 0 on every row, as `encodePng` writes. */
 function alphaOf(png: Uint8Array): { size: number; alpha: (x: number, y: number) => number } {
@@ -35,5 +35,22 @@ describe("notification badge", () => {
       expect(alpha(x, y)).toBe(0);
     }
     expect(alpha(48, 26)).toBe(255);
+  });
+});
+
+describe("macOS icon", () => {
+  it.each([16, 1024])("is the tile inside a clear margin (%i px)", (px) => {
+    const { size, alpha } = alphaOf(renderMacIcon("dark", px));
+    expect(size).toBe(px);
+    const margin = Math.round((px * 100) / 1024);
+    const middle = px / 2;
+    for (const edge of [margin - 1, px - margin]) {
+      expect(alpha(edge, middle)).toBe(0);
+      expect(alpha(middle, edge)).toBe(0);
+    }
+    for (const edge of [margin, px - margin - 1]) {
+      expect(alpha(edge, middle)).toBe(255);
+      expect(alpha(middle, edge)).toBe(255);
+    }
   });
 });

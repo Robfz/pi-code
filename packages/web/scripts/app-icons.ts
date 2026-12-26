@@ -10,6 +10,8 @@
  * - `icons/apple-touch-icon.png` (180): full bleed; iOS rounds it.
  * - `icons/badge-96.png`: the notification badge, the glyph alone in white on transparent.
  * - `favicon.svg`: the same drawing as vector.
+ *
+ * The desktop client's bundle has the same tile (`renderMacIcon`, `packages/desktop/dev/icon.ts`).
  */
 
 import { deflateSync } from "node:zlib";
@@ -270,4 +272,20 @@ export function renderAppIcons(variant: IconVariant): Map<string, Uint8Array | s
   files.set("icons/badge-96.png", encodePng(96, renderBadge(96)));
   files.set("favicon.svg", svg(colors));
   return files;
+}
+
+/** The margin around the tile in a macOS icon, of its size: Apple's grid has 100 of 1024 on each side. */
+const MAC_MARGIN = 100 / 1024;
+
+/** The icon of a macOS app as a PNG: the rounded tile with the margin that the Dock expects. */
+export function renderMacIcon(variant: IconVariant, size: number): Uint8Array {
+  const margin = Math.round(size * MAC_MARGIN);
+  const tileSize = size - 2 * margin;
+  const tile = render(tileSize, { rounded: true, scale: 1 }, VARIANTS[variant]);
+  const rgba = new Uint8Array(size * size * 4);
+  for (let y = 0; y < tileSize; y++) {
+    const row = tile.subarray(y * tileSize * 4, (y + 1) * tileSize * 4);
+    rgba.set(row, ((y + margin) * size + margin) * 4);
+  }
+  return encodePng(size, rgba);
 }
