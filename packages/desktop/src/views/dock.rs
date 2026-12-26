@@ -37,10 +37,14 @@ impl Dock {
     }
 
     /// What had the focus is gone, such as an answered dialog: the next question gets it, else the
-    /// composer.
+    /// composer. Without a conversation nothing does.
     fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if window.has_active_dialog(cx) {
             return;
+        }
+        // Nothing of the dock is on screen then. With the focus on what isn't, Tab goes nowhere.
+        if self.store.read(cx).conversation.is_none() {
+            return window.blur(cx);
         }
         if self.store.read(cx).is_asking() {
             self.agent_state.update(cx, |state, cx| state.focus(window, cx));

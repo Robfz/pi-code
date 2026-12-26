@@ -513,6 +513,36 @@ fn after_a_deletion_the_start_screen_takes_no_text_and_every_shortcut(cx: &mut T
 }
 
 #[gpui::test]
+fn tab_goes_on_after_what_had_the_focus_is_gone(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat:2"]);
+    let [one, two] = [0, 1].map(|ix| &harness.conversations[ix]);
+    let (store, cx) = open_listed(harness.api.clone(), cx);
+    let focused = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let elements = window.elements();
+            let focused = elements.iter().rfind(|el| el.focused() == Some(true) && el.label().is_some());
+            focused.map(|element| element.label().unwrap().to_owned())
+        })
+    };
+    // The composer goes with its conversation.
+    select(&store, cx, one.id());
+    block_on(harness.api.close_agent(one.id())).unwrap();
+    run_until(&store, cx, |store| store.closed.is_some());
+    press(cx, "tab");
+    assert_eq!(focused(cx).as_deref(), Some("Search"));
+
+    // A conversation in the sidebar, on the start screen.
+    while focused(cx).as_deref() != Some("Question 2, main, Idle") {
+        press(cx, "tab");
+    }
+    block_on(harness.api.delete_session(&two.session_file)).unwrap();
+    run_until(&store, cx, |store| store.agents.is_empty());
+    press(cx, "tab");
+    assert_eq!(focused(cx).as_deref(), Some("Search"));
+}
+
+#[gpui::test]
 fn one_closed_elsewhere_is_reopened_and_typed_in(cx: &mut TestAppContext) {
     let harness = Harness::start(&["chat:2"]);
     let one = &harness.conversations[0];
