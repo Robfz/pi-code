@@ -1,5 +1,7 @@
 //! The list as it is drawn, clicked, scrolled and reached with the keyboard.
 
+use std::collections::HashSet;
+
 use futures_lite::future::block_on;
 use gpui_kit::base::test_support::ElementSnapshot;
 use gpui_kit::test::TestEventExt as _;
@@ -364,9 +366,12 @@ fn what_is_in_sight_stays_there(cx: &mut TestAppContext) {
     wait(cx, |cx| rows(cx).len() > 5);
     let first = |cx: &mut VisualTestContext| rows(cx)[0].clone();
 
-    // At the top, what comes first is to be seen.
+    // At the top, what comes first is to be seen, also under another heading.
     prompt(&store, cx, chat(2));
     assert!(first(cx).starts_with("Question 3, main · p-2"), "{}", first(cx));
+    drop(harness.api.prompt(chat(2), "fail", &[], None));
+    run_until(&store, cx, |store| store.overview().needs_you.len() == 1);
+    assert_eq!(first_in_sight(cx).0, "Question 3, p-2, Failed");
 
     for _ in 0..3 {
         scroll(cx, -300.);
@@ -479,21 +484,23 @@ fn the_times_are_drawn_when_one_in_sight_is_another(cx: &mut TestAppContext) {
     assert_eq!(pass_a_minute(cx), 0);
 }
 
+/// The control in the list with the focus, and where it is.
+fn focused(cx: &mut VisualTestContext) -> Option<(String, Bounds<Pixels>)> {
+    cx.update(|window, cx| {
+        window.render_frame(cx);
+        let mut elements = window.within("conversations").elements().into_iter();
+        let is_control = |element: &ElementSnapshot| {
+            element.focused() == Some(true) && element.label().is_some() && element.path().len() > 1
+        };
+        elements.rfind(is_control).map(|element| (element.label().unwrap().to_owned(), element.bounds()))
+    })
+}
+
 #[gpui::test]
 fn the_keyboard_gets_to_every_conversation(cx: &mut TestAppContext) {
     let harness = Harness::start(&["past-session:30"]);
     let (store, cx) = open_small(&harness, cx);
     wait(cx, |cx| rows(cx).len() > 5);
-    let focused = |cx: &mut VisualTestContext| {
-        cx.update(|window, cx| {
-            window.render_frame(cx);
-            let mut elements = window.within("conversations").elements().into_iter();
-            let is_control = |element: &ElementSnapshot| {
-                element.focused() == Some(true) && element.label().is_some() && element.path().len() > 1
-            };
-            elements.rfind(is_control).map(|element| (element.label().unwrap().to_owned(), element.bounds()))
-        })
-    };
     // What has the focus is whole in sight, down to the end of the list and back.
     let mut go = |key: &str, end: &str| {
         let mut reached: Vec<String> = Vec::new();
@@ -519,6 +526,60 @@ fn the_keyboard_gets_to_every_conversation(cx: &mut TestAppContext) {
     run_until(&store, cx, |store| {
         store.session().is_some_and(|s| s.agent.session_file.as_ref() == Some(file))
     });
+}
+
+#[gpui::test]
+fn the_keyboard_gets_past_the_headings_wherever_they_are(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat:16"]);
+    let (store, cx) = open_small(&harness, cx);
+    for conversation in &harness.conversations[..8] {
+        drop(harness.api.prompt(conversation.id(), "fail", &[], None));
+    }
+    run_until(&store, cx, |store| {
+        let overview = store.overview();
+        overview.needs_you.len() == 8 && overview.active.len() == 8
+    });
+    // The heading over those that run comes to be at the lower edge, and over it.
+    for height in (520..580).step_by(12) {
+        cx.simulate_resize(size(px(1200.), px(height as f32)));
+        cx.update(|window, cx| window.blur(cx));
+        // Down over both sections, and from the last one up again.
+        for key in ["tab", "shift-tab"] {
+            let mut reached: HashSet<String> = focused(cx).into_iter().map(|(label, _)| label).collect();
+            let is_left = |reached: &HashSet<String>, ix| {
+                let title = format!("Question {ix}, ");
+                !reached.iter().any(|label| label.starts_with(&title))
+            };
+            for _ in 0..50 {
+                if (1..=16).any(|ix| is_left(&reached, ix)) {
+                    press(cx, key);
+                    reached.extend(focused(cx).map(|(label, _)| label));
+                }
+            }
+            let left: Vec<_> = (1..=16).filter(|ix| is_left(&reached, *ix)).collect();
+            assert!(left.is_empty(), "{key} in {height} px: {left:?}");
+        }
+    }
+}
+
+#[gpui::test]
+fn the_focus_stays_on_its_conversation(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["chat:3"]);
+    let (store, cx) = open_listed(harness.api.clone(), cx);
+    wait(cx, |cx| rows(cx).len() == 6);
+    let is_on_second =
+        |cx: &mut VisualTestContext| focused(cx).is_some_and(|(label, _)| label == "Question 2, main, Idle");
+    while !is_on_second(cx) {
+        press(cx, "tab");
+    }
+    // One comes above it, and one goes.
+    prompt(&store, cx, harness.conversations[2].id());
+    assert!(is_on_second(cx));
+    block_on(harness.api.delete_session(&harness.conversations[0].session_file)).unwrap();
+    run_until(&store, cx, |store| store.agents.len() == 2);
+    assert!(is_on_second(cx));
+    press(cx, "enter");
+    assert!(store.read_with(cx, |store, _| store.is_open(harness.conversations[1].id())));
 }
 
 #[gpui::test]
