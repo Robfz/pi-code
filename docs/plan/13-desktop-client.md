@@ -76,7 +76,7 @@ Out of scope: phone screens, share target, service worker, web push. Notificatio
 - Tests that need the server to be at some point hold its events there (`Proxy::stall_after`, `let_through`) or a request (`hold`), have it fail (`fail`) or the stream lost (`refuse_streams`), instead of racing a recording that plays at some speed. Their timeouts only keep them from hanging. To see that none depends on time, run them with all cores busy.
 - `dev/spawn-<mode>.jsonl` have finished, failed and running calls of `spawn`; `node dev/spawn-load.ts parallel|ultraspawn` prints a long run to measure with.
 - UI checks: build with `--features gpui-kit/driver,gpui-kit/driver-in-release` into another `CARGO_TARGET_DIR`, run with `GPUI_KIT_DRIVER=stdin` (or `socket:<path>`), and send `click 150 50`, `click label:Save`, `type text`, `key cmd-a`, `resize 800 600`, `appearance dark`, `screenshot /tmp/x.png`, `quit`. Look at the screenshots, light and dark, down to 800x600.
-- Notifications need a bundle: `dev/bundle.sh` makes `target/Pi Code.app`. The plain binary, or an app under `/tmp`, runs without them. The Dock badge works in the plain binary; in the app it needs the notification permission, asked for at the first notification.
+- Notifications need a bundle: `dev/bundle.sh` makes `target/Pi Code.app`, with the web client's icon (`dev/icon.ts`). The plain binary, or an app under `/tmp`, runs without them. The Dock badge works in the plain binary; in the app it needs the notification permission, asked for at the first notification.
 - `--data-dir <folder>` moves what the app writes (drafts, the window's place, open panes, preferences, `logs/`); always pass it with a test server. Nothing is written in tests, which don't set `DataDir`.
 - What costs is drawing: every update draws the window, so the store applies them at most 30 times a second. While it is drawn, macOS keeps over 100 MB of graphics memory for it, returned some seconds after the last frame: nothing may draw an idle window, which is why the caret stops blinking after 5 s. Measure with `ps -o time` and `footprint` on a release build, against `long-stream@1`, with the window in front.
 - gpui-kit is pinned at 1.1.0; its source is in `~/.cargo/registry/src`.
@@ -238,4 +238,4 @@ Limits:
 
 ## Later phases
 
-5. Finish: palettes, outline, signed `.app` with an icon.
+5. Finish: palettes, outline, signed `.app`.
