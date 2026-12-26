@@ -12,15 +12,17 @@ use gpui_kit::component::text::{
     MarkdownPlugin,
 };
 use gpui_kit::component::{ActiveTheme as _, Icon, h_flex};
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use pi_code_client::refs::{find_refs, pr_of_url};
+use pi_code_client::refs::{Ref, find_refs, pr_of_url};
 
 use super::References;
 use super::nesting::TooDeep;
 use super::source::REF_QUOTE;
+use crate::store::Store;
 use crate::views::images::{Origin, image_in_text};
 use crate::views::look::Look;
+use crate::views::ref_text;
+use crate::visible::visible;
 use crate::web_url::WebUrl;
 
 /// A link with more text than this stays one: a chip doesn't wrap.
@@ -41,7 +43,9 @@ pub fn extensions(references: &References, parse: u64) -> MarkdownExtensions {
         let extensions = MarkdownExtensions::default().plugin(TooDeep).plugin(InlineImage).plugin(BlockImage);
         let extensions = match references {
             References::Plain => extensions,
-            References::Chips { repo } => extensions.plugin(Chips { repo: repo.clone() }),
+            References::Chips { store, repo } => {
+                extensions.plugin(Chips { store: store.clone(), repo: repo.clone() })
+            }
         };
         let extensions = extensions.parser_revision(hasher.finish());
         last.insert(0, (references.clone(), parse, extensions.clone()));
@@ -52,11 +56,13 @@ pub fn extensions(references: &References, parse: u64) -> MarkdownExtensions {
 
 /// References to lines and pull requests.
 struct Chips {
+    store: WeakEntity<Store>,
     repo: Option<SharedString>,
 }
 
 struct Chip {
     label: SharedString,
+    reference: Ref,
     /// Of a pull request, on GitHub.
     url: Option<(u32, SharedString)>,
     /// Whether the text has it as code.
@@ -78,17 +84,17 @@ impl MarkdownPlugin for Chips {
     fn parse(&self, node: &Node, cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
         let (chip, text) = match node {
             Node::InlineCode(code) => {
-                let refs = find_refs(&code.value);
-                let [(range, reference)] = &refs[..] else { return None };
-                if *range != (0..code.value.len()) {
+                let mut refs = find_refs(&code.value);
+                let (range, reference) = refs.pop().filter(|_| refs.is_empty())?;
+                if range != (0..code.value.len()) {
                     return None;
                 }
                 let url = match reference {
-                    pi_code_client::refs::Ref::Pr(number) => self.url(*number),
-                    pi_code_client::refs::Ref::Lines(_) => None,
+                    Ref::Pr(number) => self.url(number),
+                    Ref::Lines(_) => None,
                 };
                 let is_code = !cx.node_source(node)?.starts_with(REF_QUOTE);
-                (Chip { label: code.value.clone().into(), url, is_code }, code.value.clone())
+                (Chip { label: visible(code.value.clone()), reference, url, is_code }, code.value.clone())
             }
             Node::Link(link) => {
                 let number = pr_of_url(&link.url, self.repo.as_ref()?)?;
@@ -98,7 +104,8 @@ impl MarkdownPlugin for Chips {
                 if label.len() > MAX_LABEL {
                     return None;
                 }
-                (Chip { label: label.into(), url: self.url(number), is_code: false }, text)
+                let (reference, url) = (Ref::Pr(number), self.url(number));
+                (Chip { label: visible(label), reference, url, is_code: false }, text)
             }
             _ => return None,
         };
@@ -112,7 +119,7 @@ impl MarkdownPlugin for Chips {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<InlineElement> {
-        let Chip { label, url, is_code } = node.data()?;
+        let Chip { label, reference, url, is_code } = node.data()?;
         let look = Look::of(cx);
         let size = context.font_size() * 0.875;
         let line = (size * 1.4).ceil();
@@ -126,42 +133,44 @@ impl MarkdownPlugin for Chips {
         };
         let text = window.text_system().shape_line(label.clone(), size, &[run], None);
         let baseline = (line - text.ascent - text.descent) / 2. + text.ascent;
-        let chip = || {
+        let chip = |id: &'static str| {
             let (ground, radius) =
                 if *is_code { (look.chip, px(8.)) } else { (look.link.opacity(0.12), px(5.)) };
-            div().h(line).rounded(radius).bg(ground).text_color(look.link)
+            let chip = div().id(id).test_support().role(Role::Link).h(line).rounded(radius).bg(ground);
+            let chip = chip.font_family(look.mono_font.clone()).text_size(size).line_height(line);
+            chip.text_color(look.link).cursor_pointer().hover(|chip| chip.bg(look.link.opacity(0.2)))
         };
-        let reference = chip()
+        let (store, reference) = (self.store.clone(), reference.clone());
+        let reference = chip("reference")
+            .aria_label(label.clone())
+            .on_click(move |_, window, cx| {
+                if ref_text::open(&store, &reference, window, cx) {
+                    // The press gives the focus to the text, in a deferred call too. When nothing has it,
+                    // the composer gets it back.
+                    window.defer(cx, |window, cx| window.blur(cx));
+                }
+            })
             .px(size * 0.38)
             .max_w(crate::views::column_width(window, cx))
             .truncate()
             .text_ellipsis_start()
             .child(label.clone());
         let link = url.clone().map(|(number, url)| {
-            chip()
-                .id("open-pr")
-                .test_support()
-                .role(Role::Link)
+            chip("open-pr")
                 .aria_label(format!("Open #{number} on GitHub"))
                 .flex()
                 .items_center()
                 .px(size * 0.3)
-                .cursor_pointer()
-                .hover(|chip| chip.bg(look.link.opacity(0.2)))
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
                     cx.open_url(&url);
                 })
                 .child(Icon::new(IconName::ExternalLink).size(size * 0.9))
         });
-        let element = h_flex()
-            .gap(size * 0.2)
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_size(size)
-            .line_height(line)
-            .whitespace_nowrap()
-            .child(reference)
-            .when_some(link, |element, link| element.child(link));
+        let element = match link {
+            None => reference.into_any_element(),
+            Some(link) => h_flex().gap(size * 0.2).child(reference).child(link).into_any_element(),
+        };
         Some(InlineElement::new(element).with_baseline(baseline))
     }
 }

@@ -7,6 +7,7 @@ use gpui_kit::{App, ClipboardItem, Context, Window};
 use pi_code_client::api::Pending;
 
 use super::Composer;
+use crate::review::Tab;
 use crate::slash::Builtin;
 use crate::views::{SearchSessions, session_dialogs, show_error};
 
@@ -91,6 +92,11 @@ impl Composer {
                         None => inform("No assistant message to copy", window, cx),
                     }
                 })
+            }
+            ("diff", _) => {
+                let store = self.store.read(cx);
+                let (review, prs) = (store.review.clone(), store.open_prs().to_vec());
+                review.update(cx, |review, cx| review.toggle_tab(agent, Tab::Changes, &prs, cx));
             }
             (name, _) => inform(format!("/{name} isn't available in the desktop client yet"), window, cx),
         }

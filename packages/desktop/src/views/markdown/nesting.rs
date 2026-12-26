@@ -109,7 +109,7 @@ impl<'a> Tags<'a> {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::TestAppContext;
+    use gpui_kit::{TestAppContext, WeakEntity};
 
     use super::super::blocks::tests::parse;
     use super::super::{MarkdownView, References};
@@ -186,7 +186,7 @@ mod tests {
             let cx = &mut TestAppContext::single();
             cx.update(crate::app::init);
             let cx = cx.add_empty_window();
-            let references = References::Chips { repo: None };
+            let references = References::Chips { store: WeakEntity::new_invalid(), repo: None };
             let mut view =
                 cx.update(|window, cx| MarkdownView::new(&"".into(), true, references, window, cx));
             let mark = 0u64;

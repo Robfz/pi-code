@@ -7,6 +7,7 @@ mod files;
 mod lines;
 mod panels;
 mod prs;
+mod references;
 mod stack;
 
 use gpui_kit::{App, Pixels, Point, ScrollDelta, ScrollEvent, Window, point, px, size};
