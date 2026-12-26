@@ -355,22 +355,42 @@ fn the_button_goes_when_the_window_grows_to_the_end(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_snapshot_that_cannot_be_read_can_be_asked_for_again(cx: &mut TestAppContext) {
-    let harness = Harness::start(&["history"]);
+    let harness = Harness::start(&["history", "history", "history"]);
     let proxy = Proxy::new(&harness);
     let (store, cx) = open_window_on(proxy.api.clone(), cx);
+    let has_focus = |cx: &mut VisualTestContext, label: &str| {
+        cx.update(|window, cx| {
+            window.render_frame(cx);
+            let elements = window.elements();
+            elements.iter().any(|el| el.label() == Some(label) && el.focused() == Some(true))
+        })
+    };
+    let [one, two, three] = [0, 1, 2].map(|ix| harness.conversations[ix].id().to_owned());
+    let failed = |store: &Store| store.conversation.as_ref().is_some_and(|open| open.error.is_some());
+
+    // It fails before the window was drawn with it, or after.
+    for (id, is_drawn) in [(one, false), (two, true)] {
+        proxy.garble_snapshots(true);
+        store.update(cx, |store, cx| store.select(id, cx));
+        if is_drawn {
+            cx.run_until_parked();
+            draw(cx);
+        }
+        run_until(&store, cx, failed);
+        assert!(shows(cx, "Try again"));
+        // Typing after it goes to the composer, unless the user went elsewhere.
+        assert!(cx.update(|window, cx| window.focused(cx).is_none()), "drawn: {is_drawn}");
+        proxy.garble_snapshots(false);
+        cx.update(|window, cx| window.click("retry", cx));
+        run_until(&store, cx, |store| store.session().is_some());
+        assert!(!shows(cx, "Try again") && shows(cx, "Message"));
+        assert!(has_focus(cx, "Message"), "drawn: {is_drawn}");
+    }
+
     proxy.garble_snapshots(true);
-    store.update(cx, |store, cx| store.select(harness.conversations[0].id().to_owned(), cx));
-    wait(cx, |cx| shows(cx, "Try again"));
-    // The composer had the focus.
+    store.update(cx, |store, cx| store.select(three, cx));
+    run_until(&store, cx, failed);
+    draw(cx);
     press(cx, "tab");
-    let has_focus = cx.update(|window, cx| {
-        window.render_frame(cx);
-        let elements = window.elements();
-        elements.iter().any(|el| el.label() == Some("Search") && el.focused() == Some(true))
-    });
-    assert!(has_focus);
-    proxy.garble_snapshots(false);
-    cx.update(|window, cx| window.click("retry", cx));
-    run_until(&store, cx, |store| store.session().is_some());
-    assert!(!shows(cx, "Try again") && shows(cx, "Message"));
+    assert!(has_focus(cx, "Search"));
 }

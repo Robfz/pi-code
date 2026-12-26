@@ -129,6 +129,10 @@ impl Composer {
         self.input.update(cx, |input, cx| input.focus(window, cx));
     }
 
+    pub fn has_focus(&self, focused: &FocusHandle, cx: &App) -> bool {
+        self.input.focus_handle(cx) == *focused
+    }
+
     /// The open conversation's commands.
     fn actions(&self) -> Option<SessionActions> {
         Some(SessionActions { store: self.store.clone(), agent_id: self.agent.clone()? })

@@ -22,9 +22,23 @@ pub struct Dock {
     composer: Entity<Composer>,
 }
 
+/// Whether the conversation has a dock: one that can't be read has its error alone.
+fn is_shown(store: &Store) -> bool {
+    store.conversation.as_ref().is_some_and(|conversation| conversation.error.is_none())
+}
+
 impl Dock {
     pub fn new(store: Entity<Store>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        cx.observe(&store, |_, _, cx| cx.notify()).detach();
+        let mut was_shown = false;
+        cx.observe_in(&store, window, move |this, store, window, cx| {
+            let is_shown = is_shown(store.read(cx));
+            if is_shown != was_shown {
+                was_shown = is_shown;
+                this.show(is_shown, window, cx);
+            }
+            cx.notify();
+        })
+        .detach();
         cx.on_focus_lost(window, Self::take_focus).detach();
         Self {
             agent_state: cx.new(|cx| AgentState::new(store.clone(), window, cx)),
@@ -36,15 +50,25 @@ impl Dock {
         }
     }
 
+    /// The dock comes to the screen, where it takes a focus that nothing has, or leaves it. gpui says that the
+    /// focus is lost only of what was drawn with it, which a conversation that fails at once wasn't.
+    fn show(&mut self, is_shown: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let focused = window.focused(cx);
+        if is_shown && focused.is_none() {
+            self.take_focus(window, cx);
+        } else if !is_shown && focused.is_some_and(|focused| self.composer.read(cx).has_focus(&focused, cx)) {
+            window.blur(cx);
+        }
+    }
+
     /// What had the focus is gone, such as an answered dialog: the next question gets it, else the
     /// composer. Without a conversation that can be shown nothing does.
     fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if window.has_active_dialog(cx) {
             return;
         }
-        // Nothing of the dock is on screen then. With the focus on what isn't, Tab goes nowhere.
-        let conversation = self.store.read(cx).conversation.as_ref();
-        if conversation.is_none_or(|conversation| conversation.error.is_some()) {
+        // With the focus on what isn't on screen, Tab goes nowhere.
+        if !is_shown(self.store.read(cx)) {
             return window.blur(cx);
         }
         if self.store.read(cx).is_asking() {
