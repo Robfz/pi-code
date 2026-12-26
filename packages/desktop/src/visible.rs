@@ -82,9 +82,22 @@ pub fn visible_lines(text: &str) -> SharedString {
     lines.join("\n").into()
 }
 
+/// The text up to its first `max` characters, with an ellipsis when that isn't all.
+pub fn cut(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{is_invisible, visible, visible_lines};
+    use super::{cut, is_invisible, visible, visible_lines};
+
+    #[test]
+    fn a_text_is_cut_between_characters() {
+        assert_eq!([cut("añb", 3), cut("añb", 2), cut("", 0)], ["añb", "añ…", ""]);
+    }
 
     #[test]
     fn lines_stay_lines() {

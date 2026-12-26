@@ -167,6 +167,18 @@ impl Drafts {
         true
     }
 
+    /// Gives what is written for a conversation to the one that goes on with its session, unless something is
+    /// written there.
+    pub fn hand_over(&mut self, from: &str, to: &str, cx: &mut Context<Self>) {
+        let is_written = |draft: &Draft| !draft.text.is_empty() || !draft.attachments.is_empty();
+        if from == to || self.get(to).is_some_and(is_written) {
+            return;
+        }
+        let Some(Draft { text, selection, attachments, .. }) = self.drafts.remove(from) else { return };
+        self.draft(to).attachments = attachments;
+        self.set(to, text, selection, cx);
+    }
+
     /// Empties the draft to send it. Returns the message's id, for `delivered` or `restore`.
     pub fn take(&mut self, agent: &str, cx: &mut Context<Self>) -> u64 {
         let id = self.next_id;
@@ -323,6 +335,27 @@ mod tests {
         // Another server's conversations are its own.
         cx.new(|cx| Drafts::new("http://localhost:2", cx))
             .read_with(cx, |drafts, _| assert!(drafts.get("b").is_none()));
+    }
+
+    #[gpui::test]
+    fn a_draft_goes_to_the_conversation_that_goes_on(cx: &mut TestAppContext) {
+        let _folder = TestDir::new("drafts-hand-over", cx);
+        drafts(cx).update(cx, |drafts, cx| {
+            drafts.edit("a", "héllo".into(), 1..3);
+            drafts.attach("a", vec![file(0)], cx);
+            drafts.hand_over("a", "b", cx);
+            assert!(drafts.get("a").is_none());
+            assert_eq!(shown(drafts, "b"), ("héllo".into(), 1..3));
+            assert_eq!(drafts.get("b").unwrap().attachments.len(), 1);
+            // What is written there stays, as does one for itself.
+            drafts.edit("c", "mine".into(), 4..4);
+            drafts.hand_over("b", "c", cx);
+            drafts.hand_over("c", "c", cx);
+            drafts.hand_over("none", "c", cx);
+            assert_eq!(shown(drafts, "c").0, "mine");
+            assert_eq!(shown(drafts, "b").0, "héllo");
+        });
+        drafts(cx).read_with(cx, |drafts, _| assert_eq!(shown(drafts, "b").0, "héllo"));
     }
 
     #[gpui::test]

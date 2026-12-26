@@ -1,4 +1,4 @@
-//! What gpui doesn't offer: the Dock badge, permission to show it, and downloads.
+//! What gpui doesn't offer: the Dock badge, permission to show it, the key behind a keystroke, and downloads.
 
 use std::sync::{Mutex, MutexGuard};
 
@@ -6,7 +6,7 @@ use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{Bool, NSObject, ProtocolObject};
 use objc2::{AnyThread as _, DefinedClass as _, MainThreadMarker, define_class, msg_send};
-use objc2_app_kit::NSApplication;
+use objc2_app_kit::{NSApplication, NSEventModifierFlags, NSEventType};
 use objc2_foundation::{
     NSBundle, NSData, NSError, NSHTTPURLResponse, NSObjectProtocol, NSString, NSURL, NSURLRequest,
     NSURLSession, NSURLSessionConfiguration, NSURLSessionDataDelegate, NSURLSessionDataTask,
@@ -14,12 +14,35 @@ use objc2_foundation::{
 };
 use objc2_user_notifications::{UNAuthorizationOptions, UNUserNotificationCenter};
 
+use crate::keymap::Physical;
+
 /// Shows `count` on the app's Dock icon, or nothing for 0.
 pub fn set_dock_badge(count: usize) {
     // Tests run off the main thread, without a Dock icon.
     let Some(main_thread) = MainThreadMarker::new() else { return };
     let label = (count > 0).then(|| NSString::from_str(&count.to_string()));
     NSApplication::sharedApplication(main_thread).dockTile().setBadgeLabel(label.as_deref());
+}
+
+/// The key of the press that the app is handling, and whether it repeats as it is held down: gpui handles one
+/// within the event of macOS. None for anything else.
+pub fn pressed_key() -> Option<(Physical, bool)> {
+    #[cfg(test)]
+    if let Some(pressed) = PRESSED.get() {
+        return Some(pressed);
+    }
+    let event = NSApplication::sharedApplication(MainThreadMarker::new()?).currentEvent()?;
+    // The others have no key, and AppKit raises an exception when asked for it.
+    (event.r#type() == NSEventType::KeyDown).then(|| {
+        let shift = event.modifierFlags().contains(NSEventModifierFlags::Shift);
+        (Physical { code: event.keyCode(), shift }, event.isARepeat())
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The key that is pressed in this test, as macOS would have it.
+    pub static PRESSED: std::cell::Cell<Option<(Physical, bool)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Whether macOS takes notifications from this process: only from one in a bundle.

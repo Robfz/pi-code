@@ -13,6 +13,7 @@ use gpui_kit::*;
 use image::imageops::FilterType;
 use pi_code_client::protocol::Content;
 
+use super::OwnDialog;
 use super::look::{Look, META, SMALL_ICON};
 use super::step_line::hoverable;
 use crate::attachments::{cover, decode, image_size, one_at_a_time, render_image};
@@ -197,17 +198,20 @@ fn open(bytes: &Arc<[u8]>, window: &mut Window, cx: &mut App) {
     let room = window.viewport_size() - size(MARGIN * 2., MARGIN * 2.);
     let Some(picture) = Picture::new(bytes, Fit::Within(room), window, cx) else { return };
     let width = picture.read(cx).size.width;
-    window.open_dialog(cx, move |dialog, _, _| {
-        let close = |_: &ClickEvent, window: &mut Window, cx: &mut App| window.close_dialog(cx);
+    let own = OwnDialog::default();
+    let opened = own.clone();
+    let id = window.open_dialog(cx, move |dialog, _, _| {
+        let opened = opened.clone();
         let image = div()
             .id("opened-image")
             .role(Role::Image)
             .aria_label("Image")
             .test_support()
-            .on_click(close)
+            .on_click(move |_, window, cx| opened.close(window, cx))
             .child(picture.clone());
         dialog.centered().close_button(false).w(width).p_0().border_0().bg(transparent_black()).child(image)
     });
+    own.is(id);
 }
 
 fn unreadable(cx: &App) -> AnyElement {

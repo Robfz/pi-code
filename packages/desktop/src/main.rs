@@ -10,14 +10,14 @@ extern crate gpui_kit as gpui;
 mod ansi;
 mod app;
 mod attachments;
+mod commands;
 mod conversation;
 mod data_dir;
 mod drafts;
-mod format;
+mod keymap;
 mod macos;
 mod notifications;
 mod notifier;
-mod overview;
 mod place;
 mod review;
 mod rows;
@@ -32,7 +32,7 @@ mod web_url;
 use std::path::PathBuf;
 
 use pi_code_client::api::Api;
-use pi_code_client::log;
+use pi_code_client::{format, log};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

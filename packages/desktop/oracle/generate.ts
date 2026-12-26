@@ -2,7 +2,7 @@
  * Prints, for each recorded fixture, its server events and the state the TypeScript reducers reach
  * after every one, with the turns the web client makes of it, as JSON. `tests/oracle.rs` runs this and replays them.
  */
-import { registerHooks } from "node:module";
+import "./web.ts";
 import {
   activeBranch,
   applyServerEventToCaches,
@@ -16,19 +16,6 @@ import {
 } from "../../protocol/src/testing/fixture-events.ts";
 import type { LiveState, ServerEvent } from "../../protocol/src/types.ts";
 
-// The web client imports its own modules as `@/…` or without the extension, which its bundler
-// resolves. Hooks aren't called here, so what they need of the component tree is left out.
-const WEB = new URL("../../web/src/", import.meta.url).href;
-registerHooks({
-  resolve: (specifier, context, next) => {
-    if (specifier === "@/store/context") {
-      return next("data:text/javascript,export const useConversation = undefined;", context);
-    }
-    if (specifier.startsWith("@/")) return next(`${WEB}${specifier.slice(2)}.ts`, context);
-    const extensionless = /^\.\.?\/[^.]*$/.test(specifier) && context.parentURL?.startsWith(WEB);
-    return next(extensionless ? `${specifier}.ts` : specifier, context);
-  },
-});
 const { selectSubagentSpend } = await import("../../web/src/store/selectors.ts");
 const { selectTurns, turnStats } = await import("../../web/src/store/turns.ts");
 const { selectLiveActivity, toolStatus } = await import("../../web/src/store/tool-status.ts");

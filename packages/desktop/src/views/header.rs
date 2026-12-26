@@ -6,6 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use pi_code_client::overview::{Status, base_name, project_path};
 
 use super::clock::next_second;
 use super::look::Look;
@@ -13,7 +14,6 @@ use super::panels::main_width;
 use super::session_menu::session_menu;
 use super::step_line::working_dots;
 use super::{COLUMN, text_tone};
-use crate::overview::{Status, base_name, project_path};
 use crate::store::{OverviewChanged, Store};
 use crate::tools::plural;
 use crate::visible::visible;
@@ -55,7 +55,7 @@ impl Shown {
         let git = session.git_status.status();
         let review = store.review.read(cx).of(&session.agent.id);
         Some(Self {
-            title: store.title(agent),
+            title: visible(store.title(agent)),
             status: Status::of(Some(agent), working),
             since: run.started_at.unwrap_or(0.),
             project: visible(base_name(project_path(&agent.cwd, agent.layout.as_ref())).to_owned()),

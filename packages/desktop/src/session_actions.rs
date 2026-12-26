@@ -71,7 +71,7 @@ impl SessionActions {
     }
 
     /// Moves the conversation to a new session that ends before the user message `entry`, whose
-    /// text goes to the composer.
+    /// text goes to its composer. The user stays where they are by then.
     pub fn fork(&self, entry: &str, window: &Window, cx: &App) -> Task<bool> {
         let request = self.api(cx).fork(&self.agent_id, entry);
         let Self { store, agent_id } = self.clone();
@@ -80,10 +80,8 @@ impl SessionActions {
                 window.push_notification(Notification::info("Fork cancelled"), cx);
                 return false;
             }
-            store.update(cx, |store, cx| {
-                store.drafts.update(cx, |drafts, cx| drafts.replace(&agent_id, fork.text, cx));
-                store.select(agent_id, cx);
-            });
+            let drafts = store.read(cx).drafts.clone();
+            drafts.update(cx, |drafts, cx| drafts.replace(&agent_id, fork.text, cx));
             window.push_notification(Notification::success("Forked into a new session"), cx);
             true
         })
@@ -115,24 +113,15 @@ impl SessionActions {
         })
     }
 
-    /// Starts a conversation in the folder `cwd` and shows it.
-    pub fn start_conversation(&self, cwd: &str, window: &Window, cx: &App) -> Task<bool> {
-        let request = self.api(cx).open_agent(cwd);
-        let store = self.store.clone();
-        attempt(request, window, cx, move |agent, _, cx| {
-            store.update(cx, |store, cx| store.select(agent.id, cx));
-            true
-        })
-    }
-
     /// Restarts pi, which has exited.
     pub fn restart(&self, window: &Window, cx: &App) -> Task<bool> {
         attempt(self.api(cx).restart_agent(&self.agent_id), window, cx, |_, _, _| true)
     }
 
     /// Stops pi and closes the conversation. Its session stays in the catalog.
-    pub fn close(&self, window: &Window, cx: &App) -> Task<bool> {
-        attempt(self.api(cx).close_agent(&self.agent_id), window, cx, |(), _, _| true)
+    pub fn close(&self, window: &Window, cx: &mut App) -> Task<bool> {
+        let request = self.store.update(cx, |store, cx| store.close(&self.agent_id, cx));
+        attempt(request, window, cx, |(), _, _| true)
     }
 
     pub fn stop_run(&self, window: &Window, cx: &App) -> Task<bool> {

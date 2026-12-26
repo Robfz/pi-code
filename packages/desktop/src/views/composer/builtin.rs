@@ -7,9 +7,10 @@ use gpui_kit::{App, ClipboardItem, Context, Window};
 use pi_code_client::api::Pending;
 
 use super::Composer;
+use crate::commands::{self, Command};
 use crate::review::Tab;
 use crate::slash::Builtin;
-use crate::views::{SearchSessions, session_dialogs, show_error};
+use crate::views::{session_dialogs, show_error};
 
 const THINKING_LEVELS: [&str; 6] = ["off", "minimal", "low", "medium", "high", "xhigh"];
 
@@ -38,7 +39,7 @@ impl Composer {
                 window.push_notification(note.title("Use the TUI for this"), cx);
             }
             ("new", _) => actions.new_session(window, cx).detach(),
-            ("resume", _) => window.dispatch_action(Box::new(SearchSessions), cx),
+            ("resume", _) => commands::run(Command::SearchOrJump, window, cx),
             ("clone", _) => actions.clone_session(window, cx).detach(),
             ("fork", _) => session_dialogs::open_fork(&self.store, window, cx),
             ("session", _) => session_dialogs::open_stats(&self.store, window, cx),
@@ -93,12 +94,13 @@ impl Composer {
                     }
                 })
             }
-            ("diff", _) => {
+            ("diff" | "tree", _) => {
+                let tab = if command.name == "tree" { Tab::Tree } else { Tab::Changes };
                 let store = self.store.read(cx);
                 let (review, in_repository) = (store.review.clone(), store.in_repository());
                 let prs = store.open_prs().to_vec();
                 review.update(cx, |review, cx| {
-                    review.toggle_tab(agent, Tab::Changes, &prs, in_repository, cx);
+                    review.toggle_tab(agent, tab, &prs, in_repository, cx);
                 });
             }
             (name, _) => inform(format!("/{name} isn't available in the desktop client yet"), window, cx),

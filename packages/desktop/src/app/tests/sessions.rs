@@ -1,21 +1,25 @@
-//! Starting, resuming, searching and closing conversations from the sidebar, and notifications.
+//! Starting, resuming and closing conversations, and notifications.
 
 use std::fs;
 
 use futures_lite::future::block_on;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::test::{TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
-use gpui_kit::{MouseButton, Role, SystemNotificationResponse, TestAppContext, VisualTestContext};
+use gpui_kit::test::{ElementSnapshot, TestEventExt as _, TestQueryExt as _, TestWindowExt as _};
+use gpui_kit::{
+    ElementId, MouseButton, Pixels, Point, Role, SystemNotificationResponse, TestAppContext,
+    VisualTestContext,
+};
 
 use super::harness::Harness;
 use super::proxy::Proxy;
 use super::recording::Recording;
 use super::{
-    attention, open_window, open_window_on, press, run_until, select, send_prompt, shows, type_text, wait,
+    attention, open_listed, open_window, open_window_on, press, run_until, select, send_prompt, shows,
+    type_text, wait,
 };
 
-/// The accessible names of the sidebar's rows: title, place and status.
-fn rows(cx: &mut VisualTestContext) -> Vec<String> {
+/// The accessible names of the sidebar's conversations: title, place and status.
+pub fn rows(cx: &mut VisualTestContext) -> Vec<String> {
     let rows = cx.update(|window, _| window.find_all_by_role(Role::ListItem));
     rows.iter().filter_map(|row| Some(row.label()?.to_string())).collect()
 }
@@ -28,8 +32,28 @@ pub fn wait_for_rows(cx: &mut VisualTestContext, expected: &[&str]) {
 /// Clicks the last element named `label` once there is one: a dialog's come after the sidebar's.
 pub fn click(cx: &mut VisualTestContext, label: &str) {
     wait(cx, |cx| shows(cx, label));
+    let position = cx.update(|window, _| window.find_all_by_label(label).last().unwrap().bounds().center());
+    click_at(cx, position);
+}
+
+/// Clicks the last element named `label` in a dialog, once there is one.
+#[track_caller]
+pub fn click_in_dialog(cx: &mut VisualTestContext, label: &str) {
+    wait(cx, |cx| !in_dialogs(cx, label).is_empty());
+    let position = in_dialogs(cx, label).last().unwrap().bounds().center();
+    click_at(cx, position);
+}
+
+/// The elements named `label` in dialogs, those of the one on top last.
+pub fn in_dialogs(cx: &mut VisualTestContext, label: &str) -> Vec<ElementSnapshot> {
+    let named = cx.update(|window, _| window.find_all_by_label(label));
+    let is_in_dialog =
+        |element: &ElementSnapshot| element.path().iter().any(|id| *id == ElementId::from("surface"));
+    named.into_iter().filter(is_in_dialog).collect()
+}
+
+fn click_at(cx: &mut VisualTestContext, position: Point<Pixels>) {
     cx.update(|window, cx| {
-        let position = window.find_all_by_label(label).last().unwrap().bounds().center();
         window.pointer_move(position, None, cx);
         window.pointer_down(position, MouseButton::Left, cx);
         window.pointer_up(position, MouseButton::Left, cx);
@@ -45,7 +69,8 @@ fn a_known_project_starts_a_conversation(cx: &mut TestAppContext) {
     let harness = Harness::start(&["past-session"]);
     let (store, cx) = open_window(&harness, cx);
     click(cx, "New conversation");
-    wait(cx, |cx| shows(cx, "p-1"));
+    // In the dialog, over the one in the sidebar.
+    wait(cx, |cx| cx.update(|window, _| window.find_all_by_label("p-1").len() == 2));
     press(cx, "enter");
     run_until(&store, cx, |store| store.session().is_some_and(|s| s.agent.status == "ready"));
     store.read_with(cx, |store, _| {
@@ -112,10 +137,25 @@ fn a_past_session_is_resumed_once(cx: &mut TestAppContext) {
     let is_past_open = |store: &crate::store::Store| {
         store.session().is_some_and(|s| s.agent.session_file.as_ref() == Some(&past.session_file))
     };
-    wait_for_rows(cx, &["New conversation, main · p-2, Idle", "Walk me through p-1, p-1, Closed"]);
-    click(cx, "Walk me through p-1, p-1, Closed");
+    wait_for_rows(
+        cx,
+        &[
+            "New conversation, main · p-2, Idle",
+            "Walk me through p-1, Closed",
+            "New conversation, main, Idle",
+        ],
+    );
+    click(cx, "Walk me through p-1, Closed");
     run_until(&store, cx, is_past_open);
-    wait_for_rows(cx, &["Walk me through p-1, main · p-1, Idle", "New conversation, main · p-2, Idle"]);
+    wait_for_rows(
+        cx,
+        &[
+            "Walk me through p-1, main · p-1, Idle",
+            "New conversation, main · p-2, Idle",
+            "Walk me through p-1, main, Idle",
+            "New conversation, main, Idle",
+        ],
+    );
     let resumed = store.read_with(cx, |store, _| store.session().unwrap().agent.id.clone());
 
     // It is an agent now: opening it again selects that one.
@@ -138,82 +178,28 @@ fn an_exited_agent_is_restarted(cx: &mut TestAppContext) {
     let agent = block_on(harness.api.open_agent(&cwd)).unwrap();
     harness.wait_for(&agent.id, |s| s.agent.status == "exited");
     let (store, cx) = open_window(&harness, cx);
-    wait_for_rows(cx, &["New conversation, main · p-1, Idle", "New conversation, broken, Closed"]);
-    click(cx, "New conversation, broken, Closed");
+    click(cx, "New conversation, Closed");
     run_until(&store, cx, |store| store.session().is_some_and(|s| s.agent.id == agent.id));
     harness.wait_for(&agent.id, |s| s.agent.started_at != agent.started_at);
-}
-
-#[gpui::test]
-fn search_finds_folders_and_titles(cx: &mut TestAppContext) {
-    let harness = Harness::start(&["past-session", "past-session", "history"]);
-    let (_, cx) = open_window(&harness, cx);
-    let all = [
-        "New conversation, main · p-3, Idle",
-        "Walk me through p-2, p-2, Closed",
-        "Walk me through p-1, p-1, Closed",
-    ];
-    wait_for_rows(cx, &all);
-
-    click(cx, "Search...");
-    type_text(cx, "PROJECTS/p-1");
-    wait_for_rows(cx, &all[2..]);
-    press(cx, "cmd-a");
-    type_text(cx, "walk me");
-    wait_for_rows(cx, &all[1..]);
-    press(cx, "cmd-a");
-    type_text(cx, "nothing like it");
-    wait_for_rows(cx, &[]);
-    press(cx, "escape");
-    wait_for_rows(cx, &all);
-}
-
-#[gpui::test]
-fn closing_asks_only_during_a_run(cx: &mut TestAppContext) {
-    let harness = Harness::start(&["history", "abort"]);
-    let [idle, running] = [0, 1].map(|i| harness.conversations[i].id());
-    let (store, cx) = open_window(&harness, cx);
-    select(&store, cx, running);
-    send_prompt(&store, cx, running);
-    run_until(&store, cx, |store| store.agents.get(running).is_some_and(|a| a.is_streaming));
-
-    click(cx, "Close New conversation");
-    run_until(&store, cx, |store| !store.agents.contains_key(idle));
-    assert!(!has_dialog(cx));
-
-    wait(cx, |cx| rows(cx).len() == 1);
-    let close = {
-        let title = store.read_with(cx, |store, _| store.title(&store.agents[running]));
-        format!("Close {title}")
-    };
-    click(cx, &close);
-    wait(cx, has_dialog);
-    click(cx, "Cancel");
-    wait(cx, |cx| !has_dialog(cx));
-    assert!(store.read_with(cx, |store, _| store.agents.contains_key(running)));
-
-    click(cx, &close);
-    wait(cx, has_dialog);
-    click(cx, "Close");
-    run_until(&store, cx, |store| store.agents.is_empty() && store.conversation.is_none());
 }
 
 #[gpui::test]
 fn closing_asks_when_a_draft_is_lost(cx: &mut TestAppContext) {
     let harness = Harness::start(&["history"]);
     let id = harness.conversations[0].id();
-    let (store, cx) = open_window(&harness, cx);
+    let (store, cx) = open_listed(harness.api.clone(), cx);
     select(&store, cx, id);
     type_text(cx, "unsent");
-    click(cx, "Close New conversation");
-    wait(cx, has_dialog);
+    let close = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| window.click("session-menu", cx));
+        click(cx, "Close conversation");
+        wait(cx, has_dialog);
+    };
+    close(cx);
     click(cx, "Cancel");
     wait(cx, |cx| !has_dialog(cx));
     assert!(store.read_with(cx, |store, _| store.agents.contains_key(id)));
-
-    cx.update(|window, cx| window.click("session-menu", cx));
-    click(cx, "Close conversation");
-    wait(cx, has_dialog);
+    close(cx);
     click(cx, "Close");
     run_until(&store, cx, |store| store.agents.is_empty() && store.conversation.is_none());
 }

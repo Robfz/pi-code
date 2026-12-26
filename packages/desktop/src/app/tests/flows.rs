@@ -2,7 +2,7 @@
 //! and notifications.
 
 use super::dialogs::{dialog, draw_until, no_dialog};
-use super::sessions::{click, has_dialog, wait_for_rows};
+use super::sessions::{click, has_dialog};
 use super::*;
 use crate::store::Connection;
 
@@ -117,9 +117,10 @@ fn slash_commands_open_what_the_menus_do(cx: &mut TestAppContext) {
     wait(cx, |cx| !has_dialog(cx));
 
     // Each gave the focus back to the composer.
+    wait(cx, |cx| shows(cx, "Walk me through p-2, Closed"));
     run_command(cx, "/resume");
+    wait(cx, has_dialog);
     type_text(cx, "walk me");
-    wait_for_rows(cx, &["Walk me through p-2, p-2, Closed"]);
     press(cx, "enter");
     let past = &harness.conversations[1].session_file;
     run_until(&store, cx, |store| {
@@ -134,7 +135,8 @@ fn a_new_conversation_is_ready_to_type_in(cx: &mut TestAppContext) {
     let harness = Harness::start(&["past-session", "short-answer"]);
     let (store, cx) = open_window(&harness, cx);
     click(cx, "New conversation");
-    wait(cx, |cx| shows(cx, "p-1"));
+    // In the dialog, over the one in the sidebar.
+    wait(cx, |cx| cx.update(|window, _| window.find_all_by_label("p-1").len() == 2));
     press(cx, "enter");
     run_until(&store, cx, |store| store.session().is_some_and(|s| s.is_ready()));
     wait(cx, |cx| !has_dialog(cx));
@@ -171,21 +173,19 @@ fn a_draft_goes_with_its_agent(cx: &mut TestAppContext) {
     };
     select(&store, cx, kept);
     type_text(cx, "kept");
-    click(cx, "Walk me through p-2, p-2, Closed");
+    click(cx, "Walk me through p-2, Closed");
     run_until(&store, cx, is_past_open);
     let closed = store.read_with(cx, |store, _| store.session().unwrap().agent.id.clone());
-    type_text(cx, "dropped");
-    assert_eq!(draft_text(&store, cx), "dropped");
+    type_text(cx, "unsent");
+    assert_eq!(draft_text(&store, cx), "unsent");
 
-    // Closed by another client, then resumed: another agent, without the draft.
+    // Closed by another client on screen, then resumed: another agent, which gets the draft.
     drop(harness.api.close_agent(&closed));
     run_until(&store, cx, |store| store.conversation.is_none());
-    click(cx, "Walk me through p-2, p-2, Closed");
+    click(cx, "Walk me through p-2, Closed");
     run_until(&store, cx, is_past_open);
-    assert_eq!(draft_text(&store, cx), "");
-    // Opening it brought a new list of agents, without the closed one.
-    run_until(&store, cx, |store| store.agents.len() == 2);
-    wait(cx, |cx| store.read_with(cx, |store, cx| store.drafts.read(cx).get(&closed).is_none()));
+    assert_eq!(draft_text(&store, cx), "unsent");
+    assert!(store.read_with(cx, |store, cx| store.drafts.read(cx).get(&closed).is_none()));
 
     select(&store, cx, kept);
     assert_eq!(draft_text(&store, cx), "kept");

@@ -1,5 +1,5 @@
-//! The review pane, beside the conversation: a tab for what changed in its folder, one for its files, and
-//! one for each of its pull requests.
+//! The review pane, beside the conversation: a tab for what changed in its folder, one for its files, one for
+//! the session's tree, and one for each of its pull requests.
 //!
 //! The pane has the header and says which tab is shown. A tab is an entity in a file of its own
 //! (`TabView`), made when it is first shown and kept while the conversation is open: its place and what is
@@ -13,6 +13,7 @@ mod pr;
 pub mod references;
 pub mod stack;
 mod states;
+mod tree;
 
 use std::rc::Rc;
 
@@ -28,6 +29,7 @@ use pi_code_client::protocol::PrAttachment;
 use self::changes::Changes;
 use self::files::Files;
 use self::pr::PrTab;
+use self::tree::Tree;
 use super::look::{Look, META};
 use super::panels::is_narrow;
 use super::{HEADER_HEIGHT, show_error};
@@ -48,12 +50,23 @@ trait TabView: Render + Sized {
         self.reload(window, cx);
     }
 
-    /// Gives the focus to what is typed in, if there is anything. Called when the user picks the tab.
+    /// Gives the focus to what takes keys, if there is anything. Called when the user picks the tab.
     fn focus(&mut self, _: &mut Window, _: &mut Context<Self>) {}
 
     /// Whether it is reading what it shows. The tab notifies when that changes, which draws the header too.
     /// Nothing in a tab moves meanwhile: that would draw the window for as long as it takes.
     fn is_busy(&self) -> bool;
+}
+
+/// Gives the focus back to the composer, which in a narrow window the pane is in the place of.
+fn leave(store: &Entity<Store>, agent: &str, window: &mut Window, cx: &mut App) {
+    if is_narrow(window) {
+        let review = store.read(cx).review.clone();
+        review.update(cx, |review, cx| review.close_pane(agent, cx));
+    } else {
+        // The dock gives it to the composer, or to the question in its place.
+        window.blur(cx);
+    }
 }
 
 type Action = Box<dyn Fn(&mut Window, &mut App)>;
@@ -199,6 +212,7 @@ impl ReviewPane {
         Some(match tab {
             Tab::Changes => OpenTab::new(tab, cx.new(|cx| Changes::new(store, agent, window, cx))),
             Tab::Files => OpenTab::new(tab, cx.new(|cx| Files::new(store, agent, window, cx))),
+            Tab::Tree => OpenTab::new(tab, cx.new(|cx| Tree::new(store, agent, window, cx))),
             Tab::Pr(number) => {
                 store.read(cx).open_prs().iter().find(|pr| pr.number == number)?;
                 OpenTab::new(tab, cx.new(|cx| PrTab::new(store, agent, number, window, cx)))
@@ -206,7 +220,7 @@ impl ReviewPane {
         })
     }
 
-    /// Shows the tab that the user picked, with the focus in it if it is typed in.
+    /// Shows the tab that the user picked, with the focus in it if it takes keys.
     fn pick_tab(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         let Some(agent) = &self.agent else { return };
         self.review.update(cx, |review, cx| review.set_tab(agent, tab, cx));
@@ -263,6 +277,7 @@ impl ReviewPane {
         let (label, is_off) = match tab {
             Tab::Changes => ("Changes", !self.store.read(cx).in_repository()),
             Tab::Files => ("Files", false),
+            Tab::Tree => ("Tree", false),
             Tab::Pr(number) => return self.render_pr_tab(number, pill(div().id(id)), button, cx),
         };
         let button = button
@@ -406,9 +421,10 @@ impl ReviewPane {
             .border_b_1()
             .border_color(cx.theme().border)
             .child(h_flex().flex_1().min_w_0().pr_1().child(strip))
-            .child(self.font_button(false, cx))
-            .child(self.font_button(true, cx))
-            .child(refresh)
+            // The tree has no diffs, and follows the session on its own.
+            .when(shown != Tab::Tree, |header| {
+                header.child(self.font_button(false, cx)).child(self.font_button(true, cx)).child(refresh)
+            })
             .child(close)
     }
 }

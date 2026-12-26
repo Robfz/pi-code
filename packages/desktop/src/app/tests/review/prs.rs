@@ -377,6 +377,8 @@ fn closing_takes_one_request_and_leaves_the_tab_shown(cx: &mut TestAppContext) {
     let harness = Harness::start(&["review"]);
     let proxy = Proxy::new(&harness);
     let (store, cx) = open_prs(&harness, &proxy, &[7, 8, 9], cx);
+    // With room for all the tabs.
+    cx.simulate_resize(size(px(1600.), px(800.)));
     proxy.hold(Some("DELETE"));
     click_label(cx, "Close #8");
     assert!(is_closing(cx, 8) && !is_closing(cx, 7) && shows(cx, "#8"));

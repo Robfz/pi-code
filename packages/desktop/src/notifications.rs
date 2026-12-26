@@ -3,10 +3,11 @@
 
 use std::collections::HashMap;
 
+use pi_code_client::overview::base_name;
 use pi_code_client::protocol::{AgentInfo, AssistantMessage, Block, EntryBody, Message};
 use pi_code_client::session::Session;
 
-use crate::overview::base_name;
+use crate::visible::visible;
 
 const TITLE_MAX_CHARS: usize = 80;
 const BODY_MAX_CHARS: usize = 140;
@@ -73,8 +74,10 @@ pub fn detail(agent: &AgentInfo, session: &Session) -> Option<String> {
 /// What to say about an agent that needs attention. Without a detail, only the kind.
 pub fn notice(agent: &AgentInfo, detail: Option<String>) -> Notice {
     let name = agent.session_name.as_deref().filter(|name| !name.is_empty());
-    let title = truncate(name.unwrap_or_else(|| base_name(&agent.cwd)), TITLE_MAX_CHARS);
-    let trust = || format!("Trust project {}?", base_name(&agent.cwd));
+    // Neither the root nor an unknown folder has a name.
+    let folder = Some(base_name(&agent.cwd)).filter(|name| *name != "/").unwrap_or_default();
+    let title = truncate(name.unwrap_or(folder), TITLE_MAX_CHARS);
+    let trust = || format!("Trust project {folder}?");
     let detail = detail.or_else(|| (agent.status == "awaiting_trust").then(trust));
     let fallback = match agent.attention.as_str() {
         "input" => "Input needed",
@@ -113,11 +116,11 @@ fn answer(session: &Session) -> Option<String> {
     Some(texts.collect::<Vec<_>>().join(" "))
 }
 
-/// On one line, cut to `max` characters with an ellipsis.
+/// On one line, as `visible` has it, cut to `max` characters with an ellipsis.
 fn truncate(text: &str, max: usize) -> String {
-    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let flat = visible(text.split_whitespace().collect::<Vec<_>>().join(" "));
     if flat.chars().count() <= max {
-        return flat;
+        return flat.into();
     }
     let cut: String = flat.chars().take(max - 1).collect();
     format!("{}…", cut.trim_end())
@@ -214,6 +217,11 @@ mod tests {
         assert_eq!(title(json!({ "cwd": "/code/app", "sessionName": "Fix the parser" })), "Fix the parser");
         assert_eq!(title(json!({ "cwd": "/code/app" })), "app");
         assert_eq!(title(json!({ "cwd": "/" })), "Pi Code");
+        assert_eq!(
+            title(json!({ "cwd": "/a", "sessionName": "a\u{202e}b\u{200b}\n c" })),
+            "a\\u{202e}b\\u{200b} c"
+        );
+        assert_eq!(title(json!({ "cwd": "/code/a\u{202e}b" })), "a\\u{202e}b");
         let long = title(json!({ "cwd": "/a", "sessionName": "x".repeat(100) }));
         assert_eq!(long, format!("{}…", "x".repeat(79)));
     }
@@ -240,6 +248,8 @@ mod tests {
         let failure = json!({ "role": "assistant", "content": [], "errorMessage": "overloaded" });
         assert_eq!(body(&agent, &[failure], json!([])), "overloaded");
         assert_eq!(body(&agent, &[], json!([])), "Run failed");
+        let posing = json!({ "role": "assistant", "content": [], "errorMessage": "safe\u{202e}gnp.exe" });
+        assert_eq!(body(&agent, &[posing], json!([])), "safe\\u{202e}gnp.exe");
     }
 
     #[test]

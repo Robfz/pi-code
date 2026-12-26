@@ -12,6 +12,7 @@ use pi_code_client::session::Session;
 
 use crate::ansi::strip_ansi;
 use crate::store::Store;
+use crate::visible::visible;
 
 /// The `setWidget` blocks of one placement (`aboveEditor` or `belowEditor`).
 pub fn widgets(placement: &'static str, session: &Session, cx: &App) -> Option<impl IntoElement + use<>> {
@@ -103,12 +104,12 @@ pub fn window_title(store: &Store) -> String {
     const APP: &str = "Pi Code";
     let Some(session) = store.session() else { return APP.into() };
     if let Some(title) = session.live.title.as_ref().filter(|title| !title.is_empty()) {
-        return strip_ansi(title);
+        return visible(strip_ansi(title)).into();
     }
     let agent = &session.agent;
     let folder = || agent.cwd.rsplit('/').find(|segment| !segment.is_empty());
     match agent.session_name.as_deref().or_else(folder) {
-        Some(name) => format!("{name} · {APP}"),
+        Some(name) => format!("{} · {APP}", visible(name.to_owned())),
         None => APP.into(),
     }
 }

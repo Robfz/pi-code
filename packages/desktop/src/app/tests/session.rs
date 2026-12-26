@@ -8,6 +8,8 @@ use gpui_kit::component::notification::NotificationDelivery;
 use gpui_kit::component::{Theme, WindowExt as _};
 use pi_code_client::protocol::{AgentInfo, Entry, EntryBody, Message};
 
+use super::proxy::Proxy;
+use super::recording::Recording;
 use super::*;
 
 /// Clicks the element named `label` once it is there.
@@ -23,7 +25,7 @@ fn click_id(cx: &mut VisualTestContext, id: &'static str) {
 }
 
 #[track_caller]
-fn choose_in_menu(cx: &mut VisualTestContext, label: &str) {
+pub fn choose_in_menu(cx: &mut VisualTestContext, label: &str) {
     click_id(cx, "session-menu");
     let item = |window: &mut Window| {
         window.try_find("popup-menu")?;
@@ -111,8 +113,9 @@ fn model_thinking_level_and_name(cx: &mut TestAppContext) {
 #[gpui::test]
 fn compacting(cx: &mut TestAppContext) {
     let harness = Harness::start(&["compaction"]);
+    let proxy = Proxy::new(&harness);
     let id = harness.conversations[0].id();
-    let (store, cx) = open_window(&harness, cx);
+    let (store, cx) = open_window_on(proxy.api.clone(), cx);
     record_notifications(cx);
     let answers = |store: &Store| {
         let entries = &store.session().unwrap().transcript.entries;
@@ -145,7 +148,11 @@ fn compacting(cx: &mut TestAppContext) {
     choose_in_menu(cx, "Compact");
     click(cx, "Instructions (optional)");
     cx.simulate_input("Keep the codeword.");
+    proxy.hold(Some("\"compact\""));
     click(cx, "Compact");
+    wait(cx, |cx| cx.update(|window, _| window.find("compact").disabled() == Some(true)));
+    assert!(comes_to_rest(cx));
+    proxy.hold(None);
     wait(cx, |cx| was_notified(cx, "Context compacted"));
     wait(cx, |cx| !dialog_is_open(cx));
     run_until(&store, cx, |store| {
@@ -198,6 +205,20 @@ fn forking_and_cloning(cx: &mut TestAppContext) {
     choose_in_menu(cx, "Clone");
     run_until(&store, cx, |store| shown(store) == ("cloned.jsonl".into(), 1));
     wait(cx, |cx| was_notified(cx, "Cloned the session"));
+}
+
+#[gpui::test]
+fn what_can_be_forked_from_shows_what_is_in_it(cx: &mut TestAppContext) {
+    let long = format!("Safe\u{202e}gnp.exe\nand {}", "more ".repeat(20_000));
+    let recording = Recording::with("dev/session.jsonl", "Why does the build fail?", &long);
+    let harness = Harness::start(&[recording.path()]);
+    let (store, cx) = open_window(&harness, cx);
+    select(&store, cx, harness.conversations[0].id());
+    choose_in_menu(cx, "Fork");
+    wait(cx, |cx| shows(cx, "Fix it, and have a reviewer look at the change."));
+    let label = cx.update(|window, _| window.within("surface").find("u1").label().unwrap().to_owned());
+    assert!(label.starts_with("Safe\\u{202e}gnp.exe\nand more more") && label.ends_with('…'), "{label:.100}");
+    assert!(label.chars().count() < 500);
 }
 
 #[gpui::test]
