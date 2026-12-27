@@ -5,6 +5,7 @@ mod viewer;
 use pi_code_client::protocol::Git;
 
 use super::*;
+use crate::commands::{self, Command};
 use crate::review::Files;
 
 fn files(store: &Entity<Store>, cx: &mut VisualTestContext) -> Files {
@@ -212,4 +213,57 @@ fn the_search_takes_the_focus_only_when_the_tab_is_picked(cx: &mut TestAppContex
     wait(cx, |cx| shows(cx, "src/lib/util.ts"));
     type_text(cx, " more");
     assert_eq!((files(&store, cx).query.as_str(), draft_text(&store, cx).as_str()), ("util", "typed more"));
+}
+
+/// Picks the command in the palette.
+fn pick_open_file(cx: &mut VisualTestContext) {
+    press(cx, "cmd-p");
+    type_text(cx, "open file");
+    press(cx, "enter");
+    settle(cx);
+}
+
+#[gpui::test]
+fn the_palette_opens_the_search_with_nothing_typed(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review"]);
+    let id = harness.conversations[0].id();
+    harness.wait_for(id, |s| s.git_status.status().is_some());
+    let (store, cx) = open_window(&harness, cx);
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    let is_available =
+        |cx: &mut VisualTestContext| cx.update(|_, cx| commands::is_available(Command::OpenFile, cx));
+    assert!(!is_available(cx), "there is no conversation to search in");
+    select(&store, cx, id);
+    assert!(is_available(cx));
+
+    // From the composer, with the pane closed.
+    pick_open_file(cx);
+    type_text(cx, "util");
+    wait(cx, |cx| shows(cx, "src/lib/util.ts"));
+    assert_eq!((files(&store, cx).query.as_str(), draft_text(&store, cx).as_str()), ("util", ""));
+
+    // From a file.
+    press(cx, "enter");
+    wait(cx, |cx| shows(cx, "Back to search"));
+    assert_eq!(open_path(&store, cx).as_deref(), Some("src/lib/util.ts"));
+    pick_open_file(cx);
+    assert!(shows(cx, "Type to search files") && !shows(cx, "src/lib/util.ts"));
+    type_text(cx, "pars");
+    assert_eq!((files(&store, cx).query.as_str(), open_path(&store, cx)), ("pars", None));
+
+    // From another tab, and from the search itself.
+    click_label(cx, "Changes");
+    for _ in 0..2 {
+        pick_open_file(cx);
+        assert!(shows(cx, "Type to search files"));
+        type_text(cx, "name");
+        assert_eq!(files(&store, cx).query, "name");
+    }
+
+    // In a narrow window the pane is in the conversation's place.
+    press(cx, "escape escape");
+    cx.simulate_resize(size(px(800.), px(600.)));
+    pick_open_file(cx);
+    type_text(cx, "name");
+    assert_eq!((files(&store, cx).query.as_str(), draft_text(&store, cx).as_str()), ("name", ""));
 }

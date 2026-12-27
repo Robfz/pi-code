@@ -1,4 +1,4 @@
-//! The dialog with the keys of every command (`commands::COMMANDS`).
+//! The dialog with the keys of every command that has some (`commands::COMMANDS`).
 
 use std::cell::Cell;
 
@@ -66,7 +66,9 @@ impl Render for Help {
         let sections = [Section::Conversations, Section::View, Section::Help].map(|section| {
             let title =
                 div().text_xs().font_weight(FontWeight::MEDIUM).text_color(muted).child(section.title());
-            let commands = COMMANDS.iter().filter(|listing| listing.section == section);
+            let commands = COMMANDS
+                .iter()
+                .filter(|listing| listing.section == section && !listing.shortcuts().is_empty());
             v_flex().child(title.pb_1()).children(commands.map(command))
         });
         v_flex().track_focus(&self.focus).gap_4().text_sm().child(intro).children(sections)

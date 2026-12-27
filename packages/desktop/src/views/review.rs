@@ -34,7 +34,7 @@ use super::look::{Look, META};
 use super::panels::is_narrow;
 use super::{HEADER_HEIGHT, show_error};
 use crate::preferences::{DiffFontChanged, Preferences};
-use crate::review::{Part, Review, ReviewChanged, Tab};
+use crate::review::{Part, Review, ReviewChanged, SearchAsked, Tab};
 use crate::store::{PrsChanged, ReviewStale, Store, Switched};
 use crate::visible::{visible, visible_lines};
 
@@ -137,6 +137,12 @@ impl ReviewPane {
         cx.subscribe_in(&review, window, |this, _, ReviewChanged { agent, part }, window, cx| {
             if this.agent.as_ref() == Some(agent) && *part == Part::Pane {
                 this.sync(window, cx);
+            }
+        })
+        .detach();
+        cx.subscribe_in(&review, window, |this, _, SearchAsked { agent }, window, cx| {
+            if this.agent.as_ref() == Some(agent) {
+                this.pick_tab(Tab::Files, window, cx);
             }
         })
         .detach();
