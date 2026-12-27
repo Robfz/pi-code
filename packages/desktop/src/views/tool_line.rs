@@ -19,7 +19,7 @@ const WIDE: Pixels = px(744.);
 const SHORT: usize = 16;
 
 /// The call's line, in the body or as the head of a row. While the call runs, it shows the working dots,
-/// and the row has to be drawn every second: that of a running call is.
+/// and the row has to tick: that of a running call does.
 pub fn tool_line(id: SharedString, call: &ToolCall, body: &Body, window: &Window, cx: &App) -> StepLine {
     let look = Look::of(cx);
     let label = renderer(&call.name).label(call);

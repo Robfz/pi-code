@@ -354,7 +354,7 @@ impl Conversation {
             starts.push(first + rows.len());
             rows.extend(projection.turn(ix).into_iter().map(Rc::new));
         }
-        let end = projection.end(first + rows.len() == 0);
+        let end = projection.end(rows.last().or(self.rows[..first].last()).map(|row| &**row));
         rows.extend(end.into_iter().map(Rc::new));
         self.starts.truncate(from);
         self.starts.append(&mut starts);
