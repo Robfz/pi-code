@@ -101,7 +101,7 @@ impl Gutter {
                 circle(px(11.), theme.primary, None);
             }
             Node::OnPath => circle(px(9.), theme.primary, None),
-            Node::Off => circle(px(9.), theme.background, Some(theme.muted_foreground.opacity(0.6))),
+            Node::Off => circle(px(9.), Look::of(cx).side, Some(theme.muted_foreground.opacity(0.6))),
         }
     }
 

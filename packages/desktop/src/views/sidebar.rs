@@ -273,7 +273,7 @@ impl Sidebar {
         let (label, color) = match self.store.read(cx).connection {
             Connection::Connecting => ("Connecting", theme.border),
             Connection::Live => ("Connected", theme.muted_foreground),
-            Connection::Reconnecting => ("Reconnecting", theme.warning),
+            Connection::Reconnecting => ("Reconnecting", Look::of(cx).waiting),
         };
         let dot = h_flex()
             .id("connection")

@@ -1,5 +1,5 @@
-//! What the user chose for the app, whatever the server: the theme, the size of the text of diffs, and whether
-//! agents notify. An entity of its own, reached as `store.preferences`, and written whole at every change.
+//! What the user chose for the app, whatever the server: the theme, the palette, the size of the text of diffs,
+//! and whether agents notify. An entity of its own, reached as `store.preferences`, and written whole at every change.
 
 use std::path::PathBuf;
 
@@ -8,6 +8,7 @@ use pi_code_client::log;
 use serde::{Deserialize, Serialize};
 
 use crate::data_dir;
+use crate::palettes::{self, Palette};
 
 /// The sizes the text of diffs can have, in pixels.
 pub const DIFF_FONT_SIZES: [u32; 5] = [11, 12, 13, 14, 16];
@@ -23,7 +24,7 @@ pub enum ThemeChoice {
     Dark,
 }
 
-/// Another theme was chosen.
+/// Another theme or palette was chosen.
 pub struct ThemeChanged;
 
 /// The text of diffs has another size.
@@ -37,13 +38,20 @@ impl EventEmitter<DiffFontChanged> for Preferences {}
 #[serde(default)]
 struct Saved {
     theme: ThemeChoice,
+    /// Its id.
+    palette: String,
     diff_font_size: u32,
     notifications: bool,
 }
 
 impl Default for Saved {
     fn default() -> Self {
-        Self { theme: ThemeChoice::System, diff_font_size: DEFAULT_DIFF_FONT_SIZE, notifications: true }
+        Self {
+            theme: ThemeChoice::System,
+            palette: palettes::PALETTES[0].id.clone(),
+            diff_font_size: DEFAULT_DIFF_FONT_SIZE,
+            notifications: true,
+        }
     }
 }
 
@@ -68,6 +76,16 @@ impl Preferences {
 
     pub fn set_theme(&mut self, theme: ThemeChoice, cx: &mut Context<Self>) {
         self.saved.theme = theme;
+        cx.emit(ThemeChanged);
+        self.changed(cx);
+    }
+
+    pub fn palette(&self) -> &'static Palette {
+        palettes::named(&self.saved.palette)
+    }
+
+    pub fn set_palette(&mut self, palette: &Palette, cx: &mut Context<Self>) {
+        self.saved.palette.clone_from(&palette.id);
         cx.emit(ThemeChanged);
         self.changed(cx);
     }
@@ -155,6 +173,21 @@ mod tests {
         });
         let next = preferences(cx);
         assert_eq!(all(&next, cx), (ThemeChoice::Dark, px(16.), false));
+    }
+
+    #[gpui::test]
+    fn a_palette_that_is_gone_takes_nothing_else_with_it(cx: &mut TestAppContext) {
+        let _folder = TestDir::new("preferences-palette", cx);
+        let first = preferences(cx);
+        first.update(cx, |first, cx| {
+            first.set_theme(ThemeChoice::Dark, cx);
+            first.set_palette(palettes::named("gpui"), cx);
+        });
+        assert_eq!(preferences(cx).read_with(cx, |saved, _| &*saved.palette().id), "gpui");
+        let file = cx.update(|cx| data_dir::app_file("preferences", cx)).unwrap();
+        fs::write(&file, fs::read_to_string(&file).unwrap().replace("gpui", "gone")).unwrap();
+        let read = preferences(cx).read_with(cx, |saved, _| (saved.theme(), &*saved.palette().id));
+        assert_eq!(read, (ThemeChoice::Dark, "neutral"));
     }
 
     #[gpui::test]

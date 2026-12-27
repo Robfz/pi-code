@@ -11,6 +11,7 @@ use gpui_kit::*;
 use super::keyboard::OnlyDialog;
 use super::look::{Look, MICRO};
 use crate::macos;
+use crate::palettes::{PALETTES, Palette};
 use crate::preferences::{DIFF_FONT_SIZES, Preferences, ThemeChoice};
 use crate::store::Store;
 use crate::visible::visible;
@@ -105,6 +106,45 @@ impl Settings {
         self.choice("Theme", options, |preferences, ix, cx| preferences.set_theme(THEMES[ix].0, cx), cx)
     }
 
+    /// Each with its page and the colours that tell it from the others, in the theme that is shown.
+    fn palettes(&self, cx: &App) -> impl IntoElement {
+        let look = Look::of(cx);
+        let is_dark = cx.theme().is_dark();
+        let current = &self.preferences.read(cx).palette().id;
+        let toggle = |palette: &'static Palette| {
+            let is_on = palette.id == *current;
+            let (page, colors) = Look::swatch(palette, is_dark);
+            let dots = colors.map(|color| div().size(px(6.)).rounded_full().bg(color));
+            let swatch = h_flex().gap_0p5().p_1().rounded_full().border_1().border_color(look.hairline);
+            Toggle::new(&*palette.id)
+                .child(swatch.bg(page).children(dots))
+                .label(&*palette.label)
+                .checked(is_on)
+                .h(px(28.))
+                .gap_1p5()
+                .pl_1p5()
+                .pr_2p5()
+                .text_size(MICRO)
+                .text_color(if is_on { look.foreground } else { look.muted })
+                .when(is_on, |toggle| toggle.bg(look.chip))
+        };
+        let preferences = self.preferences.clone();
+        ToggleGroup::new("Palette")
+            .single()
+            .small()
+            .accessibility_label("Palette")
+            .w_full()
+            .flex_wrap()
+            .gap_1()
+            .children(PALETTES.iter().map(toggle))
+            // None is checked after a click on the one that is on.
+            .on_click(move |checked: &Vec<bool>, _, cx| {
+                if let Some(ix) = checked.iter().position(|checked| *checked) {
+                    preferences.update(cx, |preferences, cx| preferences.set_palette(&PALETTES[ix], cx));
+                }
+            })
+    }
+
     fn diff_font_size(&self, cx: &App) -> ToggleGroup {
         let current = self.preferences.read(cx).diff_font_size();
         let options =
@@ -179,6 +219,12 @@ impl Render for Settings {
             .gap_4()
             .text_sm()
             .child(setting("Theme", "System follows macOS.", self.theme(cx), muted))
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(div().font_weight(FontWeight::MEDIUM).child("Palette"))
+                    .child(self.palettes(cx)),
+            )
             .child(setting("Diff text size", "In diffs and files.", self.diff_font_size(cx), muted))
             .child(setting("Notifications", notifications, self.notifications(cx), muted))
             .child(about)

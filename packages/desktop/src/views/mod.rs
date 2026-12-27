@@ -99,12 +99,6 @@ pub fn has_overlay(window: &mut Window, cx: &mut App) -> bool {
     window.has_active_dialog(cx) || GlobalState::is_in_deferred_context(cx)
 }
 
-/// A status colour as text: the theme's are for dots and fills, too light for text on a light
-/// background.
-fn text_tone(color: Hsla, cx: &App) -> Hsla {
-    if cx.theme().is_dark() { color } else { Hsla { l: color.l * 0.65, ..color } }
-}
-
 /// Why something the user asked for didn't work, announced to assistive technology.
 pub fn error_text(error: SharedString, cx: &App) -> impl IntoElement + Styled + use<> {
     div()
@@ -113,7 +107,7 @@ pub fn error_text(error: SharedString, cx: &App) -> impl IntoElement + Styled + 
         .role(Role::Alert)
         .aria_label(error.clone())
         .flex_none()
-        .text_color(text_tone(cx.theme().danger, cx))
+        .text_color(look::Look::of(cx).error_text)
         .child(error)
 }
 

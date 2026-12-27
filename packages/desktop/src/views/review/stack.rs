@@ -471,7 +471,7 @@ impl FileStack {
             .pl_2()
             .pr_3()
             .gap_2()
-            .bg(cx.theme().background)
+            .bg(look.side)
             .cursor_pointer()
             // The lines under it take no click, but the wheel still turns them.
             .block_mouse_except_scroll()

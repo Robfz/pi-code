@@ -8,12 +8,12 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::overview::{Status, base_name, project_path};
 
+use super::COLUMN;
 use super::clock::next_dot;
 use super::look::Look;
 use super::panels::main_width;
 use super::session_menu::session_menu;
 use super::step_line::working_dots;
-use super::{COLUMN, text_tone};
 use crate::store::{OverviewChanged, Store};
 use crate::tools::plural;
 use crate::visible::visible;
@@ -89,14 +89,12 @@ impl Header {
 
     /// The status that the user should know of here: the sidebar has the others.
     fn render_status(status: Status, since: f64, cx: &App) -> Option<Div> {
-        let theme = cx.theme();
+        let look = Look::of(cx);
         let line = h_flex().flex_none().gap_2().text_sm();
         Some(match status {
-            Status::Working => {
-                line.text_color(theme.muted_foreground).child(working_dots(since, cx)).child("Working")
-            }
-            Status::Input => line.text_color(text_tone(theme.warning, cx)).child("Waiting for you"),
-            Status::Failed => line.text_color(text_tone(theme.danger, cx)).child("Failed"),
+            Status::Working => line.text_color(look.muted).child(working_dots(since, cx)).child("Working"),
+            Status::Input => line.text_color(look.waiting_text).child("Waiting for you"),
+            Status::Failed => line.text_color(look.error_text).child("Failed"),
             Status::Finished | Status::Closed | Status::Idle => return None,
         })
     }
@@ -138,7 +136,7 @@ impl Header {
             None => "Review".to_owned(),
         };
         let (ground, color) = match shown.reviewing {
-            true => (look.accent_soft, look.accent),
+            true => (look.accent_soft, look.accent_text),
             false => (look.chip, look.subtle),
         };
         let dot = || div().size_1p5().flex_none().rounded_full().bg(look.muted);

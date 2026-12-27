@@ -1,14 +1,14 @@
 //! The sizes and colours that `docs/design/09-ui-overhaul.md` names, for the transcript. Colours are
-//! taken from the kit's theme here and nowhere else, so another palette is set in one place.
+//! those of the palette shown (`palettes.rs`), and in the kit's own palette made from its theme.
 
 use std::sync::Arc;
 
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::highlighter::HighlightTheme;
+use gpui_kit::component::{ActiveTheme as _, ThemeColor};
 use gpui_kit::*;
 use pi_code_client::protocol::PrState;
 
-use super::text_tone;
+use crate::palettes::{self, Palette, Tokens};
 
 /// A step line, and a card's header.
 pub const ROW: Pixels = px(36.);
@@ -48,6 +48,8 @@ pub struct Look {
     pub fill: Hsla,
     /// Code blocks.
     pub card: Hsla,
+    /// The review pane.
+    pub side: Hsla,
     /// Behind inline code.
     pub chip: Hsla,
     pub hover: Hsla,
@@ -55,6 +57,7 @@ pub struct Look {
     pub user_message: Hsla,
     /// What is live.
     pub accent: Hsla,
+    pub accent_text: Hsla,
     /// Behind a button that is on.
     pub accent_soft: Hsla,
     /// Raised over a tint, as the tab shown is over the others.
@@ -67,6 +70,9 @@ pub struct Look {
     pub error: Hsla,
     pub error_text: Hsla,
     pub error_soft: Hsla,
+    /// Waits for the user, as an icon or a dot. As text, `waiting_text`.
+    pub waiting: Hsla,
+    pub waiting_text: Hsla,
     /// Of diffs, as text.
     pub added: Hsla,
     pub removed: Hsla,
@@ -79,35 +85,90 @@ pub struct Look {
 impl Look {
     pub fn of(cx: &App) -> Self {
         let theme = cx.theme();
-        let (foreground, muted) = (theme.foreground, theme.muted_foreground);
-        let by_mode = |light: f32, dark: f32| if theme.is_dark() { dark } else { light };
-        let accent = Hsla { s: 0.4, l: by_mode(0.45, 0.6), ..theme.blue };
-        let accent_soft = accent.opacity(by_mode(0.12, 0.2));
+        Self::new(palettes::shown(cx), theme, theme.is_dark(), theme.mono_font_family.clone())
+    }
+
+    /// The roles in `tokens`, or without them in the kit's own colours. `colors` are the kit's in that palette.
+    fn new(tokens: Option<&Tokens>, colors: &ThemeColor, is_dark: bool, mono_font: SharedString) -> Self {
+        let by_mode = |light: f32, dark: f32| if is_dark { dark } else { light };
+        let ThemeColor { foreground, muted_foreground: muted, background, .. } = *colors;
+        let fill = foreground.opacity(by_mode(0.04, 0.07));
+        let raised = palettes::raised(colors.popover, foreground, is_dark);
+        let (hairline, selection) = (colors.border, colors.selection);
+        let Some(tokens) = tokens else {
+            // The kit's status colours are for dots and fills, too light for text on a light background.
+            let as_text = |color: Hsla| Hsla { l: color.l * by_mode(0.65, 1.), ..color };
+            let accent = Hsla { s: 0.4, l: by_mode(0.45, 0.6), ..colors.blue };
+            let accent_soft = accent.opacity(by_mode(0.12, 0.2));
+            return Self {
+                foreground,
+                subtle: foreground.opacity(by_mode(0.85, 0.8)),
+                muted,
+                faint: muted.opacity(by_mode(0.8, 0.6)),
+                fill,
+                card: background.blend(foreground.opacity(by_mode(0., 0.02))),
+                side: background,
+                chip: foreground.opacity(by_mode(0.065, 0.075)),
+                hover: foreground.opacity(0.05),
+                hairline,
+                user_message: accent_soft,
+                accent,
+                accent_text: accent,
+                accent_soft,
+                raised,
+                link: colors.blue,
+                done: colors.success,
+                error: colors.danger,
+                error_text: as_text(colors.danger),
+                error_soft: colors.danger.opacity(by_mode(0.12, 0.16)),
+                waiting: colors.warning,
+                waiting_text: as_text(colors.warning),
+                added: as_text(colors.success),
+                removed: as_text(colors.danger),
+                ultraspawn: as_text(colors.magenta),
+                selection,
+                mono_font,
+            };
+        };
         Self {
             foreground,
-            subtle: foreground.opacity(by_mode(0.85, 0.8)),
+            subtle: tokens.subtle_foreground,
             muted,
-            faint: muted.opacity(by_mode(0.8, 0.6)),
-            fill: foreground.opacity(by_mode(0.04, 0.07)),
-            card: theme.background.blend(foreground.opacity(by_mode(0., 0.02))),
-            chip: foreground.opacity(by_mode(0.065, 0.075)),
-            hover: foreground.opacity(0.05),
-            hairline: theme.border,
-            user_message: accent_soft,
-            accent,
-            accent_soft,
-            raised: theme.popover.blend(foreground.opacity(by_mode(0., 0.16))),
-            link: theme.blue,
-            done: theme.success,
-            error: theme.danger,
-            error_text: text_tone(theme.danger, cx),
-            error_soft: theme.danger.opacity(by_mode(0.12, 0.16)),
-            added: text_tone(theme.success, cx),
-            removed: text_tone(theme.danger, cx),
-            ultraspawn: text_tone(theme.magenta, cx),
-            selection: theme.selection,
-            mono_font: theme.mono_font_family.clone(),
+            faint: tokens.faint_foreground,
+            fill,
+            card: tokens.card,
+            side: tokens.surface_side,
+            chip: tokens.chip,
+            hover: tokens.accent,
+            hairline,
+            user_message: tokens.user_message,
+            accent: tokens.brand,
+            accent_text: tokens.brand_text,
+            accent_soft: tokens.brand.opacity(by_mode(0.12, 0.2)),
+            raised,
+            link: tokens.link,
+            done: tokens.status_done,
+            error: tokens.destructive,
+            error_text: tokens.status_error_text,
+            error_soft: tokens.destructive.opacity(by_mode(0.14, 0.18)),
+            waiting: tokens.status_input,
+            waiting_text: tokens.status_input_text,
+            added: tokens.status_done_text,
+            removed: tokens.status_error_text,
+            ultraspawn: tokens.ultraspawn,
+            selection,
+            mono_font,
         }
+    }
+
+    /// The page of a palette, and the colours that tell it from the others: its accent, links, what is
+    /// finished, and ultraspawns.
+    pub fn swatch(palette: &Palette, is_dark: bool) -> (Hsla, [Hsla; 4]) {
+        let tokens = palette.tokens(is_dark);
+        let own = if is_dark { ThemeColor::dark() } else { ThemeColor::light() };
+        let look = Self::new(tokens, &own, is_dark, SharedString::default());
+        let page = tokens.map_or(own.background, |tokens| tokens.background);
+        (page, [look.accent, look.link, look.done, look.ultraspawn])
     }
 
     /// The state of a pull request as text, as GitHub colours it: green, purple and red.

@@ -454,6 +454,7 @@ impl Render for ReviewPane {
             // The sidebar has its own edge.
             .when(!is_narrow(window), |pane| pane.border_l_1())
             .border_color(cx.theme().border)
+            .bg(Look::of(cx).side)
             .child(self.render_header(shown, window, cx))
             .child(div().flex_1().min_h_0().w_full().child(body))
     }

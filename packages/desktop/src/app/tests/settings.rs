@@ -1,11 +1,12 @@
 //! The dialog of the settings: what opens it, and that each choice shows at once.
 
-use gpui_kit::component::{ActiveTheme as _, ThemeMode};
+use gpui_kit::component::{ActiveTheme as _, Colorize as _, ThemeMode};
 use gpui_kit::px;
 
 use super::sessions::{click, has_dialog};
 use super::*;
 use crate::data_dir::TestDir;
+use crate::palettes::{self, PALETTES};
 use crate::store::Connection;
 
 fn open_settings(cx: &mut VisualTestContext) {
@@ -66,6 +67,31 @@ fn a_theme_shows_at_once_and_the_next_time(cx: &mut TestAppContext) {
 
     let (_, next) = open_window(&harness, cx);
     assert_eq!(theme(next), ThemeMode::Dark);
+}
+
+#[gpui::test]
+fn a_palette_shows_at_once_in_every_theme_and_the_next_time(cx: &mut TestAppContext) {
+    let _folder = TestDir::new("settings-palette", cx);
+    let harness = Harness::start(&["chat"]);
+    let page = |cx: &mut VisualTestContext| cx.update(|_, cx| cx.theme().background.to_hex());
+    let page_of = |id: &str, is_dark| palettes::named(id).tokens(is_dark).unwrap().background.to_hex();
+    let (_, window) = open_window(&harness, cx);
+    window.update(|window, _| window.activate_window());
+    assert_eq!(page(window), page_of("neutral", false));
+    open_settings(window);
+    for palette in PALETTES.iter() {
+        assert!(shows(window, &palette.label), "{}", palette.id);
+    }
+    click(window, "Dusk");
+    assert_eq!(page(window), page_of("dusk", false));
+    click(window, "Dark");
+    assert_eq!(page(window), page_of("dusk", true));
+    // A click on the one that is on leaves it.
+    click(window, "Dusk");
+    assert_eq!(page(window), page_of("dusk", true));
+
+    let (_, next) = open_window(&harness, cx);
+    assert_eq!(page(next), page_of("dusk", true));
 }
 
 #[gpui::test]
