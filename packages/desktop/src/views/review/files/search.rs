@@ -47,6 +47,15 @@ impl Search {
         self.is_asking
     }
 
+    /// Takes the query of the review's state, if that isn't what is typed.
+    pub fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let query = self.store.read(cx).review.read(cx).of(&self.agent).files.query.clone();
+        if *self.command.read(cx).query(cx) != *query {
+            self.command.update(cx, |command, cx| command.set_query(query, window, cx));
+            self.refresh(window, cx);
+        }
+    }
+
     /// Searches for what is typed, unless that was answered.
     pub fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.task.is_none() && !matches!(self.found, Some(Ok(_))) {

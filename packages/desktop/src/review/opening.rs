@@ -41,6 +41,13 @@ impl Store {
         }
     }
 
+    /// Shows the search for a file in the pane of the open conversation, with the focus in it.
+    pub fn search_files(&mut self, cx: &mut Context<Self>) {
+        if let Some(agent) = self.open_id() {
+            self.review.update(cx, |review, cx| review.search_files(&agent, cx));
+        }
+    }
+
     /// Shows the pull request in the pane of the open conversation. One that isn't open there is opened
     /// meanwhile; if it can't be, its tab goes and `OpenFailed` says why.
     pub fn open_pr(&mut self, number: u32, cx: &mut Context<Self>) {

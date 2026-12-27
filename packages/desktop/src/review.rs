@@ -160,8 +160,14 @@ pub struct ReviewChanged {
 /// Something that the user asked for couldn't be opened, for this reason.
 pub struct OpenFailed(pub String);
 
+/// The user asked for the search of the Files tab, which takes the focus.
+pub struct SearchAsked {
+    pub agent: String,
+}
+
 impl EventEmitter<ReviewChanged> for Review {}
 impl EventEmitter<OpenFailed> for Review {}
+impl EventEmitter<SearchAsked> for Review {}
 
 pub struct Review {
     /// By agent.
@@ -293,6 +299,16 @@ impl Review {
     /// Goes back from the file to the search.
     pub fn close_file(&mut self, agent: &str, cx: &mut Context<Self>) {
         self.update(agent, cx, |review| review.files.open = None);
+    }
+
+    /// Opens the pane on the search of the Files tab, with nothing typed yet.
+    pub fn search_files(&mut self, agent: &str, cx: &mut Context<Self>) {
+        self.update(agent, cx, |review| {
+            review.pane_open = true;
+            review.tab = Tab::Files;
+            review.files = Files::default();
+        });
+        cx.emit(SearchAsked { agent: agent.to_owned() });
     }
 
     pub fn set_query(&mut self, agent: &str, query: String, cx: &mut Context<Self>) {

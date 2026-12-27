@@ -15,6 +15,8 @@ pub enum Command {
     NextConversation,
     /// To the running conversation at this position of `Overview::running`, from 1 to 9.
     GoToConversation(u8),
+    /// To the search of the Files tab, in the open conversation.
+    OpenFile,
     ToggleSidebar,
     Settings,
     KeyboardShortcuts,
@@ -43,8 +45,8 @@ pub struct Listing {
     pub command: Command,
     pub title: &'static str,
     pub section: Section,
-    /// What is pressed after the leader.
-    after_leader: &'static str,
+    /// What is pressed after the leader. A command without it has no shortcut: the palette runs it.
+    after_leader: Option<&'static str>,
     /// What does the same at once.
     direct: Option<&'static str>,
 }
@@ -55,13 +57,13 @@ pub const LEADER: &str = "⌘K";
 impl Listing {
     /// Its shortcuts, each as the keys to press in turn: `[["⌘K", "P"], ["⌘P"]]`.
     pub fn shortcuts(&self) -> Vec<Vec<&'static str>> {
-        let direct = self.direct.map(|key| vec![key]);
-        [vec![LEADER, self.after_leader]].into_iter().chain(direct).collect()
+        let after_leader = self.after_leader.map(|key| vec![LEADER, key]);
+        after_leader.into_iter().chain(self.direct.map(|key| vec![key])).collect()
     }
 
-    /// The shortest of them, for where there is room for one.
+    /// The shortest of them, for where there is room for one. Empty if there is none.
     pub fn shortcut(&self) -> Vec<&'static str> {
-        self.direct.map_or_else(|| vec![LEADER, self.after_leader], |key| vec![key])
+        self.shortcuts().pop().unwrap_or_default()
     }
 }
 
@@ -69,24 +71,25 @@ const fn listing(
     command: Command,
     title: &'static str,
     section: Section,
-    after_leader: &'static str,
+    after_leader: Option<&'static str>,
     direct: Option<&'static str>,
 ) -> Listing {
     Listing { command, title, section, after_leader, direct }
 }
 
-pub static COMMANDS: [Listing; 8] = {
+pub static COMMANDS: [Listing; 9] = {
     use Command::*;
     use Section::*;
     [
-        listing(SearchOrJump, "Search or jump", Conversations, "P", Some("⌘P")),
-        listing(NewConversation, "New conversation", Conversations, "C", None),
-        listing(PreviousConversation, "Previous conversation", Conversations, "[", None),
-        listing(NextConversation, "Next conversation", Conversations, "]", None),
-        listing(GoToConversation(1), "Go to conversation 1–9", Conversations, "1–9", Some("⌘1–9")),
-        listing(ToggleSidebar, "Toggle sidebar", View, "B", Some("⌘B")),
-        listing(Settings, "Settings", View, "S", Some("⌘,")),
-        listing(KeyboardShortcuts, "Keyboard shortcuts", Help, "H", None),
+        listing(SearchOrJump, "Search or jump", Conversations, Some("P"), Some("⌘P")),
+        listing(NewConversation, "New conversation", Conversations, Some("C"), None),
+        listing(PreviousConversation, "Previous conversation", Conversations, Some("["), None),
+        listing(NextConversation, "Next conversation", Conversations, Some("]"), None),
+        listing(GoToConversation(1), "Go to conversation 1–9", Conversations, Some("1–9"), Some("⌘1–9")),
+        listing(OpenFile, "Open file", View, None, None),
+        listing(ToggleSidebar, "Toggle sidebar", View, Some("B"), Some("⌘B")),
+        listing(Settings, "Settings", View, Some("S"), Some("⌘,")),
+        listing(KeyboardShortcuts, "Keyboard shortcuts", Help, Some("H"), None),
     ]
 };
 
@@ -112,6 +115,7 @@ pub fn is_available(command: Command, cx: &App) -> bool {
             Command::PreviousConversation => neighbour(store, false).is_some(),
             Command::NextConversation => neighbour(store, true).is_some(),
             Command::GoToConversation(position) => at_position(store, position).is_some(),
+            Command::OpenFile => store.session().is_some(),
             Command::SearchOrJump
             | Command::NewConversation
             | Command::ToggleSidebar
@@ -126,6 +130,7 @@ pub fn run(command: Command, window: &mut Window, cx: &mut App) {
     let conversation = match command {
         Command::SearchOrJump => return palette::toggle(&store, window, cx),
         Command::NewConversation => return ProjectPicker::open(store, window, cx),
+        Command::OpenFile => return store.update(cx, |store, cx| store.search_files(cx)),
         Command::ToggleSidebar => return store.update(cx, |store, cx| store.toggle_sidebar(cx)),
         Command::Settings => return settings::toggle(&store, window, cx),
         Command::KeyboardShortcuts => return shortcuts_help::toggle(window, cx),

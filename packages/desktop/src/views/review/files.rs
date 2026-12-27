@@ -52,6 +52,7 @@ impl Files {
     /// is being read then.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(file) = self.review.read(cx).of(&self.agent).files.open.clone() else {
+            self.search.update(cx, |search, cx| search.follow(window, cx));
             if self.viewer.take().is_some() {
                 self.search.update(cx, |search, cx| {
                     search.focus(window, cx);

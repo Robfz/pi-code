@@ -88,7 +88,7 @@ fn the_listed_shortcuts_run_what_they_are_listed_for() {
             }
             assert_eq!(reaction, Reaction::Run(listing.command), "{shortcut:?}");
         }
-        assert_eq!(listing.shortcuts().last(), Some(&listing.shortcut()));
+        assert_eq!(listing.shortcuts().last().cloned().unwrap_or_default(), listing.shortcut());
     }
 }
 
