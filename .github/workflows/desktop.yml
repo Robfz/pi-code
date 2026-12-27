@@ -7,7 +7,7 @@ on:
       - packages/desktop/**
       - packages/protocol/**
       - packages/server/**
-      # What the oracle runs of the web client (oracle/generate.ts, oracle/overview.ts, oracle/tree.ts).
+      # What the oracle runs of the web client (oracle/generate.ts, oracle/overview.ts, oracle/palettes.ts, oracle/tree.ts).
       - packages/web/src/components/diff/parse-patch.ts
       - packages/web/src/features/catalog/inbox-filter.ts
       - packages/web/src/features/catalog/listing-groups.ts
@@ -20,6 +20,7 @@ on:
       - packages/web/src/lib/agent-status.ts
       - packages/web/src/lib/agents.ts
       - packages/web/src/lib/content.ts
+      - packages/web/src/lib/palettes.ts
       - packages/web/src/lib/paths.ts
       - packages/web/src/lib/record.ts
       - packages/web/src/lib/subagent-details.ts
@@ -27,6 +28,8 @@ on:
       - packages/web/src/store/selectors.ts
       - packages/web/src/store/tool-status.ts
       - packages/web/src/store/turns.ts
+      - packages/web/src/index.css
+      - packages/web/src/palettes.css
       - e2e/harness/**
       - test/**
       - .github/workflows/desktop.yml

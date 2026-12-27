@@ -18,6 +18,7 @@ mod keymap;
 mod macos;
 mod notifications;
 mod notifier;
+mod palettes;
 mod place;
 mod preferences;
 mod review;

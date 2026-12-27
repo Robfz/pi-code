@@ -12,7 +12,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::protocol::{Model, SessionState};
 
-use super::text_tone;
+use super::look::Look;
 use crate::session_actions::SessionActions;
 use crate::store::Store;
 
@@ -266,7 +266,7 @@ impl ModelMenu {
 
     fn render_models(&self, cx: &mut Context<Self>) -> Command {
         let theme = cx.theme();
-        let (muted, danger) = (theme.muted_foreground, text_tone(theme.danger, cx));
+        let (muted, danger) = (theme.muted_foreground, Look::of(cx).error_text);
         let note = match &self.models {
             None => None,
             Some(Ok(_)) => Some(("No models.".into(), muted)),
@@ -311,11 +311,9 @@ impl ModelMenu {
             .child("Thinking")
             .child(div().min_w_0().truncate().child(model_name(model)));
         let choice = match &self.levels {
-            Err(error) => div()
-                .text_xs()
-                .text_color(text_tone(theme.danger, cx))
-                .child(error.clone())
-                .into_any_element(),
+            Err(error) => {
+                div().text_xs().text_color(Look::of(cx).error_text).child(error.clone()).into_any_element()
+            }
             Ok(levels) => {
                 let toggle = |name: &String| {
                     let checked = level.as_ref() == Some(name);

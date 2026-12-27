@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
-use gpui_kit::component::{ActiveTheme as _, Icon, IndexPath, h_flex};
+use gpui_kit::component::{Icon, IndexPath, h_flex};
 use gpui_kit::*;
 use pi_code_client::paths::split_path;
 
@@ -166,7 +166,7 @@ impl Render for Search {
         Command::new(&self.command)
             .filterable(false)
             .bordered(false)
-            .bg(cx.theme().background)
+            .bg(Look::of(cx).side)
             .size_full()
             .max_h(relative(1.))
             .placeholder("Search files")

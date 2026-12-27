@@ -91,7 +91,7 @@ pub fn render(row: &RowContext, stats: &TurnStats, cx: &App) -> AnyElement {
                 .cursor_pointer()
                 .hover(|button| button.bg(look.chip))
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(look.accent)
+                .text_color(look.accent_text)
                 .child("Review changes")
                 .child(Icon::new(IconName::ChevronRight).size(ICON)),
         )

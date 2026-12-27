@@ -12,6 +12,7 @@ use pi_code_client::api::Api;
 use crate::commands::{self, Command};
 use crate::conversation::{Conversation, Question};
 use crate::notifier::Notifier;
+use crate::palettes;
 use crate::place::Place;
 use crate::preferences::{Preferences, ThemeChanged, ThemeChoice};
 use crate::review::OpenFailed;
@@ -67,6 +68,7 @@ pub fn init(cx: &mut App) {
 /// Shows the theme that is chosen, and the next one when that or macOS changes.
 fn follow_theme(preferences: &Entity<Preferences>, window: &mut Window, cx: &mut App) {
     fn show(preferences: &Entity<Preferences>, window: &mut Window, cx: &mut App) {
+        palettes::show(preferences.read(cx).palette(), cx);
         match preferences.read(cx).theme() {
             ThemeChoice::System => Theme::sync_system_appearance(Some(window), cx),
             ThemeChoice::Light => Theme::change(ThemeMode::Light, Some(window), cx),

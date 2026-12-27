@@ -1,6 +1,6 @@
 //! Compares with what the TypeScript code makes of the same: every state its reducers reach
 //! (`oracle/generate.ts`), the references in texts (`oracle/refs.ts`), the lists of conversations
-//! (`oracle/overview.ts`), and the trees of sessions (`oracle/tree.ts`).
+//! (`oracle/overview.ts`), the trees of sessions (`oracle/tree.ts`), and the palettes (`oracle/palettes.ts`).
 
 use std::collections::HashMap;
 use std::process::Command;
@@ -354,6 +354,13 @@ fn matches_the_typescript_lists_of_conversations() {
             assert_eq!(&actual[part], expected, "{part} of #{ix}");
         }
     }
+}
+
+#[test]
+fn the_palettes_are_those_of_the_web_client() {
+    let palettes: Value = serde_json::from_str(include_str!("../src/palettes.json")).unwrap();
+    let is_same = palettes == run::<Value>("oracle/palettes.ts");
+    assert!(is_same, "the web client's changed: node oracle/palettes.ts > src/palettes.json");
 }
 
 #[derive(Deserialize)]
