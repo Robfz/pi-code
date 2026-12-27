@@ -141,11 +141,15 @@ impl Drawn {
     /// The view, in the size and the colour of the text around it.
     fn layout(&self, window: &Window, cx: &App) -> TextView {
         let text = window.text_style();
+        let size = text.font_size.to_pixels(window.rem_size());
         TextView::new(&self.state)
-            .style(style(text.font_size.to_pixels(window.rem_size()), text.color, cx))
+            .style(style(size, text.color, cx))
             .markdown_extensions(inline::extensions(&self.references, self.parse))
             .shared_code_block_highlighter(self.highlighter.borrow().clone())
             .code_block_actions(|block, _, _| code::Header::new(block))
+            // The room below a table: with a margin there, the kit covers its corners too low. It puts 4px
+            // above the actions.
+            .table_actions(move |_, _, _| div().h((room(size) - px(4.)).max(px(0.))))
             // `inline.rs` draws images. One that it doesn't get isn't fetched.
             .image_source(|_| {
                 ImageSource::from(|_: &mut Window, _: &mut App| {
@@ -254,10 +258,16 @@ fn style(size: Pixels, color: Hsla, cx: &App) -> TextViewStyle {
     })
 }
 
+/// Above and below a block with a frame, beside the gap between blocks: in a list, the kit leaves none.
+fn room(size: Pixels) -> Pixels {
+    size * 0.4
+}
+
 fn make_style(size: Pixels, color: Hsla, look: &Look, cx: &App) -> TextViewStyle {
     let refine = StyleRefinement::default;
+    let room = room(size);
     let mut code_block = look
-        .mono(refine())
+        .mono(refine().my(room))
         .rounded(px(12.))
         .border_0()
         .bg(look.card)
@@ -266,7 +276,7 @@ fn make_style(size: Pixels, color: Hsla, look: &Look, cx: &App) -> TextViewStyle
         .px(INSET)
         .whitespace_nowrap();
     code_block.overflow.x = Some(Overflow::Scroll);
-    let mut table = refine().rounded(px(8.)).bg(transparent_black()).text_size(size);
+    let mut table = refine().mt(room).rounded(px(8.)).bg(transparent_black()).text_size(size);
     table.overflow.x = Some(Overflow::Scroll);
     TextViewStyle::default()
         .with_foreground(color)
@@ -290,6 +300,7 @@ fn make_style(size: Pixels, color: Hsla, look: &Look, cx: &App) -> TextViewStyle
         .with_list_style(refine().text_color(look.faint))
         .with_blockquote_style(
             refine()
+                .my(room)
                 .border_l_4()
                 .border_color(look.muted.opacity(0.3))
                 .pl_4()
