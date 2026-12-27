@@ -476,18 +476,18 @@ fn time_passes_only_for_what_is_in_sight(cx: &mut TestAppContext) {
     let ticks = |live: &mut Live| {
         let before = TICKS.get();
         for _ in 0..5 {
-            live.cx.executor().advance_clock(Duration::from_secs(1));
+            live.cx.executor().advance_clock(Duration::from_millis(334));
             live.cx.run_until_parked();
         }
         TICKS.get() - before
     };
     assert!(shows(live.cx, "Working"));
-    // The test's clock isn't the one the seconds are read from.
-    assert!(ticks(&mut live) >= 5, "every second");
+    // The test's clock isn't the one the dots are lit by.
+    assert!(ticks(&mut live) >= 5, "with every dot");
 
     live.cx.update(|window, cx| scroll(window, cx, 900.));
     live.settle();
-    // The last second it waited for passes.
+    // The last dot it waited for is lit.
     ticks(&mut live);
     assert_eq!(ticks(&mut live), 0, "the status is out of sight");
 
@@ -495,4 +495,44 @@ fn time_passes_only_for_what_is_in_sight(cx: &mut TestAppContext) {
     live.list().scroll_to_end();
     live.settle();
     assert_eq!(ticks(&mut live), 0, "nothing runs");
+}
+
+#[gpui::test]
+fn what_the_agent_does_changes_in_place(cx: &mut TestAppContext) {
+    /// Where the line that says it is, and the last message or step above.
+    fn places(live: &mut Live) -> (f32, f32) {
+        live.settle();
+        let last = live.list().item_count() - 1;
+        let gap = live.conversation(|conversation| conversation.row(last).unwrap().gap);
+        let mut place = |ix: usize| live.list().bounds_for_item(ix).expect("the row is in sight");
+        let (above, line) = (place(last - 1), place(last));
+        assert_eq!(line.size.height - gap, px(36.), "a single line");
+        (f32::from(line.top() + gap), f32::from(above.bottom()))
+    }
+    let update = |event: Value| json!({ "type": "message_update", "assistantMessageEvent": event });
+    let mut live = Live::start(&[user("Go")], cx);
+    live.pi(json!({ "type": "agent_start" }));
+    for (timestamp, id) in [(6000, "a"), (7000, "b")] {
+        assert_eq!(live.shown().last().unwrap(), "status");
+        let working = places(&mut live);
+
+        let message = json!({ "role": "assistant", "timestamp": timestamp });
+        live.pi(json!({ "type": "message_start", "message": message }));
+        live.pi(update(json!({ "type": "thinking_start", "contentIndex": 0 })));
+        assert_eq!(live.shown().last().unwrap(), "thinking");
+        assert_eq!(places(&mut live), working, "Thinking");
+        live.pi(update(json!({ "type": "thinking_delta", "contentIndex": 0, "delta": "Hm.\nSo" })));
+        assert_eq!(places(&mut live), working, "Thinking, with a thought");
+
+        live.pi(json!({ "type": "message_end", "message": message }));
+        let thought = json!({ "type": "thinking", "thinking": "Hm.\nSo" });
+        live.commit(answer(timestamp, json!([thought])));
+        assert_eq!(live.shown().last().unwrap(), "status");
+        let working = places(&mut live);
+        live.commit(answer(timestamp + 1, json!([call(id, "bash", json!({ "command": "ls" }))])));
+        live.run_tool(id, "bash");
+        assert_eq!(live.shown().last().unwrap(), id);
+        assert_eq!(places(&mut live), working, "Running");
+        live.commit(result(id, "bash", "ok"));
+    }
 }

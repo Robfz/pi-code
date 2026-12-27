@@ -1,4 +1,4 @@
-//! What the model thought: a line that opens to the text, and its latest line while it goes on.
+//! What the model thought: a line that opens to the text, and has the latest of it while it goes on.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::v_flex;
@@ -9,7 +9,7 @@ use super::RowContext;
 use crate::format;
 use crate::views::StepLine;
 use crate::views::lines::Lines;
-use crate::views::look::{INSET, LABEL_COLUMN, Look, STEP, STEP_LINE};
+use crate::views::look::{LABEL_COLUMN, Look, STEP, STEP_LINE};
 
 pub fn render(row: &RowContext, thinking: &Thinking, cx: &mut App) -> AnyElement {
     let look = Look::of(cx);
@@ -23,7 +23,12 @@ pub fn render(row: &RowContext, thinking: &Thinking, cx: &mut App) -> AnyElement
         return line.into_any_element();
     }
     let line = if thinking.live {
-        row.working(line("Thinking".into()), cx).child(verb("Thinking", look.foreground))
+        // Beside the verb: a line of its own would come and go with each thought, and move the dots.
+        let latest = thinking.text.lines().rev().map(str::trim).find(|line| !line.is_empty());
+        let latest = latest.filter(|_| !row.is_open()).map(str::to_owned);
+        row.working(line("Thinking".into()), cx)
+            .child(verb("Thinking", look.foreground))
+            .children(latest.map(|latest| div().min_w_0().truncate().text_color(look.faint).child(latest)))
     } else {
         let recorded = || row.store.read(cx).session()?.live.thinking_ms.get(row.key.as_str()).copied();
         let duration =
@@ -34,17 +39,12 @@ pub fn render(row: &RowContext, thinking: &Thinking, cx: &mut App) -> AnyElement
             .child(verb("Thought", look.subtle))
             .children(duration)
     };
-    let under = div().pl(LABEL_COLUMN).text_size(STEP).line_height(STEP_LINE);
-    let under = if row.is_open() {
+    let under = row.is_open().then(|| {
         let text = row
             .body
             .keep_grown("text", cx, |before, _| Lines::grown(before, thinking.text.trim().to_owned()));
-        Some(under.pr_10().pb_2().text_color(look.muted).child(text.view(row.body.id("text"))))
-    } else {
-        let latest = thinking.text.lines().rev().map(str::trim).find(|line| !line.is_empty());
-        let latest = latest.filter(|_| thinking.live).map(|line| line.to_owned());
-        latest
-            .map(|latest| under.mt(px(-8.)).mb_1().pr(INSET).truncate().text_color(look.faint).child(latest))
-    };
+        let under = div().pl(LABEL_COLUMN).pr_10().pb_2().text_size(STEP).line_height(STEP_LINE);
+        under.text_color(look.muted).child(text.view(row.body.id("text")))
+    });
     v_flex().w_full().child(row.line(line)).children(under).into_any_element()
 }

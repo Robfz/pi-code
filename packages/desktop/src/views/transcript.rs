@@ -21,7 +21,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::*;
 use pi_code_client::turns::{Step, StepKind, entry_view};
 
-use super::clock::next_second;
+use super::clock::next_dot;
 use super::column;
 use super::look::LEAD;
 use super::markdown::{MarkdownView, References};
@@ -50,7 +50,7 @@ struct RowContext {
     open: Option<bool>,
     store: Entity<Store>,
     body: Body,
-    /// Whether the row changes every second.
+    /// Whether the row shows something going on, and has to be drawn again as time passes.
     ticks: Cell<bool>,
 }
 
@@ -226,7 +226,7 @@ impl Transcript {
         if context.ticks.get() && self.tick.is_none() {
             #[cfg(test)]
             super::renders::count(&super::renders::TICKS);
-            self.tick = Some(next_second(context.body.working_since(cx), cx));
+            self.tick = Some(next_dot(context.body.working_since(cx), cx));
         }
         column(if row.indented { div().pl(LEAD).child(content).into_any_element() } else { content })
             .pt(row.gap)

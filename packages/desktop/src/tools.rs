@@ -202,7 +202,7 @@ pub trait PartView {
         None
     }
 
-    /// Whether it shows something going on, and has to be drawn every second.
+    /// Whether it shows something going on, and has to be drawn again as time passes.
     fn ticks(&self) -> bool {
         false
     }

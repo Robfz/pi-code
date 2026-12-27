@@ -8,7 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pi_code_client::overview::{Status, base_name, project_path};
 
-use super::clock::next_second;
+use super::clock::next_dot;
 use super::look::Look;
 use super::panels::main_width;
 use super::session_menu::session_menu;
@@ -188,7 +188,7 @@ impl Render for Header {
         let margin = ((main_width(window, cx) - COLUMN) / 2.).max(px(0.));
         let bar = bar.pl(margin + px(24.)).pr_4().gap_3().child(details).child(controls);
         let since = (shown.status == Status::Working).then_some(shown.since);
-        self.tick = since.map(|since| next_second(since, cx));
+        self.tick = since.map(|since| next_dot(since, cx));
         bar
     }
 }

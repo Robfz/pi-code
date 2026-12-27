@@ -47,6 +47,7 @@ pub struct Row {
     pub open: Option<bool>,
     /// The space above it.
     pub gap: Pixels,
+    shape: Shape,
     /// In an open exploration group.
     pub indented: bool,
     /// Changes whenever the row may have another height.
@@ -284,11 +285,9 @@ impl Projection<'_> {
                 if !thinking.redacted {
                     row = row.open((self.is_open)(&step.key, false));
                 }
-                let has_preview = thinking.live && !thinking.text.trim().is_empty();
-                row.version = match row.open {
-                    Some(true) => hash(thinking.text.len()),
-                    _ => hash(has_preview),
-                };
+                if row.open == Some(true) {
+                    row.version = hash(thinking.text.len());
+                }
                 Shape::Line
             }
             StepKind::Tool(_) => {
@@ -329,9 +328,10 @@ impl Projection<'_> {
         }
     }
 
-    /// What follows the turns: `!` commands in flight, what the agent is doing, and why it stopped.
-    pub fn end(&self, is_first: bool) -> Vec<Row> {
-        let mut rows = Rows { last: (!is_first).then_some(Shape::Block), ..Default::default() };
+    /// What follows the turns, whose last row is `before`: `!` commands in flight, what the agent is doing,
+    /// and why it stopped.
+    pub fn end(&self, before: Option<&Row>) -> Vec<Row> {
+        let mut rows = Rows { last: before.map(|row| row.shape), ..Default::default() };
         for (id, run) in &self.live.bash {
             let done = |key: &str| run.done.as_ref()?.get(key);
             let flag = |key: &str| done(key).and_then(Value::as_bool).unwrap_or(false);
@@ -352,7 +352,7 @@ impl Projection<'_> {
             rows.push(row.version(version), Shape::Block);
         }
         if self.turns.activity(self.live).is_some_and(|activity| !activity.shown_by_row) {
-            rows.push(Row::new("live-status", RowKind::LiveStatus), Shape::Block);
+            rows.push(Row::new("live-status", RowKind::LiveStatus), Shape::Line);
         }
         if let Some(error) = self.run_error() {
             let version = hash(&error);
@@ -409,7 +409,8 @@ pub fn message_text_key(message: &SharedString) -> SharedString {
 
 impl Row {
     fn new(key: impl Into<SharedString>, kind: RowKind) -> Self {
-        Self { key: key.into(), kind, open: None, gap: px(0.), indented: false, version: 0 }
+        let (gap, shape) = (px(0.), Shape::Block);
+        Self { key: key.into(), kind, open: None, gap, shape, indented: false, version: 0 }
     }
 
     fn open(mut self, is_open: bool) -> Self {
@@ -440,6 +441,7 @@ struct Rows {
 impl Rows {
     fn push(&mut self, mut row: Row, shape: Shape) {
         row.gap = gap(self.last, shape);
+        row.shape = shape;
         row.version = hash((row.version, row.open, f32::from(row.gap).to_bits(), row.indented));
         self.last = Some(shape);
         self.rows.push(row);
