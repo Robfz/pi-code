@@ -103,7 +103,7 @@ fn lines_shown_over_what_is_read_leave_it_in_place(cx: &mut TestAppContext) {
     go_to(cx, NAME);
     // The strip over the hunk is the first thing in sight under the header.
     let strip = place_of(cx, ABOVE).top();
-    scroll_pane(cx, f32::from(strip) - 60. - 36. - 2.);
+    scroll_pane(cx, f32::from(strip - HEADER_HEIGHT) - 36. - 2.);
     let place = number(cx, PARSER, Side::New, 187);
     proxy.hold(Some("/files/content"));
     // Pressed again before the file is there, it is one press.

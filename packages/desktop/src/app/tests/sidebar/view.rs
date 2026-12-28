@@ -549,7 +549,10 @@ fn the_keyboard_gets_to_every_conversation(cx: &mut TestAppContext) {
         while reached.last().is_none_or(|label| label != end) {
             press(cx, key);
             let Some((label, bounds)) = focused(cx) else { continue };
-            assert!(bounds.top() >= px(60.) && bounds.bottom() <= px(700. - 68.), "{label}: {bounds:?}");
+            assert!(
+                bounds.top() >= HEADER_HEIGHT && bounds.bottom() <= px(700. - 68.),
+                "{label}: {bounds:?}"
+            );
             reached.push(label);
             assert!(reached.len() < 100, "{reached:?}");
         }

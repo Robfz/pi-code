@@ -377,7 +377,7 @@ fn a_diff_that_cannot_be_read_again_stays_as_it_was(cx: &mut TestAppContext) {
     // sight.
     scroll_pane(cx, -1e6);
     let first = "Go to Modified assets/logo.png";
-    let above = f32::from(place_of(cx, first).top()) - 60.;
+    let above = f32::from(place_of(cx, first).top() - HEADER_HEIGHT);
     scroll_pane(cx, above);
     let top = place_of(cx, first).top();
     for fails in [true, false] {

@@ -14,11 +14,11 @@ fn edit(harness: &Harness, path: &str, change: impl Fn(&str) -> String) {
 
 /// How far below the header of the pane something is.
 fn y(place: Point<Pixels>) -> f32 {
-    f32::from(place.y) - 60.
+    f32::from(place.y - HEADER_HEIGHT)
 }
 
 fn header_y(cx: &mut VisualTestContext, label: &str) -> f32 {
-    f32::from(place_of(cx, label).top()) - 60.
+    f32::from(place_of(cx, label).top() - HEADER_HEIGHT)
 }
 
 #[gpui::test]

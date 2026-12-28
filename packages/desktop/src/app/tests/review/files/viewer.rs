@@ -71,7 +71,7 @@ fn the_lines_opened_are_marked_in_the_middle(cx: &mut TestAppContext) {
     open_lines(&store, cx, WORDS, (1600, 1603));
     assert_eq!(marked(cx, WORDS_VIEW), lines(1600, 1603));
     // The view is under the header of the pane and that of the file.
-    let expected = (96. + 800.) / 2.;
+    let expected = (f32::from(HEADER_HEIGHT) + 36. + 800.) / 2.;
     assert!((middle(cx, 1600, 1603) - expected).abs() <= 1.);
 
     // The same lines are gone back to.

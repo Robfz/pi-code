@@ -16,6 +16,7 @@ use gpui_kit::{App, Pixels, Point, ScrollDelta, ScrollEvent, Window, point, px, 
 use super::transcript::draw;
 use super::*;
 use crate::review::Tab;
+use crate::views::HEADER_HEIGHT;
 use crate::views::lines::Side;
 use crate::views::lines::testing;
 use crate::views::renders::READING;
