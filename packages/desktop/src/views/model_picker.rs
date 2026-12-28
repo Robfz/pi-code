@@ -120,7 +120,7 @@ impl Render for ModelPicker {
                     .min_w_0()
                     .gap_1p5()
                     .text_xs()
-                    .child(Icon::new(IconName::Sparkles).xsmall().text_color(muted))
+                    .child(Icon::new(IconName::Brain).xsmall().text_color(muted))
                     .child(div().min_w_0().truncate().child(name))
                     .children(level.map(|level| h_flex().flex_none().gap_1p5().child("·").child(level)))
                     .child(Icon::new(IconName::ChevronDown).xsmall().text_color(muted)),
