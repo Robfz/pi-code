@@ -10,7 +10,7 @@ use gpui_kit::*;
 use super::HEADER_HEIGHT;
 
 /// Where the window's buttons are, in the middle of the row's height.
-const BUTTONS: Point<Pixels> = Point { x: px(12.), y: px(23.) };
+const BUTTONS: Point<Pixels> = Point { x: px(12.), y: px(19.) };
 /// Where they end, with some room after them.
 const BUTTONS_END: Pixels = px(84.);
 

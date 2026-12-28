@@ -111,12 +111,12 @@ fn the_header_says_what_the_pull_request_is_and_stays_above_its_files(cx: &mut T
     let places = parts.map(|part| place_of(cx, part));
     for (part, place) in parts.iter().zip(&places) {
         assert!(place.left() >= pane.left() && place.right() <= pane.right(), "{part}: {place:?}");
-        assert!(place.size.width > px(10.) && place.bottom() <= px(96.), "{part}: {place:?}");
+        assert!(place.size.width > px(10.) && place.bottom() <= HEADER_HEIGHT + px(36.), "{part}: {place:?}");
     }
     assert!(places[0].right() + px(20.) < places[1].left(), "some of the title shows");
     scroll_pane(cx, 600.);
     assert_eq!(parts.map(|part| place_of(cx, part)), places);
-    assert_eq!(top(cx, CACHE), px(96.), "its files are under it");
+    assert_eq!(top(cx, CACHE), HEADER_HEIGHT + px(36.), "its files are under it");
 
     for part in ["#7 on GitHub", "Open on GitHub"] {
         click_label(cx, part);

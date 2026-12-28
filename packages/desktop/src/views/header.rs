@@ -18,7 +18,7 @@ use crate::store::{OverviewChanged, Store};
 use crate::tools::plural;
 use crate::visible::visible;
 
-pub const HEADER_HEIGHT: Pixels = px(60.);
+pub const HEADER_HEIGHT: Pixels = px(52.);
 /// The Review button.
 const CHIP: Pixels = px(32.);
 
