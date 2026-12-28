@@ -1,7 +1,7 @@
 import type { RpcSessionState, ThinkingLevel } from "@pi-code/protocol";
 import { useQuery } from "@tanstack/react-query";
 import { Command as CommandPrimitive } from "cmdk";
-import { ChevronDownIcon, LoaderIcon, SearchIcon, SparklesIcon } from "lucide-react";
+import { BrainIcon, ChevronDownIcon, LoaderIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 import { DotSep } from "@/components/dot-sep";
 import {
@@ -152,7 +152,7 @@ export function ModelPicker() {
       onClick={desktop ? undefined : () => openSheet("model")}
       className="relative inline-flex h-(--chip-h) min-w-0 items-center gap-2 rounded-full bg-chip px-3 text-meta whitespace-nowrap text-subtle-foreground outline-none transition-colors duration-(--t-fast) after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-expanded:bg-accent aria-expanded:text-foreground [&_svg]:size-(--ic-meta) [&_svg]:shrink-0 [&_svg]:text-muted-foreground"
     >
-      {desktop ? <SparklesIcon aria-hidden /> : <ContextRing percent={percent} />}
+      {desktop ? <BrainIcon aria-hidden /> : <ContextRing percent={percent} />}
       <span className="min-w-0 truncate">{label.name}</span>
       {label.level && (
         <>
