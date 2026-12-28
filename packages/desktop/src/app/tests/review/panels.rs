@@ -369,3 +369,37 @@ fn the_refresh_button_is_off_only_for_what_it_asked_for(cx: &mut TestAppContext)
     settle(cx);
     assert!(!is_off(cx));
 }
+
+#[gpui::test]
+fn its_keys_open_and_close_the_pane(cx: &mut TestAppContext) {
+    let harness = Harness::start(&["review"]);
+    let id = harness.conversations[0].id();
+    harness.wait_for(id, |s| s.git_status.status().is_some());
+    let (store, cx) = open_window(&harness, cx);
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    press(cx, "cmd-r");
+    select(&store, cx, id);
+    draw(cx);
+    assert!(!shows(cx, "Close pane"), "there was no conversation to review");
+
+    // The focus stays in the composer.
+    press(cx, "cmd-r");
+    settle(cx);
+    type_text(cx, "a");
+    press(cx, "cmd-k r");
+    assert!(!shows(cx, "Close pane"));
+    type_text(cx, "b");
+    assert_eq!(draft_text(&store, cx), "ab");
+
+    // From the pane it goes back there.
+    press(cx, "cmd-r");
+    settle(cx);
+    click_label(cx, "Files");
+    settle(cx);
+    type_text(cx, "util");
+    assert_eq!(draft_text(&store, cx), "ab");
+    press(cx, "cmd-r");
+    assert!(!shows(cx, "Close pane"));
+    type_text(cx, "c");
+    assert_eq!(draft_text(&store, cx), "abc");
+}

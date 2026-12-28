@@ -48,6 +48,13 @@ impl Store {
         }
     }
 
+    /// Opens the pane of the open conversation, or closes it.
+    pub fn toggle_review(&mut self, cx: &mut Context<Self>) {
+        if let Some(agent) = self.session().map(|session| session.agent.id.clone()) {
+            self.review.update(cx, |review, cx| review.toggle_pane(&agent, cx));
+        }
+    }
+
     /// Shows the pull request in the pane of the open conversation. One that isn't open there is opened
     /// meanwhile; if it can't be, its tab goes and `OpenFailed` says why.
     pub fn open_pr(&mut self, number: u32, cx: &mut Context<Self>) {

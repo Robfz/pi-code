@@ -195,6 +195,7 @@ fn second(key: char) -> Option<Command> {
         'c' => Command::NewConversation,
         '[' => Command::PreviousConversation,
         ']' => Command::NextConversation,
+        'r' => Command::ToggleReview,
         'b' => Command::ToggleSidebar,
         's' => Command::Settings,
         'h' => Command::KeyboardShortcuts,
@@ -206,6 +207,7 @@ fn second(key: char) -> Option<Command> {
 fn direct(key: char) -> Option<Command> {
     match key {
         'p' => Some(Command::SearchOrJump),
+        'r' => Some(Command::ToggleReview),
         'b' => Some(Command::ToggleSidebar),
         _ => position(key),
     }

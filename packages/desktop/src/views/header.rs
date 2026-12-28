@@ -14,6 +14,7 @@ use super::look::Look;
 use super::panels::main_width;
 use super::session_menu::session_menu;
 use super::step_line::working_dots;
+use crate::commands::{self, Command};
 use crate::store::{OverviewChanged, Store};
 use crate::tools::plural;
 use crate::visible::visible;
@@ -155,11 +156,7 @@ impl Header {
                 div().text_color(color).font_weight(FontWeight::SEMIBOLD).child(count.to_string())
             }))
             .when(count.is_none() && shown.dirty, |chip| chip.child(dot()))
-            .on_click(cx.listener(|this, _, _, cx| {
-                let store = this.store.read(cx);
-                let Some(agent) = store.open_agent().map(|agent| agent.id.clone()) else { return };
-                store.review.clone().update(cx, |review, cx| review.toggle_pane(&agent, cx));
-            }))
+            .on_click(|_, window, cx| commands::run(Command::ToggleReview, window, cx))
     }
 }
 

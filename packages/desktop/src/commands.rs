@@ -17,6 +17,7 @@ pub enum Command {
     GoToConversation(u8),
     /// To the search of the Files tab, in the open conversation.
     OpenFile,
+    ToggleReview,
     ToggleSidebar,
     Settings,
     KeyboardShortcuts,
@@ -77,7 +78,7 @@ const fn listing(
     Listing { command, title, section, after_leader, direct }
 }
 
-pub static COMMANDS: [Listing; 9] = {
+pub static COMMANDS: [Listing; 10] = {
     use Command::*;
     use Section::*;
     [
@@ -88,6 +89,7 @@ pub static COMMANDS: [Listing; 9] = {
         listing(GoToConversation(1), "Go to conversation 1–9", Conversations, Some("1–9"), Some("⌘1–9")),
         listing(OpenFile, "Open file", View, None, None),
         listing(ToggleSidebar, "Toggle sidebar", View, Some("B"), Some("⌘B")),
+        listing(ToggleReview, "Toggle review", View, Some("R"), Some("⌘R")),
         listing(Settings, "Settings", View, Some("S"), Some("⌘,")),
         listing(KeyboardShortcuts, "Keyboard shortcuts", Help, Some("H"), None),
     ]
@@ -115,7 +117,7 @@ pub fn is_available(command: Command, cx: &App) -> bool {
             Command::PreviousConversation => neighbour(store, false).is_some(),
             Command::NextConversation => neighbour(store, true).is_some(),
             Command::GoToConversation(position) => at_position(store, position).is_some(),
-            Command::OpenFile => store.session().is_some(),
+            Command::OpenFile | Command::ToggleReview => store.session().is_some(),
             Command::SearchOrJump
             | Command::NewConversation
             | Command::ToggleSidebar
@@ -131,6 +133,7 @@ pub fn run(command: Command, window: &mut Window, cx: &mut App) {
         Command::SearchOrJump => return palette::toggle(&store, window, cx),
         Command::NewConversation => return ProjectPicker::open(store, window, cx),
         Command::OpenFile => return store.update(cx, |store, cx| store.search_files(cx)),
+        Command::ToggleReview => return store.update(cx, |store, cx| store.toggle_review(cx)),
         Command::ToggleSidebar => return store.update(cx, |store, cx| store.toggle_sidebar(cx)),
         Command::Settings => return settings::toggle(&store, window, cx),
         Command::KeyboardShortcuts => return shortcuts_help::toggle(window, cx),
