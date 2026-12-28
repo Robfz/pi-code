@@ -20,29 +20,10 @@ thread_local! {
     pub static AHEAD: std::cell::Cell<f64> = const { std::cell::Cell::new(0.) };
 }
 
-/// How long each of the working dots is lit, in ms: a third of a second, so that times in seconds drawn
-/// with them are on time too.
-const DOT: f64 = 1000. / 3.;
-
-/// Which of the three working dots is lit, of a run that started `at`.
-pub fn lit_dot(at: f64) -> usize {
-    ((now_ms() - at).max(0.) / DOT) as usize % 3
-}
-
-/// Renders the view again when the next of the working dots is lit. A view keeps the task of its latest
-/// render.
-pub fn next_dot<V: 'static>(at: f64, cx: &mut Context<V>) -> Task<()> {
-    next(at, DOT, cx)
-}
-
 /// Renders the view again when the time from or to `at` passes its next whole second. A view keeps
 /// the task of its latest render.
 pub fn next_second<V: 'static>(at: f64, cx: &mut Context<V>) -> Task<()> {
-    next(at, 1000., cx)
-}
-
-fn next<V: 'static>(at: f64, period: f64, cx: &mut Context<V>) -> Task<()> {
-    let wait = Duration::from_secs_f64((period - (now_ms() - at).rem_euclid(period)) / 1000.);
+    let wait = Duration::from_secs_f64((1000. - (now_ms() - at).rem_euclid(1000.)) / 1000.);
     cx.spawn(async move |view, cx| {
         cx.background_executor().timer(wait).await;
         let _ = view.update(cx, |_, cx| cx.notify());

@@ -7,7 +7,7 @@ use gpui_kit::component::{Icon, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::clock::lit_dot;
+use super::clock::now_ms;
 use super::look::{ICON, INSET, LEAD_GAP, Look, META, ROW, STEP, STEP_LINE};
 
 type ClickHandler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -59,7 +59,7 @@ impl StepLine {
         self
     }
 
-    /// The working dots instead of an icon. The view has to tick (`next_dot`).
+    /// The working dots instead of an icon. The view has to be drawn every second (`next_second`).
     pub fn working(mut self, since: f64) -> Self {
         self.lead = Lead::Dots(since);
         self
@@ -148,13 +148,13 @@ pub fn hoverable<E: InteractiveElement + Styled>(line: E, cx: &App) -> E {
     line.rounded(px(12.)).cursor_pointer().hover(move |line| line.bg(hover))
 }
 
-/// Three dots lit in turn, each for a third of a second, since `at`: a continuous animation would redraw
-/// the window at the display's rate for as long as the agent works. The view showing them ticks (`next_dot`).
+/// Three dots lit in turn, one a second since `at`: a continuous animation would redraw the window
+/// at the display's rate for as long as the agent works. The view showing them ticks (`next_second`).
 pub fn working_dots(at: f64, cx: &App) -> Div {
-    let lit = lit_dot(at);
+    let second = ((now_ms() - at) / 1000.).max(0.) as u64;
     let color = Look::of(cx).accent;
     h_flex().flex_none().gap_0p5().children((0..3).map(|dot| {
-        let opacity = if dot == lit { 1. } else { 0.4 };
+        let opacity = if second % 3 == dot { 1. } else { 0.4 };
         div().size_1().rounded_full().bg(color.opacity(opacity))
     }))
 }
