@@ -476,18 +476,18 @@ fn time_passes_only_for_what_is_in_sight(cx: &mut TestAppContext) {
     let ticks = |live: &mut Live| {
         let before = TICKS.get();
         for _ in 0..5 {
-            live.cx.executor().advance_clock(Duration::from_millis(334));
+            live.cx.executor().advance_clock(Duration::from_secs(1));
             live.cx.run_until_parked();
         }
         TICKS.get() - before
     };
     assert!(shows(live.cx, "Working"));
-    // The test's clock isn't the one the dots are lit by.
-    assert!(ticks(&mut live) >= 5, "with every dot");
+    // The test's clock isn't the one the seconds are read from.
+    assert!(ticks(&mut live) >= 5, "every second");
 
     live.cx.update(|window, cx| scroll(window, cx, 900.));
     live.settle();
-    // The last dot it waited for is lit.
+    // The last second it waited for passes.
     ticks(&mut live);
     assert_eq!(ticks(&mut live), 0, "the status is out of sight");
 
