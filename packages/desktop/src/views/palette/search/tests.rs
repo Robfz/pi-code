@@ -139,6 +139,7 @@ fn commands_go_by_their_title() {
         "Next conversation",
         "Open file",
         "Toggle sidebar",
+        "Toggle review",
         "Settings",
         "Keyboard shortcuts",
     ];

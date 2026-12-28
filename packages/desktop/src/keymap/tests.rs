@@ -33,13 +33,14 @@ fn notice(key: &str, reason: Reason) -> Reaction {
     Reaction::Notice(Notice { key: key.to_owned().into(), reason })
 }
 
-const SECOND: [(&str, Command); 9] = [
+const SECOND: [(&str, Command); 10] = [
     ("p", Command::SearchOrJump),
     ("c", Command::NewConversation),
     ("[", Command::PreviousConversation),
     ("]", Command::NextConversation),
     ("1", Command::GoToConversation(1)),
     ("9", Command::GoToConversation(9)),
+    ("r", Command::ToggleReview),
     ("b", Command::ToggleSidebar),
     ("s", Command::Settings),
     ("h", Command::KeyboardShortcuts),
@@ -62,6 +63,7 @@ fn some_keys_run_directly_with_command_alone() {
     let mut leader = Leader::default();
     let mut direct = |keys: &'static str| react(&mut leader, keys, Overlay::None);
     assert_eq!(direct("cmd-p"), Reaction::Run(Command::SearchOrJump));
+    assert_eq!(direct("cmd-r"), Reaction::Run(Command::ToggleReview));
     assert_eq!(direct("cmd-b"), Reaction::Run(Command::ToggleSidebar));
     assert_eq!(direct("cmd-3"), Reaction::Run(Command::GoToConversation(3)));
     for keys in ["p", "b", "3", "cmd-0", "cmd-c", "cmd-h", "cmd-[", "cmd-]", "cmd-shift-p", "cmd-alt-b"] {
