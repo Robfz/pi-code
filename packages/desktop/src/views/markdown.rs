@@ -328,11 +328,23 @@ mod tests {
     const TEXT: &str = "# Title\n\nSee @src/a.ts:3\nand [the docs][1].\n\n- one\n- #12\n\n```ts\nconst a = 1;\n```\n\n\
         | a | b |\n|---|---|\n| 1 | @b.ts:4 |\n\nAt the end @c.ts:7\n\n[1]: https://a.example";
 
-    struct Shown(MarkdownView);
+    type Make = Box<dyn FnOnce(&mut Window, &mut gpui_kit::App) -> MarkdownView>;
+
+    /// The view is made in the first frame, as it is laid out.
+    struct Shown(Option<MarkdownView>, Option<Make>);
+
+    impl Shown {
+        fn view(&mut self) -> &mut MarkdownView {
+            self.0.as_mut().unwrap()
+        }
+    }
 
     impl Render for Shown {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-            self.0.drawn.layout(window, cx)
+            if let Some(make) = self.1.take() {
+                self.0 = Some(make(window, cx));
+            }
+            self.view().drawn.layout(window, cx)
         }
     }
 
@@ -343,7 +355,9 @@ mod tests {
     ) -> (Entity<Shown>, &'a mut VisualTestContext) {
         let text = text.to_owned().into();
         let references = References::Chips { store: WeakEntity::new_invalid(), repo: None };
-        cx.add_window_view(|window, cx| Shown(MarkdownView::new(&text, streams, references, window, cx)))
+        let make: Make =
+            Box::new(move |window, cx| MarkdownView::new(&text, streams, references, window, cx));
+        cx.add_window_view(|_, _| Shown(None, Some(make)))
     }
 
     /// What is shown of it, once drawn.
@@ -352,13 +366,13 @@ mod tests {
             shown.update(cx, |_, cx| cx.notify());
             cx.run_until_parked();
         }
-        let state = shown.read_with(cx, |shown, _| shown.0.state().clone());
+        let state = shown.read_with(cx, |shown, _| shown.0.as_ref().unwrap().state().clone());
         state.read_with(cx, |state, _| state.rendered_text().as_str().to_owned())
     }
 
     fn update(shown: &Entity<Shown>, text: &str, streams: bool, cx: &mut VisualTestContext) {
         let text = SharedString::from(text.to_owned());
-        shown.update(cx, |shown, cx| shown.0.update(&text, streams, cx));
+        shown.update(cx, |shown, cx| shown.view().update(&text, streams, cx));
         cx.run_until_parked();
     }
 
@@ -403,13 +417,13 @@ mod tests {
         let colors = |cx: &mut VisualTestContext| {
             shown.read_with(cx, |shown, _| {
                 let block = CodeBlock::from_code("const a = 1;", Some("ts"));
-                shown.0.drawn.highlighter.borrow()(&block).len()
+                shown.0.as_ref().unwrap().drawn.highlighter.borrow()(&block).len()
             })
         };
         // What the first frame asks for isn't found on the thread that draws.
         cx.update(|window, cx| {
             let text = "```ts\nconst a = 1;\n```".into();
-            shown.update(cx, |shown, cx| shown.0.update(&text, false, cx));
+            shown.update(cx, |shown, cx| shown.view().update(&text, false, cx));
             window.refresh();
             drop(window.draw(cx));
         });

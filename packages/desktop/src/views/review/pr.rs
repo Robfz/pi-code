@@ -192,7 +192,8 @@ impl PrTab {
 
 impl TabView for PrTab {
     fn reload(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.read_description(window, cx);
+        // The description is read as the tab is drawn.
+        cx.notify();
         self.read_diff(window, cx);
     }
 
@@ -226,7 +227,9 @@ impl TabView for PrTab {
 }
 
 impl Render for PrTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Its Markdown can only be laid out while drawing.
+        self.read_description(window, cx);
         let refresh = cx.listener(|this, _, window, cx| this.refresh(window, cx));
         let header = self.pr(cx).map(|pr| header(pr, self.is_busy(), refresh, cx));
         v_flex()

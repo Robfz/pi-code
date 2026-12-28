@@ -109,7 +109,7 @@ impl<'a> Tags<'a> {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{TestAppContext, WeakEntity};
+    use gpui_kit::{AvailableSpace, Point, TestAppContext, WeakEntity};
 
     use super::super::blocks::tests::parse;
     use super::super::{MarkdownView, References};
@@ -187,8 +187,12 @@ mod tests {
             cx.update(crate::app::init);
             let cx = cx.add_empty_window();
             let references = References::Chips { store: WeakEntity::new_invalid(), repo: None };
-            let mut view =
-                cx.update(|window, cx| MarkdownView::new(&"".into(), true, references, window, cx));
+            let mut view = None;
+            cx.draw(Point::default(), AvailableSpace::min_size(), |window, cx| {
+                view = Some(MarkdownView::new(&"".into(), true, references, window, cx));
+                gpui_kit::div()
+            });
+            let mut view = view.unwrap();
             let mark = 0u64;
             let top = &raw const mark as usize;
             // Without the pages that guard its end, and what this function itself uses.
@@ -213,6 +217,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(debug_assertions, ignore = "the stack that optimised code takes: cargo test --release")]
     fn nothing_nested_takes_more_than_the_stack_of_a_worker() {
         for (name, form) in FORMS {
             for levels in [40, 100, 10_000] {
