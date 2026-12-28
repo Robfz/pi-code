@@ -10,6 +10,7 @@
     "dev": "pnpm --parallel --filter @pi-code/server --filter @pi-code/web dev",
     "start": "bash scripts/start-tailnet.sh",
     "build": "pnpm -r --if-present build",
+    "desktop:install": "packages/desktop/dev/install.sh",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "pnpm --filter @pi-code/e2e test",
